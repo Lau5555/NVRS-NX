@@ -56,8 +56,6 @@ const LOCALS_CHANGED_FLAG: u32 = 0x8000_0000;
 const ACTIVATING_CHANGED_FLAG: u32 = 0x0400_0000;
 /// The frame timer whose float at +0xc is the frame time (`0084d030`, the scripts family's).
 const FRAME_TIMER: u32 = 0x011f_6394;
-/// `TESObjectREFR::Activate` (`thiscall(reference, activator, item, count, flag)`).
-const ACTIVATE: u32 = 0x0057_3170;
 /// The inventory's run: its lock, the scratch reference, the memory context's entry
 /// (`thiscall(scope, context 0x15, 1, the inventory unit's source name, line 0x264b)`) and exit,
 /// the scratch reference's cell, owner word, extra list and form setters, and the script object's
@@ -505,7 +503,18 @@ pub fn update_child_activates(e: &mut Engine, this: u32) -> bool {
         if timer < due {
             if new_timer >= due {
                 let child = e.mem.u32(record);
-                e.call(ACTIVATE, &args![child, this, 0u32, 0u32, 1u32]);
+                engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0057_3170,
+                    crate::cell_refs::object_refr_p4::tes_object_refr_activate(
+                        e,
+                        crate::word_as(child),
+                        crate::word_as(this),
+                        crate::word_as(0u32),
+                        crate::word_as(0u32),
+                        crate::word_as(1u32)
+                    )
+                );
             } else {
                 pending = true;
             }

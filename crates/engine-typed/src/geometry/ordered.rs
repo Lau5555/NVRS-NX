@@ -3,14 +3,20 @@ use super::FAMILY;
 use crate::shader::layout::NiTArray;
 use engine_core::prelude::*;
 
-const STRINGS_SET_SIZE: u32 = 0x0096_ad30;
-
 fn viewer_strings_add(e: &mut Engine, strings: u32, string: u32) {
     let array = Ptr::<NiTArray>::new(strings);
     let index = u32::from(e.get(array, NiTArray::m_usSize));
     if index >= u32::from(e.get(array, NiTArray::m_usMaxSize)) {
         let grow = u32::from(e.get(array, NiTArray::m_usGrowBy));
-        e.call(STRINGS_SET_SIZE, &args![strings, grow.wrapping_add(index)]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(grow.wrapping_add(index))
+            )
+        );
     }
     e.with_stack(4, |e, local| {
         e.mem.set_u32(local.addr(), string);

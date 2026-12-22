@@ -785,7 +785,7 @@ fn over_world(
 
 impl Common for Diff {
     fn on_world(self, extra: &[Input], words: fn(&World, &Case) -> Vec<u32>) -> Diff {
-        over_world(self.family(&AI), extra, words, false)
+        over_world(self.family_with_doubles(&AI), extra, words, false)
     }
 
     fn apart(self, extra: &[Input], words: fn(&World, &Case) -> Vec<u32>) -> Diff {
@@ -862,6 +862,7 @@ fn actor_p6_faction_and_contacts() {
             0x00ec_62c0,
         ])
         .goes_by_address(&[0x00aa_5230])
+        .goes_by_address(&[0x0062_be90])
         .run()
         .assert_same();
     Diff::new(entry!(0x008b_9220, actor_p6::contact_list(Ptr) -> Ptr))
@@ -937,7 +938,7 @@ fn actor_p6_health_endurance_and_locomotion() {
         0x008b_9ea0,
         actor_p6::endurance_modified(Ptr, u32, f32, f32)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .family(&leaf::LEAVES)
     .goes_by_address(BY_ADDRESS)
     .control_words(ROUNDING_BY_THREAD)
@@ -1204,6 +1205,7 @@ fn actor_p6_iron_sights() {
     })
     .moves_floats()
     .max_cases(96)
+    .goes_by_address(&[0x0077_1700])
     .run()
     .assert_same();
 }
@@ -1257,6 +1259,7 @@ fn actor_p6_use_weapon_package() {
         ]
     })
     .moves_floats()
+    .goes_by_address(&[0x0067_d470])
     .run()
     .assert_same();
 }
@@ -1285,6 +1288,7 @@ fn actor_p6_karma_and_greeting() {
     .on_world(&[Input::Of(&[1, 0])], |w, case| {
         vec![w.actor, if case.word(1) == 0 { 0 } else { w.other }]
     })
+    .goes_by_address(&[0x005d_8a70])
     .run()
     .assert_same();
     Diff::new(entry!(

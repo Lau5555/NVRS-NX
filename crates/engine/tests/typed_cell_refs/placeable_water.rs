@@ -126,7 +126,6 @@ const TLS_GET_VALUE: u32 = 0x00fd_f044;
 const BASE_IS_CELL_WATER: u32 = 0x0045_2440;
 const COPY_VECTOR4: u32 = 0x004a_3f10;
 
-const QUATERNION_NEW: u32 = 0x0062_40d0;
 const QUATERNION_FROM_NODE: u32 = 0x0056_1500;
 const QUATERNION_FROM_ROTATION: u32 = 0x00a6_df40;
 const UNSET_WATER: u32 = 0x0102_31b0;
@@ -272,6 +271,8 @@ fn stand_ins(e: &mut Engine) {
     super::havok_members::install_rigid_body_init(e);
     const BV_SHAPE_VTABLE: u32 = 0x010c_6ff8;
     e.mem
+        .set_u32(BV_SHAPE_VTABLE + 0x10, super::havok_members::SHAPE_ITERATOR);
+    e.mem
         .set_u32(BV_SHAPE_VTABLE + 0x1c, super::havok_members::SHAPE_BOUNDS);
     const OBJECT_COUNT: u32 = 0x011f_4400;
     e.map(OBJECT_COUNT, 4);
@@ -318,9 +319,7 @@ fn stand_ins(e: &mut Engine) {
         nothing,
     );
     e.register(BASE_IS_CELL_WATER, |e, _| ret(e.mem.u32(IS_CELL_WATER)));
-    for addr in [QUATERNION_NEW, BSX_FLAGS_NEW] {
-        e.register(addr, construct);
-    }
+    e.register(BSX_FLAGS_NEW, construct);
     e.register(WORLD_OBJECT_BASE_NEW, |e, a| {
         e.mem.set_u32(a[0], WORLD_OBJECT_BASE_NEW);
         ret(a[0])
@@ -399,6 +398,15 @@ fn stand_ins(e: &mut Engine) {
 /// The world of `w` with the water height `height`: the reference.
 fn water_world(e: &mut Engine, w: Water, height: u64) -> u32 {
     stand_ins(e);
+    // Both water paths still query shape depth when the wrapper allocation fails.
+    // Model an empty iterator only for that simulated failure.
+    if w.no_havok_block & 4 != 0 {
+        let table = e.mem.alloc(0x14);
+        e.mem
+            .set_u32(table + 0x10, super::havok_members::SHAPE_ITERATOR);
+        e.map(0, 4);
+        e.mem.set_u32(0, table);
+    }
     super::collision_count(e, 7);
     // The caller still passes a null body to SetAVObject on allocation failure.
     e.map(0, 0x1000);
@@ -544,7 +552,7 @@ trait InitHavokCase {
 
 impl InitHavokCase for Diff {
     fn init_havok_case(self) -> Diff {
-        self.family(&CELL_REFS)
+        self.family_with_doubles(&CELL_REFS)
             .family(&leaf::LEAVES)
             .family(&ai_queries::AI_QUERIES)
             .family(&dispatch::DISPATCH)
@@ -594,6 +602,7 @@ fn init_havok_for_placeable_water() {
     .goes_by_address(&[0x00aa_13e0])
     .goes_by_address(&[0x00a5_bca0])
     .goes_by_address(&[0x00c4_2f70])
+    .goes_by_address(&[0x0053_7e90])
     .run()
     .assert_same();
 }
@@ -710,6 +719,7 @@ fn init_havok_box_depth_rounds_by_thread() {
         .inputs(&[Input::Of(tie)])
         .setup(move |e, case| vec![water_world(e, w, HEIGHTS[case.word(0) as usize])])
         .goes_by_address(&[0x00aa_13e0])
+        .goes_by_address(&[0x0053_7e90])
         .run()
         .assert_same();
     }
@@ -734,7 +744,7 @@ fn local_rotation_quaternion() {
         0x0056_d230,
         placeable_water::local_rotation_quaternion(u32, u32)
     ))
-    .family(&CELL_REFS)
+    .family_with_doubles(&CELL_REFS)
     .family(&collision::COLLISION)
     // The native quaternion takes its square roots with `FSQRT`, not the CRT's `_CIsqrt`.
     .goes_by_address(&[0x00ec_6040])

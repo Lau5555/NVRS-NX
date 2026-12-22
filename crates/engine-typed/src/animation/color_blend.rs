@@ -376,12 +376,20 @@ pub fn is_equal(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
 /// +0x8, growth step +0xE): `text` goes into the stack word at `slot`; when the size has reached
 /// the capacity the array is resized to the step plus the size (`0096ad30`); then the string is
 /// stored at the old size (`0096ae90`, given `slot`).
-fn append_viewer_string(e: &mut Engine, strings: Ptr, slot: u32, text: u32) {
+pub(crate) fn append_viewer_string(e: &mut Engine, strings: Ptr, slot: u32, text: u32) {
     let size = u32::from(e.mem.u16(strings.addr().wrapping_add(0xa)));
     e.mem.set_u32(slot, text);
     if size >= u32::from(e.mem.u16(strings.addr().wrapping_add(8))) {
         let step = u32::from(e.mem.u16(strings.addr().wrapping_add(0xe)));
-        e.call(0x0096_ad30, &args![strings, step.wrapping_add(size)]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step.wrapping_add(size))
+            )
+        );
     }
     e.call(0x0096_ae90, &args![strings, size, slot]);
 }

@@ -2428,7 +2428,7 @@ fn pov_at(e: &mut Engine, lists: u32, list: u32, index: u32) -> u32 {
 /// The radius float of the request (`0069ef80` on `pRequest`), stored.
 fn request_radius(e: &mut Engine, this: u32) -> u32 {
     let request = e.mem.u32(this + REQUEST);
-    x87_store32(fn_0069ef80(e, Ptr::<()>::new(request)))
+    x87_store32(e.call(0x0069_ef80, &args![Ptr::<()>::new(request)]).f64())
 }
 
 /// The first loop of `0069e3b0` over one triangle: the vertices `fill`
@@ -2508,9 +2508,10 @@ fn mark_duplicate(
     if limit > distance {
         let removals = ebp - 0x1c;
         let key = e.call(PAIR_004B0680, &args![first_key, i, l]).u32();
-        if fn_006a1aa0(e, Ptr::<()>::new(removals), key, 0, 0x006a_1b00) == 0xffff_ffff {
+        let found = e.call(0x006a_1aa0, &args![removals, key, 0u32, 0x006a_1b00u32]);
+        if found.u32() == 0xffff_ffff {
             let key = e.call(PAIR_004B0680, &args![second_key, i, l]).u32();
-            fn_006a1a50(e, Ptr::<()>::new(removals), Ptr::<()>::new(key));
+            e.call(0x006a_1a50, &args![removals, key]);
         }
     }
 }

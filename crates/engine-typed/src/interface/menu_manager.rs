@@ -76,7 +76,6 @@ const MENU_VTABLE: u32 = 0x0109_5484;
 /// (`0096ad30`).
 const MENU_MANAGER: u32 = 0x011d_8d54;
 const MENU_TABLE: u32 = 0x011f_3508;
-const MENU_TABLE_GROW: u32 = 0x0096_ad30;
 const MENU_TABLE_COUNT: u32 = 0x54;
 
 /// The vtables (the class from the RTTI type descriptor before each).
@@ -120,12 +119,9 @@ const CONTAINER_MENU_TYPE: u32 = 0x0119_f758;
 const BOOK_MENU_TYPE: u32 = 0x0119_f400;
 const BOUND_OBJECT_TYPE: u32 = 0x0118_3108;
 const BOOK_TYPE: u32 = 0x0118_a650;
-/// `InterfaceManager::NewTimer` (cdecl: menu, float).
-const NEW_TIMER: u32 = 0x0071_64c0;
 /// The menus' creators `ReloadMenu` calls that no family types.
 const HUD_MAIN_MENU_CREATE: u32 = 0x0076_bfe0;
 const START_MENU_CREATE: u32 = 0x007c_b7d0;
-const BOOK_MENU_CREATE: u32 = 0x0073_ad50;
 /// The start menu's class (`0070ede0` answers it) and the map menu's (`00720df0`).
 const START_MENU_CLASS: u32 = 0x3f5;
 const MAP_MENU_CLASS: u32 = 0x3ff;
@@ -294,7 +290,15 @@ pub fn fn_0071e3f0(e: &mut Engine) {
 // Typed from 0071e400
 /// The constructor body: the table at `011f3508` grown to `0x54` entries (`0096ad30`).
 pub fn fn_0071e400(e: &mut Engine, _this: Ptr) {
-    e.call(MENU_TABLE_GROW, &args![MENU_TABLE, MENU_TABLE_COUNT]);
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0096_ad30,
+        crate::ai::run_0096ad00::fn_0096ad30(
+            e,
+            crate::word_as(MENU_TABLE),
+            crate::word_as(MENU_TABLE_COUNT)
+        )
+    );
 }
 
 /// `CreateMenuByClass`'s switch on the class (`0x3e9..=0x43c`): the block's size and the
@@ -1205,7 +1209,15 @@ fn reload_with_timer(e: &mut Engine, tile: u32) -> u32 {
         crate::dispatch::tile_graph::get_menu(e, crate::word_as(tile))
     )
     .addr();
-    e.call(NEW_TIMER, &args![menu, delay.to_bits()]);
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0071_64c0,
+        crate::interface::interface_manager::interface_manager_new_timer(
+            e,
+            crate::word_as(menu),
+            crate::word_as(delay.to_bits())
+        )
+    );
     let menu = engine_core::typed_call!(
         crate::dispatch::FAMILY,
         0x00a0_3c90,
@@ -1317,7 +1329,7 @@ pub fn menu_manager_reload_menu(e: &mut Engine, _this: Ptr, class: u32) -> u32 {
                 )
                 .u32();
             delete_menu(e, book_menu);
-            e.call(BOOK_MENU_CREATE, &args![book, reference]).u32()
+            engine_core::typed_call!(crate::interface::FAMILY,0x0073_ad50,crate::interface::book::create(e,book,reference))
         }
         _ => 0,
     }

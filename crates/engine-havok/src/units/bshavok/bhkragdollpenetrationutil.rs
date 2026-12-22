@@ -22,6 +22,7 @@
 #[allow(unused_imports)]
 use crate::prelude::*;
 use crate::x87::rsqrt_estimate;
+use engine_core::x87::x87_step;
 
 /// The game heap singleton and its `Deallocate` (`00aa4060`, thiscall `(block)`).
 const HEAP_SINGLETON: u32 = 0x011f_6238;
@@ -1124,7 +1125,9 @@ fn apply_push(
     let mass = e.call(GET_MASS, &args![motion]).st0 as f32;
     let base = e.global::<f32>(IMPULSE_BASE);
     let limit = e.global::<f32>(IMPULSE_LIMIT);
-    let mut factor = ((f64::from(base) - f64::from(speed) * f64::from(t)) * f64::from(mass)) as f32;
+    let mut factor = ((x87_step(f64::from(base)) - x87_step(f64::from(speed)) * f64::from(t))
+        * f64::from(mass))
+    .single();
     if limit < factor {
         factor = limit;
     }
@@ -1670,7 +1673,7 @@ fn add_extra_bones(e: &mut Engine, skeleton: u32, body_count: u32, extras: u32, 
             }
             if kind == 4 || kind == 6 || kind == 1 {
                 let radius = x87_quiet(e.mem.f32(shape + 0x10));
-                position[0] = (f64::from(radius) * two) as f32;
+                position[0] = (x87_step(f64::from(radius)) * two).single();
             }
             let name = e.mem.u32(body + 0x74);
             e.with_stack(0x30, |e, buffer| {

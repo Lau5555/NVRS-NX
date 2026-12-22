@@ -16,6 +16,7 @@
 use super::FAMILY;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::x87::{x87_load32, x87_quiet};
 use engine_core::{args, typed_call, Engine};
 
@@ -55,7 +56,6 @@ const LOOKUP_FORM_BY_ID: u32 = 0x0048_39c0;
 const DYNAMIC_CAST: u32 = 0x00ec_43fb;
 const RTTI_FORM: u32 = 0x0118_3028;
 const RTTI_REFERENCE: u32 = 0x0118_41cc;
-const FULL_NAME_OF_REFERENCE: u32 = 0x0055_d520;
 const FORMAT_SET_VARIABLE_NO_SCRIPT: u32 = 0x0103_6e2c;
 const FORMAT_SET_VARIABLE_FORM: u32 = 0x0103_6e68;
 const FORMAT_SET_VARIABLE_NAMED: u32 = 0x0103_6f00;
@@ -160,15 +160,18 @@ pub fn script_run(
             float_at_c(e, Ptr::new(ELAPSED_TIME_OBJECT))
         );
         let delay = f64::from(e.mem.f32(me + QUEST_DELAY));
-        e.mem.set_f32(me + QUEST_DELAY, to_float(delay - elapsed));
+        e.mem
+            .set_f32(me + QUEST_DELAY, (x87_step(delay) - elapsed).single());
         let elapsed: f64 = typed_call!(
             FAMILY,
             0x0084_d030,
             float_at_c(e, Ptr::new(ELAPSED_TIME_OBJECT))
         );
         let buffer = f64::from(e.mem.f32(me + GET_SECONDS_BUFFER));
-        e.mem
-            .set_f32(me + GET_SECONDS_BUFFER, to_float(elapsed + buffer));
+        e.mem.set_f32(
+            me + GET_SECONDS_BUFFER,
+            (x87_step(elapsed) + buffer).single(),
+        );
         if e.mem.f32(me + QUEST_DELAY) > 0.0 {
             return false;
         }
@@ -212,7 +215,7 @@ pub fn script_run(
                 );
                 let delay = f64::from(e.mem.f32(me + QUEST_DELAY));
                 e.mem
-                    .set_f32(me + QUEST_DELAY, to_float(quest_delay + delay));
+                    .set_f32(me + QUEST_DELAY, (x87_step(quest_delay) + delay).single());
             } else {
                 let setting = e
                     .call(QUEST_DELAY_ACCESSOR, &args![QUEST_DELAY_SETTING])
@@ -492,7 +495,11 @@ pub fn set_variable(e: &mut Engine, this: Ptr, id: u32, value: f64) {
                 )
                 .u32();
             let name = if reference != 0 {
-                e.call(FULL_NAME_OF_REFERENCE, &args![reference]).u32()
+                engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0055_d520,
+                    crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(reference))
+                )
             } else {
                 typed_call!(
                     crate::forms::FAMILY,

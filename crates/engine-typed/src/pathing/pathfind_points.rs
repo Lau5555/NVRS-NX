@@ -24,6 +24,7 @@ use crate::culling::layout::NiPoint3;
 use crate::native::{float_precision, to_float};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::x87::{x87_mul, x87_quiet};
 use engine_core::{args, typed_call, Engine};
 
@@ -100,9 +101,6 @@ const EDGE_ARRAY_ADD: u32 = 0x0069_b310;
 const TRIANGLE_ARRAY_CONSTRUCT: u32 = 0x006d_b4a0;
 /// `ECX` = triangle record array: destructor.
 const TRIANGLE_ARRAY_DESTRUCT: u32 = 0x006d_b4d0;
-/// `ECX` = triangle record: constructor (constructs the reference in its first 8 bytes, a
-/// `NiPoint3`-style default constructor).
-const TRIANGLE_RECORD_CONSTRUCT: u32 = 0x0062_40d0;
 
 // Data.
 
@@ -233,7 +231,8 @@ pub fn pathing_find_safe_straight_line_path_point(
         // `0.9 * distance + origin radius`: the translation computes it in plain `f64` and
         // rounds once at the float store, so no per-step x87 rounding here.
         let nine_tenths = double_global(e, NINE_TENTHS);
-        let minimum = to_float(f64::from(distance) * nine_tenths + f64::from(origin_radius));
+        let minimum =
+            (x87_step(f64::from(distance)) * nine_tenths + f64::from(origin_radius)).single();
         engine_core::typed_call!(
             crate::forms::FAMILY,
             0x0050_7610,
@@ -293,7 +292,7 @@ fn reference_radius(e: &mut Engine, reference: u32, ebp: u32) -> f32 {
     if float_precision() {
         to_float(x87_mul(f64::from(size), double_global(e, HALF)))
     } else {
-        to_float(f64::from(size) * double_global(e, HALF))
+        (x87_step(f64::from(size)) * double_global(e, HALF)).single()
     }
 }
 
@@ -975,7 +974,11 @@ pub fn fn_006d4570(e: &mut Engine, location: Ptr, radius: f32, out: Ptr) -> bool
             return false;
         }
         let start = at(-0x3c);
-        e.call(TRIANGLE_RECORD_CONSTRUCT, &args![start]);
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x0062_40d0,
+            crate::havok::collision_listener::construct_record(e, crate::word_as(start))
+        );
         let start_triangle = e.mem.u16(triangle);
         let navmesh = typed_call!(
             crate::cell_refs::FAMILY,
@@ -1082,7 +1085,11 @@ pub fn fn_006d4570(e: &mut Engine, location: Ptr, radius: f32, out: Ptr) -> bool
                     continue;
                 }
                 let other = at(-0xa4);
-                e.call(TRIANGLE_RECORD_CONSTRUCT, &args![other]);
+                engine_core::typed_call!(
+                    crate::havok::FAMILY,
+                    0x0062_40d0,
+                    crate::havok::collision_listener::construct_record(e, crate::word_as(other))
+                );
                 let current_navmesh = e.mem.u32(current);
                 if !typed_call!(
                     FAMILY,
@@ -1126,7 +1133,11 @@ pub fn fn_006d4570(e: &mut Engine, location: Ptr, radius: f32, out: Ptr) -> bool
                     continue;
                 }
                 let next = at(-0xb8);
-                e.call(TRIANGLE_RECORD_CONSTRUCT, &args![next]);
+                engine_core::typed_call!(
+                    crate::havok::FAMILY,
+                    0x0062_40d0,
+                    crate::havok::collision_listener::construct_record(e, crate::word_as(next))
+                );
                 typed_call!(
                     FAMILY,
                     0x0069_a690,
@@ -1166,7 +1177,11 @@ pub fn fn_006d4570(e: &mut Engine, location: Ptr, radius: f32, out: Ptr) -> bool
             return false;
         }
         let best = at(-0xf0);
-        e.call(TRIANGLE_RECORD_CONSTRUCT, &args![best]);
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x0062_40d0,
+            crate::havok::collision_listener::construct_record(e, crate::word_as(best))
+        );
         let best_point = at(-0xe4);
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, best_point));
         let mut best_distance = float_global(e, FLOAT_LARGEST);

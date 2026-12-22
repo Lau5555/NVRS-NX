@@ -37,6 +37,7 @@
 use crate::prelude::*;
 use crate::types::BSSimpleList;
 use crate::units::fallout_shared::extradataobjects::NiPoint3;
+use engine_core::x87::x87_step;
 
 layout! {
     /// `TES` (Xbox PDB), 0xC4 bytes on both builds.
@@ -1311,16 +1312,24 @@ pub fn fn_00451020(e: &mut Engine, this: Ptr<TES>, out: Ptr, margin: f32) {
     let last_y = (half_y as i32).wrapping_add(e.get(this, TES::iCurrentGridY));
     let margin = margin as f64;
     let corner = first_x.wrapping_shl(12);
-    let value = e.call(FTOL, &args![corner as f64 + margin]).i32();
+    let value = e
+        .call(FTOL, &args![(x87_step(corner as f64) + margin).value()])
+        .i32();
     e.mem.set_i32(out.addr(), value);
     let corner = first_y.wrapping_shl(12);
-    let value = e.call(FTOL, &args![corner as f64 + margin]).i32();
+    let value = e
+        .call(FTOL, &args![(x87_step(corner as f64) + margin).value()])
+        .i32();
     e.mem.set_i32(out.addr() + 0xc, value);
     let corner = last_x.wrapping_shl(12).wrapping_add(0x1000);
-    let value = e.call(FTOL, &args![corner as f64 - margin]).i32();
+    let value = e
+        .call(FTOL, &args![(x87_step(corner as f64) - margin).value()])
+        .i32();
     e.mem.set_i32(out.addr() + 8, value);
     let corner = last_y.wrapping_shl(12).wrapping_add(0x1000);
-    let value = e.call(FTOL, &args![corner as f64 - margin]).i32();
+    let value = e
+        .call(FTOL, &args![(x87_step(corner as f64) - margin).value()])
+        .i32();
     e.mem.set_i32(out.addr() + 4, value);
 }
 
@@ -1577,7 +1586,7 @@ pub fn fn_004515a0(e: &mut Engine, this: Ptr<TES>, pos: Ptr, flag: u8) {
     e.set(this, TES::iCurrentQueuedX, grid_x);
     let grid_y = e.get(this, TES::iCurrentGridY);
     e.set(this, TES::iCurrentQueuedY, grid_y);
-    fn_004512c0(e, this, pos, flag);
+    e.call(0x0045_12c0, &args![this, pos, flag]);
     e.call(0x0062_f460, &args![]);
 }
 
@@ -1780,7 +1789,7 @@ pub fn tes_load_grid_cell(
     let form_id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, cell));
     let data_y = e.call(CELL_GET_DATA_Y, &args![cell]).u32();
     let data_x = e.call(CELL_GET_DATA_X, &args![cell]).u32();
-    let name = fn_00451cb0(e, Ptr::new(cell));
+    let name = e.call(0x0045_1cb0, &args![Ptr::<()>::new(cell)]).u32();
     e.with_stack(268, |e, message| {
         e.call(
             0x00ec_623a,
@@ -2301,7 +2310,7 @@ pub(crate) fn grid_moved_far(e: &mut Engine, delta_x: i32, delta_y: i32) -> bool
 pub(crate) fn grid_cell_centre(e: &mut Engine, grid: i32) -> f32 {
     let half: f64 = e.global(DOUBLE_HALF);
     let size: f64 = e.global(DOUBLE_CELL_SIZE);
-    ((grid as f64 + half) * size) as f32
+    ((x87_step(grid as f64) + half) * size).single()
 }
 
 /// Stores the world position of the centre of the current grid cell in
@@ -2508,7 +2517,7 @@ pub fn tes_update_current_grid_cell(e: &mut Engine, this: Ptr<TES>, pos: Ptr, fl
         }
         let world_space = e.get(this, TES::pWorldSpace);
         e.call(0x0045_7d70, &args![this, 1u32, world_space, 0u32]);
-        fn_004515a0(e, this, pos, 0);
+        e.call(0x0045_15a0, &args![this, pos, 0u8]);
         return true;
     }
     let x_value = e.mem.f32(pos.addr());
@@ -3062,13 +3071,15 @@ pub fn tes_grid_array_load(e: &mut Engine, this: Ptr<TES>) {
         while x < grids_to_load(e) {
             let mut y = 0u32;
             while y < grids_to_load(e) {
-                tes_load_grid_cell(
-                    e,
-                    this,
-                    x,
-                    y,
-                    origin_x.wrapping_add(x as i32),
-                    origin_y.wrapping_add(y as i32),
+                e.call(
+                    0x0045_1a50,
+                    &args![
+                        this,
+                        x,
+                        y,
+                        origin_x.wrapping_add(x as i32),
+                        origin_y.wrapping_add(y as i32)
+                    ],
                 );
                 let world_space = e.call(GET_WORLD_SPACE, &args![this]).u32();
                 let data_handler: u32 = e.global(DATA_HANDLER);
@@ -3297,7 +3308,8 @@ pub fn fn_00453550(e: &mut Engine, this: Ptr<TES>, delta: f32) {
         let mut seconds = delta as f64;
         if e.call(0x0070_50d0, &args![]).bool() {
             let frame_time = e.call(0x0084_d030, &args![FRAME_TIME_OBJECT]).f64();
-            seconds = setting_float(e, SETTING_ANIMATION_MULT) as f64 * frame_time;
+            seconds =
+                (x87_step(setting_float(e, SETTING_ANIMATION_MULT) as f64) * frame_time).value();
         }
         let sky = e.get(this, TES::pSky);
         e.call(0x0063_ac70, &args![sky, seconds as f32]);
@@ -3352,7 +3364,7 @@ pub fn fn_004537b0(e: &mut Engine) -> u32 {
 pub fn tes_update_cell_main_thread(e: &mut Engine, this: Ptr<TES>) {
     let seconds = if e.call(0x0070_50d0, &args![]).bool() {
         let frame_time = e.call(0x0084_d030, &args![FRAME_TIME_OBJECT]).f64();
-        setting_float(e, SETTING_ANIMATION_MULT) as f64 * frame_time
+        (x87_step(setting_float(e, SETTING_ANIMATION_MULT) as f64) * frame_time).value()
     } else {
         e.call(0x0045_3850, &args![]).f64()
     };
@@ -3620,7 +3632,7 @@ pub fn fn_00453dc0(e: &mut Engine, this: Ptr<TES>, cell: Ptr, pos: Ptr) {
             e.set(this, TES::iSaveGridX, grid_x);
             let grid_y = e.get(this, TES::iCurrentGridY);
             e.set(this, TES::iSaveGridY, grid_y);
-            tes_cull_grid_cells(e, this, 1, 0);
+            e.call(0x0045_0dd0, &args![this, 1u8, 0u32]);
         }
         let x_value = e.mem.f32(pos.addr());
         let cell_x = e.call(FLOAT_TO_INT_ROUNDED, &args![x_value]).i32() >> 12;
@@ -3843,7 +3855,7 @@ pub fn fn_00454450(e: &mut Engine, this: Ptr<TES>, pos: Ptr) {
                     e.set(this, TES::iCurrentGridX, save_x);
                     let save_y = e.get(this, TES::iSaveGridY);
                     e.set(this, TES::iCurrentGridY, save_y);
-                    tes_cull_grid_cells(e, this, 0, pos.addr());
+                    e.call(0x0045_0dd0, &args![this, 0u8, pos.addr()]);
                 } else {
                     e.set(this, TES::iCurrentGridX, 0x7fff_ffff);
                     e.set(this, TES::iCurrentGridY, 0x7fff_ffff);
@@ -5070,9 +5082,9 @@ pub(crate) fn test_visit_cell(e: &mut Engine, this: Ptr<TES>, cell: u32, started
     if !interior {
         let half_cell: f64 = e.global(TEST_DOUBLE_HALF_CELL);
         let y_corner = e.call(CELL_GET_DATA_Y, &args![cell]).i32().wrapping_shl(12);
-        let y = (y_corner as f64 + half_cell) as f32;
+        let y = (x87_step(y_corner as f64) + half_cell).single();
         let x_corner = e.call(CELL_GET_DATA_X, &args![cell]).i32().wrapping_shl(12);
-        let x = (x_corner as f64 + half_cell) as f32;
+        let x = (x87_step(x_corner as f64) + half_cell).single();
         let scratch = e.mem.alloc(12);
         let made = typed_call!(
             leaf::FAMILY,
@@ -5147,7 +5159,7 @@ pub(crate) fn test_visit_cell(e: &mut Engine, this: Ptr<TES>, cell: u32, started
     e.call(IO_MANAGER_LOAD_QUEUED_PRIORITY, &args![io_manager]);
     let finished = e.call(CRT_CLOCK, &args![]).u32();
     let thousand: f64 = e.global(TEST_DOUBLE_THOUSAND);
-    let elapsed = (finished.wrapping_sub(started) as i32 as f64 / thousand) as f32;
+    let elapsed = (x87_step(finished.wrapping_sub(started) as i32 as f64) / thousand).single();
     let scope = e.mem.alloc(12);
     e.call(FRAME_SCOPE_BEGIN, &args![scope, 1u32, 1u32, 1u32]);
     let tes_singleton: u32 = e.global(TES_SINGLETON);
@@ -5753,11 +5765,11 @@ pub fn fn_00457880(e: &mut Engine, this: Ptr<TES>, pos: Ptr) -> u32 {
 // Translated from 004578c0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `this -= other` on three floats (a `NiPoint3`); returns `this`.
 pub fn fn_004578c0(e: &mut Engine, this: Ptr<NiPoint3>, other: Ptr<NiPoint3>) -> Ptr<NiPoint3> {
-    let x = e.get(this, NiPoint3::x) as f64 - e.get(other, NiPoint3::x) as f64;
+    let x = (x87_step(e.get(this, NiPoint3::x) as f64) - e.get(other, NiPoint3::x) as f64).value();
     e.set(this, NiPoint3::x, x as f32);
-    let y = e.get(this, NiPoint3::y) as f64 - e.get(other, NiPoint3::y) as f64;
+    let y = (x87_step(e.get(this, NiPoint3::y) as f64) - e.get(other, NiPoint3::y) as f64).value();
     e.set(this, NiPoint3::y, y as f32);
-    let z = e.get(this, NiPoint3::z) as f64 - e.get(other, NiPoint3::z) as f64;
+    let z = (x87_step(e.get(this, NiPoint3::z) as f64) - e.get(other, NiPoint3::z) as f64).value();
     e.set(this, NiPoint3::z, z as f32);
     this
 }

@@ -5,6 +5,7 @@ use crate::havok::packfile_agents::hkp1dbilateralconstraintbuildjacobian_collect
 use crate::havok::FAMILY;
 use engine_core::prelude::*;
 use engine_core::typed_call;
+use engine_core::x87::x87_step;
 #[allow(clippy::too_many_arguments)] // Preserve the upstream calling convention.
 fn solve_in_frame(
     e: &mut Engine,
@@ -138,7 +139,7 @@ fn solve_in_frame(
         e.mem.f32(PI_FLOAT)
     };
     let swing_angle = store_float(rounded(
-        x87_load32(angle.to_bits()) * x87_m32(gain.to_bits()),
+        (x87_step(x87_load32(angle.to_bits())) * x87_m32(gain.to_bits())).value(),
     ));
     typed_call!(
         FAMILY,
@@ -162,43 +163,45 @@ fn solve_in_frame(
         let up_length = sum_xyz(squares).sqrt();
         let roll_ratio = sum_xyz(products) / up_length;
         let squared_distance = store_float(rounded(
-            x87_load32(distance.to_bits()) * x87_load32(distance.to_bits()),
+            (x87_step(x87_load32(distance.to_bits())) * x87_load32(distance.to_bits())).value(),
         ));
         let squared_ratio = store_float(rounded(
-            x87_load32(roll_ratio.to_bits()) * x87_load32(roll_ratio.to_bits()),
+            (x87_step(x87_load32(roll_ratio.to_bits())) * x87_load32(roll_ratio.to_bits())).value(),
         ));
         let gap = store_float(rounded(
-            x87_load32(squared_distance) - x87_m32(squared_ratio),
+            (x87_step(x87_load32(squared_distance)) - x87_m32(squared_ratio)).value(),
         ));
         let gap_root = engine_core::typed_call!(crate::crt::FAMILY, 0x00ec_6040, crate::crt::math::ci_sqrt(e,f64::from(f32::from_bits(gap).abs())); registers f64::from(f32::from_bits(gap).abs()))
             .f64();
         let root_bits = store_float(gap_root);
-        let squared_root = store_float(rounded(x87_load32(root_bits) * x87_load32(root_bits)));
+        let squared_root = store_float(rounded(
+            (x87_step(x87_load32(root_bits)) * x87_load32(root_bits)).value(),
+        ));
 
         let factor: f64 = e.global(ROLL_FIRST_FACTOR);
         let l = x87_load32(squared_distance);
         let s = x87_load32(squared_root);
         let t = x87_load32(squared_ratio);
-        let scaled_distance = rounded(l * factor);
-        let product = rounded(rounded(factor * s) * t);
+        let scaled_distance = rounded((x87_step(l) * factor).value());
+        let product = rounded(rounded((x87_step(factor) * s).value()) * t);
         let difference = rounded(product - rounded(s * scaled_distance));
-        let sum = rounded(rounded(l * l) + difference);
+        let sum = rounded(rounded((x87_step(l) * l).value()) + difference);
         let sum = rounded(rounded(scaled_distance * t) + sum);
-        let sum = rounded(sum + rounded(s * s));
-        let total = rounded(rounded(t * t) + sum);
+        let sum = rounded(sum + rounded((x87_step(s) * s).value()));
+        let total = rounded(rounded((x87_step(t) * t).value()) + sum);
         let total_bits = store_float(total);
         let total_root = engine_core::typed_call!(crate::crt::FAMILY, 0x00ec_6040, crate::crt::math::ci_sqrt(e,f64::from(f32::from_bits(total_bits).abs())); registers f64::from(f32::from_bits(total_bits).abs()))
             .f64();
         let total_root_bits = store_float(total_root);
         let second_factor: f64 = e.global(ROLL_SECOND_FACTOR);
-        let scaled = rounded(x87_load32(total_root_bits) * second_factor);
+        let scaled = rounded((x87_step(x87_load32(total_root_bits)) * second_factor).value());
         let ratio_bits = store_float(rounded(scaled / x87_m32(root_bits)));
 
         let roll_angle = if f32::from_bits(ratio_bits) == 0.0 {
             0.0f32
         } else {
             let quotient = store_float(rounded(
-                x87_m32(roll_ratio.to_bits()) / x87_load32(ratio_bits),
+                (x87_step(x87_m32(roll_ratio.to_bits())) / x87_load32(ratio_bits)).value(),
             ));
             typed_call!(
                 FAMILY,

@@ -1,4 +1,5 @@
 //! World update queues, collision queries and character proxy motion.
+
 use super::agents::profile_record;
 use super::blend_controller::leave_scope;
 use super::components::component_memory_router as memory_router;
@@ -7,6 +8,7 @@ use super::height_field_bv_tree::sse;
 use crate::native::to_float;
 use engine_core::prelude::*;
 use engine_core::x87::rsqrt_estimate;
+use engine_core::x87::x87_step;
 layout! {
 
     pub struct BhkWorld: 0xa0 {
@@ -280,7 +282,6 @@ const NAME_LISTENERS: u32 = 0x010c_8444;
 const NAME_MANIFOLD: u32 = 0x010c_8460;
 const NAME_OVERLAPS: u32 = 0x010c_8450;
 const NEGATIVE_EPSILON: u32 = 0x010c_8440;
-const NI_TO_HAVOK: u32 = 0x0056_df80;
 const NO_STORAGE: u32 = 0x8000_0000;
 const ONES_VECTOR: u32 = 0x010e_c7f0;
 const ONE_HUNDREDTH: u32 = 0x0101_3ea4;
@@ -300,8 +301,6 @@ const ROOT_CD_POINT_SIZE: u32 = 0x70;
 const ROUTER_NAME: u32 = 0x010c_53c4;
 const SAME_POINT_DISTANCE: u32 = 0x0101_e2bc;
 const SCOPE_WORD: u32 = 0x2b4;
-const SET_FILTER_INFO: u32 = 0x0062_6cb0;
-const SIMPLEX_SOLVE: u32 = 0x00d2_4360;
 const SLOT_GET_HK_WORLD: u32 = 0x94;
 const SOLVER_TIME_STEP: u32 = 0x010c_42e8;
 const STEP_CARRY: u32 = 0x0126_77b0;
@@ -347,7 +346,11 @@ fn append_viewer_string(e: &mut Engine, strings: Ptr, slot: Ptr) {
     let capacity = e.mem.u16(strings.addr() + 8) as u32;
     if count >= capacity {
         let grow = e.mem.u16(strings.addr() + 0xe) as u32 + count;
-        e.call(0x0096_ad30, &args![strings, grow]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(e, crate::word_as(strings), crate::word_as(grow))
+        );
     }
     engine_core::typed_call!(
         crate::process::FAMILY,
@@ -988,7 +991,15 @@ fn ray_test(
         ) != 0);
         let scale = e.mem.u32(holder + 0x18);
         if !scaled || scale == 1.0f32.to_bits() {
-            e.call(NI_TO_HAVOK, &args![frame + 0x20, node + 0x68]);
+            engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0056_df80,
+                crate::cell_refs::refr_updates::ni2hk(
+                    e,
+                    crate::word_as(frame + 0x20),
+                    crate::word_as(node + 0x68)
+                )
+            );
             if engine_core::typed_call!(
                 crate::draw_f::FAMILY,
                 0x0043_b300,
@@ -1443,7 +1454,7 @@ fn support_check_body(
             store4(e, planes.wrapping_add(i * 0x40 + 0x10), zero);
         }
     }
-    e.call(SIMPLEX_SOLVE, &args![f + 0x50, f + 0xb0]);
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00d2_4360, crate::havok::pair_sorting_helpers::support_92_entries_are_sorted_by_key_then_by_length_group::the_search_state_sits_at_0x30_of_the_aligned_frame(e,crate::word_as(f + 0x50),crate::word_as(f + 0xb0)));
     let zero = load4(e, f + 0xa0);
     let mut solved = load4(e, f + 0xc0);
     store4(e, s + 0x20, zero);
@@ -1462,8 +1473,8 @@ fn support_check_body(
             store4(e, f + 0xc0, solved);
             let along = dot3(direction, solved);
             let slope_cosine = e.mem.f32(me + 0xa4) as f64;
-            let rest = to_float(1.0f64 - along as f64 * along as f64);
-            let status = if (rest as f64) < slope_cosine * slope_cosine {
+            let rest = (x87_step(1.0f64) - x87_step(along as f64) * along as f64).single();
+            let status = if (rest as f64) < (x87_step(slope_cosine) * slope_cosine).value() {
                 1
             } else {
                 2
@@ -1549,7 +1560,7 @@ fn support_variant_body(e: &mut Engine, this: Ptr<HkpCharacterProxy>, v: u32, s:
             )
         );
     };
-    e.call(SIMPLEX_SOLVE, &args![f + 0x40, f + 0x90]);
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00d2_4360, crate::havok::pair_sorting_helpers::support_92_entries_are_sorted_by_key_then_by_length_group::the_search_state_sits_at_0x30_of_the_aligned_frame(e,crate::word_as(f + 0x40),crate::word_as(f + 0x90)));
     let relative = sub4(load4(e, f + 0xa0), load4(e, me + 0x10));
     let direction = load4(e, v);
     let along = dot3(direction, relative);
@@ -1667,12 +1678,13 @@ fn surface_interaction_step(
     let closing = dot3(relative, normal);
     e.mem.set_f32(frame + 0x68, closing);
     let nine_tenths: f64 = e.global(DOUBLE_NINE_TENTHS);
-    let mut push = to_float(-(closing as f64) * nine_tenths);
+    let mut push = (-x87_step(closing as f64) * nine_tenths).single();
     let distance = position[3];
     if distance < 0.0 {
         let step_value = e.mem.f32(step + 0xc);
         let four_tenths: f64 = e.global(DOUBLE_FOUR_TENTHS);
-        push = to_float((distance as f64 * step_value as f64) * four_tenths + push as f64);
+        push =
+            ((x87_step(distance as f64) * step_value as f64) * four_tenths + push as f64).single();
     }
     let mut impulse = [0.0f32; 4];
     store4(e, frame + 0x90, position);
@@ -1985,7 +1997,7 @@ pub fn bhk_world_scale_solver_info(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(world + 0x1e4, x87_quiet_bits(tau_new_bits));
     e.mem
         .set_u32(world + 0x1e8, x87_quiet_bits(damping_new_bits));
-    let step_count = e.call(0x00cb_fef0, &args![x87_store32(scale)]).i32();
+    let step_count = engine_core::typed_call!(crate::havok::FAMILY, 0x00cb_fef0, crate::havok::matrix_and_memory_ops::hkmathtypes_computation::hk_math_hk_float_to_int(e,crate::word_as(x87_store32(scale))); registers x87_store32(scale)).i32();
     e.mem.set_i32(world + 0x2f4, step_count);
     e.mem.set_u32(
         world + 0x300,
@@ -2838,7 +2850,7 @@ pub fn bhk_world_init_system(e: &mut Engine) {
                 )
             );
             e.mem.set_u32(frame.addr(), 0);
-            let system = e.call(0x00cd_0a60, &args![MEMORY_SYSTEM_STORAGE]).u32();
+            let system = engine_core::typed_call!(crate::havok::FAMILY, 0x00cd_0a60, crate::havok::geometry_and_allocators::hkfreelistmemorysystem_object::hk_free_list_memory_system_hk_free_list_memory_system(e,crate::word_as(MEMORY_SYSTEM_STORAGE)); registers MEMORY_SYSTEM_STORAGE).u32();
             engine_core::typed_call!(
                 crate::havok::FAMILY,
                 0x00cd_06c0,
@@ -4607,7 +4619,15 @@ pub fn set_filter_layer(e: &mut Engine, object: Ptr, value: u32) {
                     0
                 };
                 let word = ((current ^ value) & 0x7f) ^ current;
-                e.call(SET_FILTER_INFO, &args![wrapper, word]);
+                engine_core::typed_call!(
+                    crate::havok::FAMILY,
+                    0x0062_6cb0,
+                    crate::havok::melee_casters::apply_filter(
+                        e,
+                        crate::word_as(wrapper),
+                        crate::word_as(word)
+                    )
+                );
             }
         }
     }
@@ -5296,7 +5316,7 @@ pub fn blend_proxy_result(
     let length = x87_quiet(length_squared.sqrt());
     let cosine = to_float(along as f64 / length as f64);
     let travelled = to_float(keep_distance as f64 / -(cosine as f64));
-    let t = to_float(fraction as f64 - travelled as f64 / length as f64);
+    let t = (x87_step(fraction as f64) - x87_step(travelled as f64) / length as f64).single();
     let upper = if t < 1.0 { t } else { 1.0 };
     let zero: f64 = e.global(DOUBLE_ZERO);
     let blend = if (upper as f64) < zero { 0.0 } else { upper };
@@ -5356,8 +5376,10 @@ pub fn hkp_character_proxy_extract_surface_constraint_info(
         let velocity = load4(e, r + 0x10);
         let rate = x87_quiet(e.mem.f32(r + 0xc));
         let along = dot3(velocity, plane);
-        e.mem
-            .set_f32(r + 0xc, to_float(rate as f64 - along as f64 * time as f64));
+        e.mem.set_f32(
+            r + 0xc,
+            (x87_step(rate as f64) - x87_step(along as f64) * time as f64).single(),
+        );
         if e.mem.u8(owner + 0xe8) == 5 {
             e.mem.set_u32(r + 0x30, 2);
         }
@@ -5713,8 +5735,9 @@ pub fn refresh_manifold(e: &mut Engine, this: Ptr<HkpCharacterProxy>, collector:
             let word = e.mem.u32(input + offset);
             e.mem.set_u32(f + 0x10 + offset, word);
         }
-        let widened =
-            to_float((tolerance + e.mem.f32(me + 0x58) as f64) + e.mem.f32(f + 0x18) as f64);
+        let widened = ((x87_step(tolerance) + e.mem.f32(me + 0x58) as f64)
+            + e.mem.f32(f + 0x18) as f64)
+            .single();
         for offset in [0x20u32, 0x30, 0x40] {
             copy_bytes(e, f + 0x10 + offset, input + offset, 16);
         }
@@ -5842,7 +5865,7 @@ pub fn measure_contact_separation(
     let second = other.addr();
     let dot = dot3(load4(e, first + 0x10), load4(e, second + 0x10));
     let flat = to_float(1.0f64 - dot as f64);
-    let angle_term = to_float(sensitivity as f64 * sensitivity as f64 * flat as f64);
+    let angle_term = (x87_step(sensitivity as f64) * sensitivity as f64 * flat as f64).single();
     let gap = to_float(e.mem.f32(first + 0x1c) as f64 - e.mem.f32(second + 0x1c) as f64);
     let gap_squared = to_float(gap as f64 * gap as f64);
     let mut velocity_first = [0.0f32; 4];
@@ -5867,7 +5890,8 @@ pub fn measure_contact_separation(
     let squared = dot3(difference, difference);
     let tenth: f64 = e.global(DOUBLE_TENTH);
     let ten: f64 = e.global(DOUBLE_TEN);
-    to_float((squared as f64 * tenth + angle_term as f64 * ten) + gap_squared as f64)
+    ((x87_step(squared as f64) * tenth + x87_step(angle_term as f64) * ten) + gap_squared as f64)
+        .single()
 }
 
 pub fn funcs() -> Vec<(u32, AbiFn)> {

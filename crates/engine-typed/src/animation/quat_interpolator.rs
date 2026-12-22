@@ -12,6 +12,7 @@
 //! are the x87's ([`x87_load32`], [`x87_store32`]), as in the translation. Runs on both threads.
 
 use super::{color_interp, forwarding, FAMILY};
+use crate::animation::point3_interp::push_viewer_string;
 use engine_core::ptr::Ptr;
 use engine_core::sync_direct::{interlocked_decrement, interlocked_increment};
 use engine_core::x87::{x87_load32, x87_quiet_bits, x87_store32};
@@ -69,8 +70,6 @@ const KEY_BASED_CONSTRUCT: u32 = 0x00a3_ca10;
 const KEY_BASED_GET_VIEWER_STRINGS: u32 = 0x00a3_cbf0;
 const VIEWER_STRING_POINTER: u32 = 0x00a7_d5a0;
 const QUATERNION_GET_VIEWER_STRING: u32 = 0x00a6_e190;
-const STRINGS_GROW: u32 = 0x0096_ad30;
-const STRINGS_SET_AT: u32 = 0x0096_ae90;
 
 /// Releases a counted object (count at +4): its delete slot (4) runs when the count reaches 0.
 fn release(e: &mut Engine, object: u32) {
@@ -411,19 +410,6 @@ pub fn create_clone(e: &mut Engine, this: Ptr, cloning: u32) -> Ptr {
         color_interp::copy_members(e, this, Ptr::new(object), cloning)
     );
     Ptr::new(object)
-}
-
-/// Appends `text` to a viewer-string array as the exe's inlined `Add` does: when the 16-bit size
-/// (+0xa) has reached the capacity (+0x8) the array grows to the step (+0xe) plus the size, then
-/// the string is stored at the old size through the stack slot holding it.
-fn push_viewer_string(e: &mut Engine, strings: u32, slot: u32, text: u32) {
-    let size = u32::from(e.mem.u16(strings.wrapping_add(0xa)));
-    e.mem.set_u32(slot, text);
-    if size >= u32::from(e.mem.u16(strings.wrapping_add(8))) {
-        let step = u32::from(e.mem.u16(strings.wrapping_add(0xe)));
-        e.call(STRINGS_GROW, &args![strings, step.wrapping_add(size)]);
-    }
-    e.call(STRINGS_SET_AT, &args![strings, size, slot]);
 }
 
 // Typed from 00a48ea0

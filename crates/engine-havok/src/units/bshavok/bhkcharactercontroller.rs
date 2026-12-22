@@ -19,6 +19,7 @@
 #[allow(unused_imports)]
 use crate::prelude::*;
 use crate::x87::rsqrt_estimate;
+use engine_core::x87::x87_step;
 
 /// Offset of the `bhkCharacterListener` base in the controller: the listener callbacks
 /// get `controller + 0x410` as `this`.
@@ -1514,7 +1515,7 @@ pub fn fn_00c6da50(e: &mut Engine, this: Ptr, with_states: u8) -> Ptr {
         e.mem.set_u32(me + word, 0);
     }
     let thirty_one: f64 = e.global(THIRTY_ONE);
-    let wall = (e.global::<f32>(INVERSE_SCALE) as f64 * thirty_one) as f32;
+    let wall = (x87_step(e.global::<f32>(INVERSE_SCALE) as f64) * thirty_one).single();
     e.mem.set_f32(me + 0xa8, wall);
     e.mem.set_u32(me + 0xb0, 1);
     e.mem.set_u32(me + 0xb4, 0);
@@ -2004,7 +2005,7 @@ pub fn fn_00c6e680(e: &mut Engine, this: Ptr<Ctl>, index: u32, out: Ptr) {
         copy_words(e, out, point, 4);
         copy_words(e, at(0x14), point, 4);
         let depth: f64 = e.global(PROBE_DEPTH);
-        let lowered = (e.mem.f32(out + 8) as f64 - depth) as f32;
+        let lowered = (x87_step(e.mem.f32(out + 8) as f64) - depth).single();
         e.mem.set_f32(out + 8, lowered);
         copy_words(e, at(0xa4), ZERO_VECTOR, 4);
         e.mem.set_u32(at(0xb8), at(0xc4));
@@ -2028,7 +2029,7 @@ pub fn fn_00c6e680(e: &mut Engine, this: Ptr<Ctl>, index: u32, out: Ptr) {
         if e.vcall(caster, 0xc8, &args![at(0x14)]).bool() {
             let fraction = e.mem.f32(at(0xe4));
             let rest = (1.0 - fraction as f64) as f32;
-            let z = (rest as f64 * depth + e.mem.f32(out + 8) as f64) as f32;
+            let z = (x87_step(rest as f64) * depth + e.mem.f32(out + 8) as f64).single();
             e.mem.set_f32(out + 8, z);
         }
     });
@@ -2055,13 +2056,13 @@ pub fn bhk_character_controller_init_front_back(e: &mut Engine, this: Ptr<Ctl>) 
     let radius = x87_quiet(e.get(this, Ctl::fRadius));
     let shape_type = e.mem.u32(e.mem.u32(phantom.wrapping_add(0x10)) + 0xc);
     let half: f64 = e.global(HALF);
-    let depth = (e.get(this, Ctl::fHeight) as f64 * half - radius as f64) as f32;
+    let depth = (x87_step(e.get(this, Ctl::fHeight) as f64) * half - radius as f64).single();
     let minus_one: f64 = e.global(MINUS_ONE);
-    let back = (depth as f64 * minus_one) as f32;
+    let back = (x87_step(depth as f64) * minus_one).single();
     let side = if shape_type == 9 {
         radius
     } else {
-        (-(e.get(this, Ctl::fRadius) as f64) * half) as f32
+        (-x87_step(e.get(this, Ctl::fRadius) as f64) * half).single()
     };
     let zero: f32 = e.global(FLOAT_ZERO);
     let transform = phantom.wrapping_add(0xb0);
@@ -2300,11 +2301,11 @@ fn step_test(
                 load4(e, capsule + (i + 2) * 0x10)
             } else {
                 let half: f64 = e.global(HALF);
-                let reach = (e.get(this, Ctl::fHeight) as f64 * half) as f32;
+                let reach = (x87_step(e.get(this, Ctl::fHeight) as f64) * half).single();
                 let mut v = [zero, reach, radius, zero];
                 if i == 1 {
                     let minus_one: f64 = e.global(MINUS_ONE);
-                    v[1] = (reach as f64 * minus_one) as f32;
+                    v[1] = (x87_step(reach as f64) * minus_one).single();
                 }
                 v
             };
@@ -2340,14 +2341,16 @@ fn step_test(
     e.mem.set_f32(f + 0xb8, raised);
     let rise = (contact_z as f64 - raised as f64) as f32;
     let mut stepped = rise > 0.0;
-    let third = (e.get(this, Ctl::fStepHeight) as f64 / e.global::<f64>(DOUBLE_THREE)) as f32;
+    let third =
+        (x87_step(e.get(this, Ctl::fStepHeight) as f64) / e.global::<f64>(DOUBLE_THREE)).single();
     if third < rise {
         if e.get(this, Ctl::iFlags) & 1 == 0 {
             return false;
         }
         let foot_z = e.mem.f32(me + Ctl::FrontBack.off + 0x10 * *index + 8);
-        let above =
-            ((contact_z as f64 - foot_z as f64) + e.get(this, Ctl::fStepHeight) as f64) as f32;
+        let above = ((x87_step(contact_z as f64) - foot_z as f64)
+            + e.get(this, Ctl::fStepHeight) as f64)
+            .single();
         if above > 0.0 {
             if third < above {
                 return false;
@@ -2399,9 +2402,9 @@ fn capsule_against_triangle(
     store4(e, f + 0x90, contact);
     let direction = load4(e, f + 0x50);
     let depth = e.get(this, Ctl::fCastDepth) as f64;
-    let x = (contact[0] as f64 - direction[0] as f64 * depth) as f32;
+    let x = (x87_step(contact[0] as f64) - x87_step(direction[0] as f64) * depth).single();
     e.mem.set_f32(f + 0x90, x);
-    let y = (contact[1] as f64 - direction[1] as f64 * depth) as f32;
+    let y = (x87_step(contact[1] as f64) - x87_step(direction[1] as f64) * depth).single();
     e.mem.set_f32(f + 0x94, y);
     let triangle_radius = x87_quiet_bits(e.mem.u32(triangle + 0x10));
     let capsule_radius = x87_quiet_bits(e.global::<u32>(FLOAT_TWENTIETH));
@@ -2450,9 +2453,9 @@ fn ray_against_body(
     copy_words(e, f + 0xc0, body + 0xf0, 16);
     e.mem.set_u32(f + 0x114, u32::MAX);
     e.mem.set_u32(f + 0x120, u32::MAX);
-    let x = (position[0] as f64 - direction[0] as f64 * reach as f64) as f32;
+    let x = (x87_step(position[0] as f64) - x87_step(direction[0] as f64) * reach as f64).single();
     e.mem.set_f32(f + 0x70, x);
-    let y = (position[1] as f64 - reach as f64 * direction[1] as f64) as f32;
+    let y = (x87_step(position[1] as f64) - x87_step(reach as f64) * direction[1] as f64).single();
     e.mem.set_f32(f + 0x74, y);
     e.call(
         SET_TRANSFORMED_INVERSE_POS,
@@ -2515,7 +2518,7 @@ pub fn bhk_character_controller_object_interaction_callback(
             6 => 0.0,
             10 => {
                 let half: f64 = e.global(HALF);
-                if max_mass as f64 * half < mass as f64 {
+                if (x87_step(max_mass as f64) * half).value() < mass as f64 {
                     light
                 } else {
                     x87_quiet(e.global::<f32>(FLOAT_THREE))
@@ -2527,7 +2530,7 @@ pub fn bhk_character_controller_object_interaction_callback(
         let ratio = (length as f64 / mass as f64) as f32;
         let limit: f64 = e.global(RATIO_LIMIT);
         if limit < ratio as f64 {
-            factor = (limit / ratio as f64 * factor as f64) as f32;
+            factor = (x87_step(limit) / ratio as f64 * factor as f64).single();
         }
         let flags = e.get(controller, Ctl::iFlags);
         if flags & 1 == 0 && (flags >> 3) & 1 != 0 {
@@ -2537,7 +2540,9 @@ pub fn bhk_character_controller_object_interaction_callback(
                 let here = load4(e, position.addr());
                 let rise = point[2] - here[2];
                 let fraction: f64 = e.global(HEIGHT_FRACTION);
-                if e.get(controller, Ctl::fHeight) as f64 * fraction < rise as f64 {
+                if (x87_step(e.get(controller, Ctl::fHeight) as f64) * fraction).value()
+                    < rise as f64
+                {
                     let velocity = load4(e, controller.addr() + Ctl::OutVelocity.off);
                     let zero: f32 = e.global(FLOAT_ZERO);
                     let three: f32 = e.global(FLOAT_THREE);
@@ -2633,10 +2638,10 @@ pub fn bhk_character_controller_character_interaction_callback(
         let mut scale = x87_quiet(speed);
         if size == 2 {
             let bonus: f64 = e.global(LARGE_SIZE_BONUS);
-            scale = (speed as f64 + bonus) as f32;
+            scale = (x87_step(speed as f64) + bonus).single();
         }
         let push_scale: f64 = e.global(PUSH_SCALE);
-        let factor = (scale as f64 * push_scale) as f32;
+        let factor = (x87_step(scale as f64) * push_scale).single();
         store4(e, at(0x20), normal.map(|v| factor * v));
         e.call(COPY_POINT, &args![at(0x40), at(0x20)]);
         let modifier_time = x87_quiet_bits(e.global::<u32>(MODIFIER_TIME));
@@ -2673,8 +2678,10 @@ pub fn bhk_character_controller_character_interaction_callback(
         let distance = sum_of_squares3(projection).sqrt();
         let half_double: f64 = e.global(HALF);
         let decay: f64 = e.global(ROT_MOD_DECAY);
-        let reach =
-            (distance as f64 / (e.get(other, Ctl::fHeight) as f64 * half_double) - decay) as f32;
+        let reach = (x87_step(distance as f64)
+            / (x87_step(e.get(other, Ctl::fHeight) as f64) * half_double)
+            - decay)
+            .single();
         // The normal again, horizontal and normalized.
         let mut normal = load4(e, event + 0x10);
         normal[2] = 0.0;
@@ -2708,7 +2715,7 @@ pub fn bhk_character_controller_character_interaction_callback(
         let mut turn = clamped;
         if 0.0 < side {
             let minus_one: f64 = e.global(MINUS_ONE);
-            turn = x87_quiet((clamped as f64 * minus_one) as f32);
+            turn = x87_quiet((x87_step(clamped as f64) * minus_one).single());
         }
         let time = x87_quiet(e.global::<f32>(ROT_MOD_TIME));
         let doubled = x87_quiet((turn as f64 + turn as f64) as f32);
@@ -2759,10 +2766,11 @@ pub fn bhk_character_controller_check_inside_of_object(e: &mut Engine, this: Ptr
         0
     };
     let quarter: f64 = e.global(QUARTER);
-    let step = (e.get(this, Ctl::fActorHeight) as f64 * quarter) as f32;
+    let step = (x87_step(e.get(this, Ctl::fActorHeight) as f64) * quarter).single();
     let radius = e.call(0x00c6_e280, &args![this]).f32() as f64;
     let thirty_two: f64 = e.global(THIRTY_TWO);
-    let lift = (radius + e.global::<f32>(INVERSE_SCALE) as f64 * thirty_two) as f32;
+    let lift =
+        (x87_step(radius) + x87_step(e.global::<f32>(INVERSE_SCALE) as f64) * thirty_two).single();
     let zero: f32 = e.global(FLOAT_ZERO);
     e.with_stack(0xd0, |e, frame| {
         let f = frame.addr();
@@ -2996,7 +3004,8 @@ fn approach_angle(e: &mut Engine, this: Ptr<Ctl>, field: Field<Ctl, f32>, target
         e.set(this, Ctl::fPitchMult, 1.0);
     }
     let multiplier = e.get(this, Ctl::fPitchMult);
-    let value = (difference as f64 * multiplier as f64 + e.get(this, field) as f64) as f32;
+    let value =
+        (x87_step(difference as f64) * multiplier as f64 + e.get(this, field) as f64).single();
     e.set(this, field, value);
 }
 
@@ -3035,12 +3044,12 @@ fn support_tilt(e: &mut Engine, this: Ptr<Ctl>, first: u32) -> f32 {
     let angle = x87_quiet(e.call(X87_SLOPE_HELPER, &args![slope as f64]).f32());
     let degrees = e.global::<f32>(MAX_TILT_DEGREES) as f64;
     if angle > 0.0 {
-        let limit = degrees * e.global::<f64>(DEGREES_TO_RADIANS);
+        let limit = (x87_step(degrees) * e.global::<f64>(DEGREES_TO_RADIANS)).value();
         if limit < angle as f64 {
             return limit as f32;
         }
     } else {
-        let limit = degrees * e.global::<f64>(NEGATIVE_DEGREES_TO_RADIANS);
+        let limit = (x87_step(degrees) * e.global::<f64>(NEGATIVE_DEGREES_TO_RADIANS)).value();
         if limit > angle as f64 {
             return limit as f32;
         }
@@ -3102,11 +3111,11 @@ fn tilt_from_support_normal(e: &mut Engine, this: Ptr<Ctl>) {
         load4(e, out.addr())
     });
     let degrees = e.global::<f32>(MAX_TILT_DEGREES) as f64;
-    let limit = (degrees * e.global::<f64>(DEGREES_TO_RADIANS)) as f32;
+    let limit = (x87_step(degrees) * e.global::<f64>(DEGREES_TO_RADIANS)).single();
     let flags = e.get(this, Ctl::iFlags);
     if (flags >> 0x1a) & 1 != 0 {
         let minus_one: f64 = e.global(MINUS_ONE);
-        let across = (x87_quiet(normal[0]) as f64 * minus_one) as f32;
+        let across = (x87_step(x87_quiet(normal[0]) as f64) * minus_one).single();
         approach_angle(e, this, Ctl::fRollAngle, clamp_tilt(across, limit));
     }
     if (flags >> 0x19) & 1 != 0 {
@@ -3290,7 +3299,7 @@ pub fn bhk_character_controller_set_size(e: &mut Engine, this: Ptr<Ctl>, size: f
         return;
     }
     let half: f64 = e.global(HALF);
-    let limit = e.get(this, Ctl::fHeight) as f64 * half;
+    let limit = (x87_step(e.get(this, Ctl::fHeight) as f64) * half).value();
     let wanted = if size as f64 > limit {
         limit as f32
     } else {
@@ -3366,7 +3375,7 @@ fn step_capsule_radius(e: &mut Engine, this: Ptr<Ctl>, capsule: u32, rate: f32) 
         x87_quiet(e.global::<f32>(DEFAULT_RADIUS))
     };
     let five: f64 = e.global(FIVE);
-    let step = (rate as f64 * five) as f32;
+    let step = (x87_step(rate as f64) * five).single();
     let destination = e.get(this, Ctl::fDestRadius);
     let (delta, target) = if destination < current {
         let next = (current as f64 - step as f64) as f32;
@@ -3526,9 +3535,9 @@ pub fn bhk_character_controller_set_world(e: &mut Engine, this: Ptr<Ctl>, world:
         let flags = e.get(this, Ctl::iFlags);
         if flags & 1 == 0 && (flags >> 0x14) & 1 == 0 {
             let hundredth: f64 = e.global(HUNDREDTH);
-            let size = (e.global::<f32>(INVERSE_SCALE) as f64 * hundredth) as f32;
+            let size = (x87_step(e.global::<f32>(INVERSE_SCALE) as f64) * hundredth).single();
             e.call(0x00c7_08a0, &engine_core::args![this, size]);
-            let radius = (e.global::<f32>(INVERSE_SCALE) as f64 * hundredth) as f32;
+            let radius = (x87_step(e.global::<f32>(INVERSE_SCALE) as f64) * hundredth).single();
             e.call(0x00c6_e180, &engine_core::args![this, radius]);
             e.call(0x00c7_08a0, &engine_core::args![this, 0.0f32]);
         }
@@ -3598,19 +3607,19 @@ pub fn fn_00c70de0(e: &mut Engine, upper: Ptr, lower: Ptr, radius: f32, height: 
         point[2] = (point[2] as f64 - r as f64) as f32;
         push_vector(e, array, point);
         let tenth: f64 = e.global(TENTH);
-        point[2] = (x87_quiet(height) as f64 + tenth + point[2] as f64) as f32;
+        point[2] = (x87_step(x87_quiet(height) as f64) + tenth + point[2] as f64).single();
         for i in 0..8 {
             let x: f32 = e.global(RING_X + 4 * i);
             let y: f32 = e.global(RING_Y + 4 * i);
             let mut vertex = point;
-            vertex[0] = (x as f64 * r as f64 + point[0] as f64) as f32;
-            vertex[1] = (r as f64 * y as f64 + point[1] as f64) as f32;
+            vertex[0] = (x87_step(x as f64) * r as f64 + point[0] as f64).single();
+            vertex[1] = (x87_step(r as f64) * y as f64 + point[1] as f64).single();
             push_vector(e, array, vertex);
         }
         let mut top = scaled_point(e, upper.addr());
         let half: f64 = e.global(HALF);
-        let half_radius = half * r as f64;
-        top[2] = (half_radius + top[2] as f64) as f32;
+        let half_radius = (x87_step(half) * r as f64).value();
+        top[2] = (x87_step(half_radius) + top[2] as f64).single();
         for i in 0..8 {
             let x: f32 = e.global(RING_X + 4 * i);
             let y: f32 = e.global(RING_Y + 4 * i);
@@ -3619,7 +3628,7 @@ pub fn fn_00c70de0(e: &mut Engine, upper: Ptr, lower: Ptr, radius: f32, height: 
             vertex[1] = (r as f64 * y as f64) as f32;
             push_vector(e, array, vertex);
         }
-        top[2] = (top[2] as f64 + half_radius) as f32;
+        top[2] = (x87_step(top[2] as f64) + half_radius).single();
         push_vector(e, array, top);
         let shape = e.call(SHAPE_FROM_VERTICES, &args![array]).u32();
         let router = e.call(MEMORY_ROUTER, &args![]).u32();

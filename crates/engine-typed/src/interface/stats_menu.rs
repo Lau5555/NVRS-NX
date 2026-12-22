@@ -42,8 +42,10 @@ use super::menu_manager_p2::{
 };
 use crate::scene;
 use crate::{crt, dispatch, draw_f, forms, pathing};
+use engine_core::args;
 use engine_core::prelude::*;
 use engine_core::typed_call;
+use engine_core::x87::x87_step;
 use engine_core::x87::{fistp_chop64, x87_quiet};
 use engine_core::Ptr;
 
@@ -135,10 +137,6 @@ const USER_4: i32 = 0x1007;
 const USER_5: i32 = 0x1008;
 const USER_LEVEL: i32 = 0x100c;
 
-/// The strings' callees: `00406f60` (cdecl, the format), `004037d0` (the destructor) and `00438390`
-/// (the assignment, `RET 4`). The constructor (`004037b0`) and the characters (`00559450`) are in
-/// place.
-const STRING_FORMAT: u32 = 0x0040_6f60;
 /// The formats and texts: `"%d/%d"`, the face image path, the value of 0x14, the body part images
 /// (above 0 and broken), `"_Value"`, `"(%d) %s"`, the player's name line, `"%s"`, `"%s (%d)"`,
 /// `"_xbox_button"`, `"_enabled"`, the arrows up and down.
@@ -197,16 +195,9 @@ const ALLOCATE: u32 = 0x0040_1000;
 const STATUS_DATA_LIST_VTABLE: u32 = 0x0101_2650;
 /// `FadeControlCallback`, the callback the fade object's groups are walked with.
 const FADE_CONTROL_CALLBACK: u32 = 0x007d_c040;
-
-/// The idle's callees: `InterfaceManager::IsInPipboyMenu` and the time (milliseconds).
-const IS_IN_PIPBOY_MENU: u32 = 0x0071_78a0;
 const TIME: u32 = 0x0045_7fe0;
 const SPECIAL_UPDATE_FN: u32 = 0x007d_fa30;
 const SKILLS_UPDATE_FN: u32 = 0x007d_fb00;
-/// `ListBox<..>::GetTileFor` (`007a22d0`, `RET 4`: the address of the data).
-/// The player's level (`0087f9f0`, `AX`) and name (`0055d520`); `GamePlayFormulas::
-/// GetRequiredExperiencePoints` (cdecl).
-const PLAYER_NAME: u32 = 0x0055_d520;
 const REQUIRED_EXPERIENCE: u32 = 0x0064_8b50;
 /// `004b71d0` (no arguments, `AL`: a byte of the manager's at `011d8a84` and a test of its
 /// object at `011d8c4c`).
@@ -347,10 +338,7 @@ fn show_on_menu_tile(e: &mut Engine, this: Ptr, text: u32, value: u32) {
 fn show_value_pair(e: &mut Engine, this: Ptr, text: u32, values: u32, value: u32) {
     let base = e.vcall(values, AV_BASE, &args![value]).u32();
     let current = e.vcall(values, AV_VALUE, &args![value]).u32();
-    e.call(
-        STRING_FORMAT,
-        &args![text, VALUE_PAIR_FORMAT, current, base],
-    );
+    engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, VALUE_PAIR_FORMAT, current, base]); words text, VALUE_PAIR_FORMAT, current, base);
     show_on_menu_tile(e, this, text, value);
 }
 
@@ -538,7 +526,11 @@ pub fn stats_menu_do_idle(e: &mut Engine, this: Ptr) {
         super::interface_cpp::interface_get_pipboy(e)
     );
     if e.mem.u8(pipboy.wrapping_add(in_place::PIPBOY_QUERY)) != 0 {
-        if e.call(IS_IN_PIPBOY_MENU, &args![]).bool() {
+        if engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0071_78a0,
+            crate::interface::interface_manager_p2::interface_manager_is_in_pipboy_menu(e)
+        ) {
             let time = e.call(TIME, &args![]).u32();
             if time >= e.mem.u32(NEXT_UPDATE) {
                 typed_call!(super::FAMILY, 0x007d_db00, fn_007ddb00(e, this));
@@ -550,9 +542,9 @@ pub fn stats_menu_do_idle(e: &mut Engine, this: Ptr) {
                 }
                 let time = e.call(TIME, &args![]).u32();
                 let delay = tile_float(e, field(e, at, MENU_TILE), USER_4);
-                let delay = super::narrow(f64::from(delay) * constant(e, THOUSAND));
-                let next = super::narrow(f64::from(delay) + f64::from(time));
-                let next = super::bits(super::low_dword_signed(fistp_chop64(f64::from(next))));
+                // FMUL, FADD, FISTP qword: neither step is stored in between.
+                let next = x87_step(f64::from(delay)) * constant(e, THOUSAND) + f64::from(time);
+                let next = super::bits(super::low_dword_signed(fistp_chop64(next.value())));
                 e.mem.set_u32(NEXT_UPDATE, next);
             }
         }
@@ -678,7 +670,7 @@ pub fn stats_menu_update_actor_value(e: &mut Engine, this: Ptr, value: u32) {
         match value {
             0x10 => {
                 let face = typed_call!(super::FAMILY, 0x007d_fe40, fn_007dfe40(e, this));
-                e.call(STRING_FORMAT, &args![text, FACE_FORMAT, face]);
+                engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, FACE_FORMAT, face]); words text, FACE_FORMAT, face);
                 let string = e.mem.u32(text);
                 set_text(e, field(e, at, FACE_TILE), TRAIT_IMAGE, string);
                 show_value_pair(e, this, text, values, 0x10);
@@ -710,13 +702,10 @@ pub fn stats_menu_update_actor_value(e: &mut Engine, this: Ptr, value: u32) {
                         .call(REQUIRED_EXPERIENCE, &args![u32::from(level) + 1])
                         .u32();
                     let current = e.vcall(values, AV_VALUE, &args![0x18u32]).u32();
-                    e.call(
-                        STRING_FORMAT,
-                        &args![text, VALUE_PAIR_FORMAT, current, required],
-                    );
+                    engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, VALUE_PAIR_FORMAT, current, required]); words text, VALUE_PAIR_FORMAT, current, required);
                 } else {
                     let label = in_place::setting_text(e, MAX_LEVEL_SETTING);
-                    e.call(STRING_FORMAT, &args![text, ONE_STRING_FORMAT, label]);
+                    engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, ONE_STRING_FORMAT, label]); words text, ONE_STRING_FORMAT, label);
                 }
                 show_on_menu_tile(e, this, text, 0x18);
             }
@@ -747,7 +736,7 @@ pub fn stats_menu_update_actor_value(e: &mut Engine, this: Ptr, value: u32) {
                 let whole = ftol2(e, f64::from(setting));
                 // `004a8f20`, in place: the smaller (signed).
                 let shown = whole.min(clamped);
-                e.call(STRING_FORMAT, &args![text, VALUE_14_FORMAT, shown]);
+                engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, VALUE_14_FORMAT, shown]); words text, VALUE_14_FORMAT, shown);
                 let string = e.mem.u32(text);
                 set_text(e, field(e, at, 0x128), TRAIT_STRING, string);
                 typed_call!(
@@ -780,14 +769,14 @@ pub fn stats_menu_update_actor_value(e: &mut Engine, this: Ptr, value: u32) {
             0x19..=0x1e => {
                 let image = 0xc + 2 * (value - 0x19);
                 let condition = e.vcall(values, AV_FLOAT, &args![value]).f64();
-                let fraction = super::narrow(condition / constant(e, HUNDRED));
+                let fraction = super::narrow((x87_step(condition) / constant(e, HUNDRED)).value());
                 let format = if f64::from(fraction) > constant(e, ZERO) {
                     BODY_PART_FORMAT
                 } else {
                     BODY_PART_BROKEN_FORMAT
                 };
                 let name = e.mem.u32(BODY_PART_NAMES.wrapping_add(4 * value));
-                e.call(STRING_FORMAT, &args![text, format, name]);
+                engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, format, name]); words text, format, name);
                 let string = e.mem.u32(text);
                 set_text(e, field(e, at, TILES + 4 * image), TRAIT_IMAGE, string);
                 let value_trait = e.call(ADD_USER_TRAIT, &args![VALUE_TEXT, u32::MAX]).i32();
@@ -873,12 +862,9 @@ pub fn stats_menu_update_perks(e: &mut Engine) {
                 let level = e.mem.u8(rank.wrapping_add(4));
                 let name = name_characters(e, perk.wrapping_add(0x18));
                 if level > 1 {
-                    e.call(
-                        STRING_FORMAT,
-                        &args![text, RANK_FORMAT, name, u32::from(level)],
-                    );
+                    engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, RANK_FORMAT, name, u32::from(level)]); words text, RANK_FORMAT, name, u32::from(level));
                 } else {
-                    e.call(STRING_FORMAT, &args![text, ONE_STRING_FORMAT, name]);
+                    engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, ONE_STRING_FORMAT, name]); words text, ONE_STRING_FORMAT, name);
                 }
                 let string = e.mem.u32(text);
                 let list = Ptr::new(open_menu(e).wrapping_add(PERK_LIST));
@@ -934,15 +920,17 @@ pub fn fn_007ddad0(e: &mut Engine, this: Ptr, stat: u32) {
 pub fn fn_007ddb00(e: &mut Engine, this: Ptr) {
     let root = field(e, this.addr(), MENU_TILE);
     let value = tile_float(e, root, USER_5);
-    let a = super::narrow(f64::from(value) * constant(e, THOUSAND));
+    let a = super::narrow((x87_step(f64::from(value)) * constant(e, THOUSAND)).value());
     // `FLD a; FCHS; FDIV 2.0`, kept as a double.
-    let b = f64::from(super::narrow(-f64::from(a) / constant(e, TWO)));
+    let b = f64::from(super::narrow(
+        (-x87_step(f64::from(a)) / constant(e, TWO)).value(),
+    ));
     let scale = typed_call!(
         crate::scripts::FAMILY,
         0x005c_5420,
         crate::scripts::lifecycle::tesscriptfunctions_query_random_object(e); registers )
     .f64();
-    let c = super::narrow(f64::from(super::narrow(scale * f64::from(a))) + b);
+    let c = super::narrow(f64::from(super::narrow((x87_step(scale) * f64::from(a)).value())) + b);
     let rads = super::narrow(
         e.vcall(actor_values(player(e)), AV_FLOAT, &args![0x36u32])
             .f64(),
@@ -952,10 +940,10 @@ pub fn fn_007ddb00(e: &mut Engine, this: Ptr) {
         0x0040_4010,
         draw_f::helpers::float_max(e, 0.0, rads)
     );
-    let sum = super::narrow(f64::from(d) + f64::from(c));
-    let step = super::narrow(f64::from(sum) / constant(e, THOUSAND));
-    let turn = super::narrow(f64::from(step) * constant(e, PI));
-    let angle = super::narrow(constant(e, HALF_PI) - f64::from(turn));
+    let sum = super::narrow((x87_step(f64::from(d)) + f64::from(c)).value());
+    let step = super::narrow((x87_step(f64::from(sum)) / constant(e, THOUSAND)).value());
+    let turn = super::narrow((x87_step(f64::from(step)) * constant(e, PI)).value());
+    let angle = super::narrow((x87_step(constant(e, HALF_PI)) - f64::from(turn)).value());
     // `TEST AH,0x41` against 0.0, then `TEST AH,5` against 1.0: strictly between, ordered.
     let shown = if f64::from(d) > constant(e, ZERO) && f64::from(d) < constant(e, ONE) {
         1.0
@@ -1054,7 +1042,7 @@ pub fn stats_menu_update_healing_options(e: &mut Engine, this: Ptr, which: u32) 
             let name = get_text(e, tile, USER_1);
             if entry != 0 {
                 let count = e.mem.u32(entry.wrapping_add(4));
-                e.call(STRING_FORMAT, &args![text, HEALING_FORMAT, count, name]);
+                engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, HEALING_FORMAT, count, name]); words text, HEALING_FORMAT, count, name);
                 if (index == 0 && !hardcore(e, player)) || index == 3 {
                     tile_set_int(e, field(e, at, HEALING_TILE), TRAIT_ENABLED, 1);
                 }
@@ -1129,11 +1117,8 @@ pub fn stats_menu_update_player_name(e: &mut Engine) {
         ))
         .u16();
         let label = in_place::setting_text(e, LEVEL_SETTING);
-        let name = e.call(PLAYER_NAME, &args![player]).u32();
-        e.call(
-            STRING_FORMAT,
-            &args![text, NAME_FORMAT, name, label, u32::from(level)],
-        );
+        let name = engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0055_d520, crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(player)));
+        engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, NAME_FORMAT, name, label, u32::from(level)]); words text, NAME_FORMAT, name, label, u32::from(level));
         let string = e.mem.u32(text);
         set_text(e, field(e, menu, 0xfc), TRAIT_STRING, string);
         let level = engine_core::abi::RetVal::into_ret(typed_call!(
@@ -1350,9 +1335,9 @@ pub fn fn_007dfe40(e: &mut Engine, _this: Ptr) -> i32 {
     let base = e.vcall(values, AV_BASE, &args![0x10u32]).i32();
     let base = super::narrow(f64::from(base));
     let value = e.vcall(values, AV_FLOAT, &args![0x10u32]).f64();
-    let missing = super::narrow(f64::from(base) - value);
+    let missing = super::narrow((x87_step(f64::from(base)) - value).value());
     let share = missing / base;
-    let ratio = super::narrow(f64::from(share) * constant(e, FIVE));
+    let ratio = super::narrow((x87_step(f64::from(share)) * constant(e, FIVE)).value());
     ftol2(e, f64::from(ratio)).clamp(0, 4)
 }
 
@@ -1867,9 +1852,6 @@ pub fn list_box_misc_stat_id_add_item(
 const GET_SOUND_HANDLE_BY_NAME: u32 = 0x00ad_7550;
 const AUDIO: u32 = 0x011f_6d98;
 const BUTTON_SOUND: u32 = 0x0106_f380;
-const REPUTATION_TITLE: u32 = 0x0061_6710;
-const SET_TAB_KNOB_POSITION: u32 = 0x007f_a0f0;
-const MOVE_KNOB: u32 = 0x007f_8610;
 const KNOB_SPEED_SETTING: u32 = 0x011d_b358;
 const KNOB_DISTANCE_SETTING: u32 = 0x011d_b2f0;
 const EFFECT_MAGNITUDE: u32 = 0x0049_5460;
@@ -1974,7 +1956,7 @@ fn update_description_scroll(e: &mut Engine, text: u32, scroll: u32, scale: f32)
     );
     let ratio = range / scale;
     let rounded = typed_call!(crate::cell_refs::FAMILY, 0x004e_4430, crate::cell_refs::operations::teswater_query(e, crate::word_as(ratio)); registers ratio).f64();
-    let first = super::narrow(rounded + constant(e, ONE));
+    let first = super::narrow((x87_step(rounded) + constant(e, ONE)).value());
     let id = super::menu_manager_p2::trait_by_name(e, SCROLL_FIRST_TEXT);
     tile_set_float(e, scroll, id, first);
     let id = super::menu_manager_p2::trait_by_name(e, SCROLL_SECOND_TEXT);
@@ -2156,7 +2138,11 @@ pub fn fn_007dcb40(e: &mut Engine, this: Ptr, reputation: u32) {
     }
     let name = name_characters(e, reputation.wrapping_add(0x18));
     set_text(e, field(e, at, 0x15c), TRAIT_STRING, name);
-    let title = e.call(REPUTATION_TITLE, &args![reputation]).u32();
+    let title = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0061_6710,
+        crate::forms::record_loaders::reputation_title(e, crate::word_as(reputation))
+    );
     set_text(e, field(e, at, 0x150), TRAIT_STRING, title);
 }
 
@@ -2331,9 +2317,15 @@ pub fn stats_menu_set_knob_position(e: &mut Engine, flag: u8) {
     }
     let page = typed_call!(super::FAMILY, 0x007d_cc00, fn_007dcc00(e, Ptr::new(menu)));
     let pipboy = pipboy(e);
-    e.call(
-        SET_TAB_KNOB_POSITION,
-        &args![pipboy, super::bits(page), u32::from(flag)],
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x007f_a0f0,
+        crate::interface::pipboy::set_tab_knob_position(
+            e,
+            crate::word_as(pipboy),
+            super::bits(page),
+            flag
+        )
     );
 }
 
@@ -2364,7 +2356,18 @@ pub fn stats_menu_move_knob(e: &mut Engine, _this: Ptr, tile: u32, last: Ptr) {
         let distance = float_setting(e, KNOB_DISTANCE_SETTING);
         let distance = if previous < step { distance } else { -distance };
         let pipboy = pipboy(e);
-        e.call(MOVE_KNOB, &args![pipboy, 0u32, distance, speed, 1u32]);
+        engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x007f_8610,
+            crate::interface::pipboy::move_knob(
+                e,
+                crate::word_as(pipboy),
+                0u32,
+                crate::word_as(distance),
+                crate::word_as(speed),
+                1u8
+            )
+        );
     }
     e.mem.set_u32(last.addr(), step);
 }
@@ -2808,7 +2811,6 @@ pub fn fn_007e16d0(
 const STATS_MENU_CLASS: i32 = 0x3eb;
 const DEBUG_MESSAGE: u32 = 0x005b_5e40;
 const RADIATION_STAGE: u32 = 0x0059_2220;
-const TILE_SET_INTEGER_VALUE: u32 = 0x0071_5c60;
 /// `Create`'s texts: the menu file, the failure message, the list template, the black image, the
 /// effects template and `"_Title"`; the doubles 6006.0 and 102.0 the depth trait is compared with.
 const MENU_FILE_TEXT: u32 = 0x0107_730c;
@@ -2943,10 +2945,6 @@ const KNOB_STEPS: [u32; 5] = [
     0x011d_ad6c,
     0x011d_ad70,
 ];
-/// `DoGamepad`'s callees: `InterfaceManager::PlayMenuSound` (cdecl), `Tile::PlayTileSound`
-/// (`RET 4`), `Tile::IsVisible`, the controls' stick (`00a23390`, `RET 8`) and its magnitude
-/// (`00408820`, cdecl, a float); the dead zone (a double) and the time the scroll repeats at.
-const PLAY_MENU_SOUND: u32 = 0x0071_7280;
 const STICK: u32 = 0x00a2_3390;
 const STICK_MAGNITUDE: u32 = 0x0040_8820;
 const DEAD_ZONE: u32 = 0x0107_45f8;
@@ -3151,7 +3149,16 @@ pub fn stats_menu_create(e: &mut Engine) -> u32 {
     } else {
         1000
     };
-    e.call(TILE_SET_INTEGER_VALUE, &args![tile, 0x1006u32, stage_limit]);
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0071_5c60,
+        crate::interface::interface_manager::fn_00715c60(
+            e,
+            crate::word_as(tile),
+            crate::word_as(0x1006u32),
+            crate::word_as(stage_limit)
+        )
+    );
     e.with_stack(0xc, |e, frame| {
         let text = frame.addr();
         create_body(e, tile, text, text.wrapping_add(8));
@@ -3169,10 +3176,7 @@ fn create_body(e: &mut Engine, tile: u32, text: u32, index: u32) {
         let current = e
             .vcall(actor_values(player(e)), AV_VALUE, &args![value])
             .u32();
-        e.call(
-            STRING_FORMAT,
-            &args![text, VALUE_PAIR_FORMAT, current, base],
-        );
+        engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, VALUE_PAIR_FORMAT, current, base]); words text, VALUE_PAIR_FORMAT, current, base);
         let string = e.mem.u32(text);
         set_text(e, tile, trait_id, string);
     }
@@ -3195,13 +3199,10 @@ fn create_body(e: &mut Engine, tile: u32, text: u32, index: u32) {
         let current = e
             .vcall(actor_values(player(e)), AV_VALUE, &args![0x18u32])
             .u32();
-        e.call(
-            STRING_FORMAT,
-            &args![text, VALUE_PAIR_FORMAT, current, required],
-        );
+        engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, VALUE_PAIR_FORMAT, current, required]); words text, VALUE_PAIR_FORMAT, current, required);
     } else {
         let label = in_place::setting_text(e, MAX_LEVEL_SETTING);
-        e.call(STRING_FORMAT, &args![text, ONE_STRING_FORMAT, label]);
+        engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, ONE_STRING_FORMAT, label]); words text, ONE_STRING_FORMAT, label);
     }
     let string = e.mem.u32(text);
     set_text(e, tile, 0x100b, string);
@@ -3659,7 +3660,14 @@ pub fn stats_menu_do_gamepad(e: &mut Engine, this: Ptr, key: u32, value: f32) ->
         return true;
     }
     if (key == 0xd || key == 0xe) && value >= 1.0 {
-        e.call(PLAY_MENU_SOUND, &args![0x24u32]);
+        engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0071_7280,
+            crate::interface::interface_manager_p2::interface_manager_play_menu_sound(
+                e,
+                crate::word_as(0x24u32)
+            )
+        );
         if key == 0xd {
             typed_call!(
                 super::FAMILY,
@@ -3714,8 +3722,21 @@ pub fn stats_menu_do_gamepad(e: &mut Engine, this: Ptr, key: u32, value: f32) ->
                     sub_page_sound(e, this, target);
                     let speed = float_setting(e, KNOB_SPEED_SETTING);
                     let distance = float_setting(e, KNOB_DISTANCE_SETTING);
-                    let moved = super::narrow(f64::from(step) * f64::from(distance));
-                    e.call(MOVE_KNOB, &args![pipboy(e), 0u32, moved, speed, 1u32]);
+                    let moved =
+                        super::narrow((x87_step(f64::from(step)) * f64::from(distance)).value());
+                    let manager = pipboy(e);
+                    engine_core::typed_call!(
+                        crate::interface::FAMILY,
+                        0x007f_8610,
+                        crate::interface::pipboy::move_knob(
+                            e,
+                            crate::word_as(manager),
+                            0u32,
+                            crate::word_as(moved),
+                            crate::word_as(speed),
+                            1u8
+                        )
+                    );
                     return true;
                 }
             }
@@ -4053,7 +4074,7 @@ pub fn fn_007dd8c0(e: &mut Engine, this: Ptr) {
                 let text = text.addr();
                 in_place::empty_string(e, text);
                 let name = name_characters(e, reputation.wrapping_add(0x18));
-                e.call(STRING_FORMAT, &args![text, ONE_STRING_FORMAT, name]);
+                engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, ONE_STRING_FORMAT, name]); words text, ONE_STRING_FORMAT, name);
                 let characters = e.mem.u32(text);
                 let list = Ptr::new(open_menu(e).wrapping_add(REPUTATION_LIST));
                 typed_call!(
@@ -4115,7 +4136,25 @@ pub fn stats_menu_update_active_effects(e: &mut Engine, this: Ptr) {
         ]) {
             let values = actor_values(player(e));
             let level = super::narrow(e.vcall(values, AV_FLOAT, &args![value]).f64());
-            *stage = e.call(finder, &args![level]).u32();
+            *stage = match finder {
+                DEHYDRATION_STAGE => engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0040_18b0,
+                    crate::forms::fallout_shared::dehydration_for_value(e, level)
+                )
+                .addr(),
+                HUNGER_STAGE => engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0040_2030,
+                    crate::forms::unplaced_a_001::hunger_stage_for_value(e, level.to_bits())
+                ),
+                SLEEP_STAGE => engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0040_2760,
+                    crate::forms::unplaced_a_001::sleep_stage_for_value(e, level.to_bits())
+                ),
+                _ => e.call(finder, &args![level]).u32(),
+            };
         }
         let [radiation, dehydration, sleep, hunger] = stages;
         let list = player(e).wrapping_add(ACTIVE_EFFECTS);
@@ -4316,7 +4355,7 @@ fn stage_lines(e: &mut Engine, this: Ptr, text: u32, slot: u32, tile_offset: u32
             fn_007df120(e, Ptr::new(line), text)
         );
         let value = e.mem.u32(item(e, node));
-        e.call(STRING_FORMAT, &args![text, SIGNED_FORMAT, value]);
+        engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, SIGNED_FORMAT, value]); words text, SIGNED_FORMAT, value);
         let string = e.mem.u32(text);
         set_text(e, line, TRAIT_STRING, string);
         let key = field(e, item(e, node), 0x10);
@@ -4406,7 +4445,7 @@ fn effects_list(e: &mut Engine, this: Ptr, text: u32) {
                 )
                 .addr();
                 let characters = e.mem.u32(result);
-                e.call(STRING_FORMAT, &args![text, ONE_STRING_FORMAT, characters]);
+                engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, ONE_STRING_FORMAT, characters]); words text, ONE_STRING_FORMAT, characters);
                 typed_call!(
                     crate::magic::FAMILY,
                     0x0040_37d0,
@@ -4440,10 +4479,7 @@ fn effects_list(e: &mut Engine, this: Ptr, text: u32) {
                         crate::word_as(field(e, data, 0x10))
                     )
                 );
-                e.call(
-                    STRING_FORMAT,
-                    &args![text, ABBREVIATION_FORMAT, abbreviation, value],
-                );
+                engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, ABBREVIATION_FORMAT, abbreviation, value]); words text, ABBREVIATION_FORMAT, abbreviation, value);
                 append_entry(e, description, text, entry);
             }
             entry = next(e, entry);
@@ -4469,7 +4505,7 @@ fn effects_list(e: &mut Engine, this: Ptr, text: u32) {
         // `0042f5a0`, in place: the smaller (unsigned).
         let shown = count.min(8);
         let height = tile_float(e, last, TRAIT_HEIGHT);
-        let height = super::narrow(f64::from(height) * f64::from(shown));
+        let height = super::narrow((x87_step(f64::from(height)) * f64::from(shown)).value());
         tile_set_float(e, field(e, at, EFFECTS_CONTAINER), TRAIT_HEIGHT, height);
         tile_set_int(e, last, USER_3, 0);
     }

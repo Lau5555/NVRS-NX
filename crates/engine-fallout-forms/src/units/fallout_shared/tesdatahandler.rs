@@ -129,6 +129,7 @@
 #[allow(unused_imports)]
 use crate::prelude::*;
 use crate::types::{BSSimpleList, NiTArray};
+use engine_core::x87::x87_step;
 
 /// `operator new(size)` (cdecl, one stack argument).
 const OPERATOR_NEW: u32 = 0x0040_1000;
@@ -4609,7 +4610,10 @@ pub fn fn_00467780(e: &mut Engine, this: Ptr<TESDataHandler>, file: Ptr, first: 
         let total = e.global::<u32>(LOAD_FORM_TOTAL);
         let scale = e.global::<f64>(PERCENT_SCALE);
         let percent = e
-            .call(FTOL2, &args![done as f64 / total as f64 * scale])
+            .call(
+                FTOL2,
+                &args![(x87_step(done as f64) / total as f64 * scale).value()],
+            )
             .u32() as i32;
         if percent != last_percent {
             last_percent = percent;
@@ -7471,11 +7475,11 @@ fn print_collision_info(e: &mut Engine, check: &ModelCheck, model: u32, referenc
             size,
             faces,
             convex_count,
-            convex_count as f64 / size,
-            convex_count as f64 / faces as f64,
+            (x87_step(convex_count as f64) / size).value(),
+            (x87_step(convex_count as f64) / faces as f64).value(),
             triangle_count,
-            triangle_count as f64 / size,
-            triangle_count as f64 / faces as f64
+            (x87_step(triangle_count as f64) / size).value(),
+            (x87_step(triangle_count as f64) / faces as f64).value()
         ],
     );
 }

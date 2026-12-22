@@ -1,5 +1,6 @@
 use super::components::{component_setting, component_setting_pointer, component_store_constant};
 use crate::native::Real;
+use engine_core::x87::x87_step;
 use engine_core::{args, entry, AbiFn, Engine, Ptr};
 
 fn component_delete_swap_map(e: &mut Engine, swap: u32, material: u32) {
@@ -67,8 +68,7 @@ fn component_swap_saved_data(e: &mut Engine, base: u32) {
         crate::forms::fields::read_byte_order_flag(e)
     ) != 0)
     {
-        e.inline_helper()
-            .call(0x0061_80a0, &args![Ptr::<()>::new(base.wrapping_add(STEP))]);
+        engine_core::typed_call!(crate::forms::FAMILY, 0x0061_80a0, crate::forms::record_loaders::swap_skill(e, Ptr::new(base.wrapping_add(STEP))); inline);
     }
 }
 
@@ -632,8 +632,16 @@ pub fn media_location_controller_init_item(e: &mut Engine, this: Ptr) {
         return;
     }
     for offset in [FIELD_88, FIELD_90, FIELD_98, FIELD_A0, FIELD_A8, FIELD_B0] {
-        e.inline_helper()
-            .call(0x0059_6190, &args![this, this.addr() + offset]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0059_6190,
+            crate::forms::forms_016::media_location_controller_init_item_list(
+                e,
+                crate::word_as(this),
+                crate::word_as(this.addr() + offset)
+            );
+            inline
+        );
     }
     if e.mem.u32(this.byte_add(P_FACTION).addr()) != 0 {
         e.with_stack(FRAME_BYTES, |e, form_id| {
@@ -1196,7 +1204,11 @@ pub fn tes_challenge_save(e: &mut Engine, this: Ptr) {
             crate::word_as(CHUNK_MICO)
         )
     );
-    e.call(0x0048_cca0, &args![at + FIELD_2C]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0048_cca0,
+        crate::forms::record_loaders::save_script(e, crate::word_as(at + FIELD_2C))
+    );
     engine_core::typed_call!(
         crate::forms::FAMILY,
         0x0048_2cb0,
@@ -1709,14 +1721,11 @@ pub fn tes_attack_damage_form_query_argument(e: &mut Engine, this: Ptr, index: u
             crate::word_as(ARGUMENT)
         )
     ) {
-        return u32::from(
-            e.inline_helper()
-                .call(
-                    0x005f_8f70,
-                    &args![Ptr::<()>::new(this.addr().wrapping_sub(STEP))],
-                )
-                .u8(),
-        );
+        return u32::from(engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x005f_8f70,
+            crate::forms::creature::combat_skill(e, Ptr::new(this.addr().wrapping_sub(STEP)))
+        ));
     }
     if index == LIMIT {
         return u32::from(e.vcall(this.addr() + FIELD_C, SLOT, &args![]).u16());
@@ -2630,7 +2639,7 @@ pub fn combatformulas_query_setting_ai_melee_hand_mult(
     } else {
         component_setting(e, SETTING_AI_MELEE_WEAPON_MULT)
     };
-    crate::native::to_float(f64::from(value) * f64::from(multiplier))
+    (x87_step(f64::from(value)) * f64::from(multiplier)).single()
 }
 
 // Typed from 00644580
@@ -2646,7 +2655,7 @@ pub fn combatformulas_query_combat_style_block_skill_mult(
     const QUARTER_FLOAT: u32 = 0x0101_622c;
     const SETTING_BLOCK_SCORE_NO_SHIELD_MULT: u32 = 0x011c_f258;
     let hundred = e.mem.f64(HUNDRED_DOUBLE);
-    let skill_fraction = crate::native::to_float(f64::from(skill) / hundred);
+    let skill_fraction = (x87_step(f64::from(skill)) / hundred).single();
     let block_chance = i8::from_ne_bytes(
         engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
             crate::forms::FAMILY,
@@ -2662,10 +2671,9 @@ pub fn combatformulas_query_combat_style_block_skill_mult(
         0x0064_4660,
         crate::forms::fields::combatformulas_read_f32_at_e0(e, crate::word_as(style))
     );
-    let base_and_chance = f64::from(skill_base) + block_chance_double;
+    let base_and_chance = (x87_step(f64::from(skill_base)) + block_chance_double).value();
     let skill_mult = engine_core::typed_call!(crate::ai::FAMILY, 0x0088_5d70, crate::ai::actor_p2_speed::float_dc(e, crate::word_as(style)); registers style).f64();
-    let mut score =
-        crate::native::to_float((skill_mult * f64::from(skill_fraction)) + base_and_chance);
+    let mut score = ((x87_step(skill_mult) * f64::from(skill_fraction)) + base_and_chance).single();
     let situation_mult = if attacking {
         engine_core::typed_call!(
             crate::ai::FAMILY,
@@ -2682,7 +2690,7 @@ pub fn combatformulas_query_combat_style_block_skill_mult(
             )
         )
     };
-    score = crate::native::to_float(f64::from(score) * f64::from(situation_mult));
+    score = (x87_step(f64::from(score)) * f64::from(situation_mult)).single();
     let result = if flag_14 {
         f64::from(score)
     } else {
@@ -2692,7 +2700,7 @@ pub fn combatformulas_query_combat_style_block_skill_mult(
             e.mem.f32(QUARTER_FLOAT)
         };
         let no_shield = component_setting(e, SETTING_BLOCK_SCORE_NO_SHIELD_MULT);
-        (f64::from(score) * f64::from(no_shield)) * f64::from(attack_factor)
+        ((x87_step(f64::from(score)) * f64::from(no_shield)) * f64::from(attack_factor)).value()
     };
     crate::native::to_float(result)
 }
@@ -2712,7 +2720,7 @@ pub fn combatformulas_query_combat_style_attack_hand_bonus(
 ) -> f32 {
     const HUNDRED_DOUBLE: u32 = 0x0101_7a40;
     let hundred = e.mem.f64(HUNDRED_DOUBLE);
-    let skill_fraction = crate::native::to_float(f64::from(skill) / hundred);
+    let skill_fraction = (x87_step(f64::from(skill)) / hundred).single();
     let recoil_stagger_bonus = if recoil_stagger {
         engine_core::x87::x87_quiet(engine_core::typed_call!(
             crate::forms::FAMILY,
@@ -2742,7 +2750,7 @@ pub fn combatformulas_query_combat_style_attack_hand_bonus(
     };
     let skill_base = engine_core::typed_call!(crate::cell_refs::FAMILY, 0x004e_4600, crate::cell_refs::records::get_tes_water_form_f_noise_wind_direction2(e, crate::word_as(style)); registers style).f64();
     let skill_mult = engine_core::typed_call!(crate::ai::FAMILY, 0x0096_6a20, crate::ai::playercharacter_p3::fn_00966a20(e, crate::word_as(style)); registers style).f64();
-    let skill_term = crate::native::to_float((skill_mult * f64::from(skill_fraction)) + skill_base);
+    let skill_term = ((x87_step(skill_mult) * f64::from(skill_fraction)) + skill_base).single();
     let attack_chance = i8::from_ne_bytes(
         engine_core::typed_call!(
             crate::interface::FAMILY,
@@ -2751,12 +2759,11 @@ pub fn combatformulas_query_combat_style_attack_hand_bonus(
         )
         .to_ne_bytes(),
     );
-    let mut score = crate::native::to_float(
-        (((f64::from(attack_chance) + f64::from(recoil_stagger_bonus))
-            + f64::from(unconscious_bonus))
-            + f64::from(hand_bonus))
-            + f64::from(skill_term),
-    );
+    let mut score = ((((x87_step(f64::from(attack_chance)) + f64::from(recoil_stagger_bonus))
+        + f64::from(unconscious_bonus))
+        + f64::from(hand_bonus))
+        + f64::from(skill_term))
+    .single();
     let situation_mult = if attacking {
         engine_core::typed_call!(
             crate::forms::FAMILY,
@@ -2773,9 +2780,8 @@ pub fn combatformulas_query_combat_style_attack_hand_bonus(
             )
         )
     };
-    score = crate::native::to_float(
-        f64::from(score) * f64::from(engine_core::x87::x87_quiet(situation_mult)),
-    );
+    score = (x87_step(f64::from(score)) * f64::from(engine_core::x87::x87_quiet(situation_mult)))
+        .single();
     let blocking_mult = if blocking {
         engine_core::x87::x87_quiet(engine_core::typed_call!(
             crate::forms::FAMILY,
@@ -2785,7 +2791,7 @@ pub fn combatformulas_query_combat_style_attack_hand_bonus(
     } else {
         1.0f32
     };
-    crate::native::to_float(f64::from(score) * f64::from(blocking_mult))
+    (x87_step(f64::from(score)) * f64::from(blocking_mult)).single()
 }
 
 // Typed from 006450f0
@@ -2871,7 +2877,7 @@ pub fn combat_formulas_calc_weapon_damage_for_display(
     }
     if (!item_change.is_null()) && e.call(0x004b_da70, &args![item_change, ARGUMENT]).bool() {
         let split_beam = e.mem.f64(SPLIT_BEAM_MULT_DOUBLE);
-        result = crate::native::to_float(f64::from(result) * split_beam);
+        result = (x87_step(f64::from(result)) * split_beam).single();
     }
     let first_player = Ptr::<()>::new(e.mem.u32(PLAYER_REFERENCE));
     let second_player = Ptr::<()>::new(e.mem.u32(PLAYER_REFERENCE));
@@ -2894,7 +2900,7 @@ pub fn tes_object_weap_get_attack_speed(e: &mut Engine, this: Ptr, with_mod: boo
             .call(0x004b_cf60, &engine_core::args![this, ARGUMENT, 0u32])
             .f64();
         let base = e.mem.f32(this.addr() + WEAPON_FIELD_130);
-        crate::native::to_float(f64::from(base) + mod_value)
+        (x87_step(f64::from(base)) + mod_value).single()
     } else {
         e.mem.f32(this.addr() + WEAPON_FIELD_130)
     }
@@ -2912,9 +2918,9 @@ pub fn combatformulas_query_setting_damage_to_armor_percentage(
     second: f32,
 ) -> f32 {
     const SETTING_DAMAGE_TO_ARMOR_PERCENTAGE: u32 = 0x011c_f0fc;
-    let product = f64::from(first) * f64::from(second);
+    let product = (x87_step(f64::from(first)) * f64::from(second)).value();
     let percentage = component_setting(e, SETTING_DAMAGE_TO_ARMOR_PERCENTAGE);
-    crate::native::to_float(f64::from(percentage) * product)
+    (x87_step(f64::from(percentage)) * product).single()
 }
 
 // Typed from 00646310
@@ -2933,7 +2939,7 @@ pub fn combat_formulas_calc_hand_to_hand_damage(
         let stored = e.mem.f32(damage.addr());
         e.mem.set_f32(
             second_damage.addr(),
-            crate::native::to_float(f64::from(stored) * half),
+            (x87_step(f64::from(stored)) * half).single(),
         );
     }
 }
@@ -2947,14 +2953,14 @@ pub fn combatformulas_query_setting_block_skill_base(e: &mut Engine, value: i32)
     let mult_pointer = component_setting_pointer(e, SETTING_BLOCK_SKILL_MULT);
     let mult = e.mem.f32(mult_pointer);
     let base = e.mem.f32(base_pointer);
-    crate::native::to_float((f64::from(mult) * f64::from(as_float)) + f64::from(base))
+    ((x87_step(f64::from(mult)) * f64::from(as_float)) + f64::from(base)).single()
 }
 
 // Typed from 006463e0
 pub fn combat_formulas_calc_weapon_reach(e: &mut Engine, reach: f32) -> f32 {
     const SETTING_COMBAT_DISTANCE: u32 = 0x011c_f84c;
     let distance = component_setting(e, SETTING_COMBAT_DISTANCE);
-    crate::native::to_float(f64::from(reach) * f64::from(distance))
+    (x87_step(f64::from(reach)) * f64::from(distance)).single()
 }
 
 // Typed from 00646580
@@ -2975,22 +2981,21 @@ pub fn combat_formulas_get_knockback_speed(e: &mut Engine, target: Ptr, amount: 
         )
     );
     let ten = e.mem.f64(TEN_DOUBLE);
-    let agility_scaled = crate::native::to_float(agility * ten);
+    let agility_scaled = (x87_step(agility) * ten).single();
     let agil_base_pointer = component_setting_pointer(e, SETTING_KNOCKBACK_AGIL_BASE);
     let agil_mult_pointer = component_setting_pointer(e, SETTING_KNOCKBACK_AGIL_MULT);
     let agil_mult = e.mem.f32(agil_mult_pointer);
     let agil_base = e.mem.f32(agil_base_pointer);
-    let from_agility = crate::native::to_float(
-        (f64::from(agil_mult) * f64::from(agility_scaled)) + f64::from(agil_base),
-    );
+    let from_agility = ((x87_step(f64::from(agil_mult)) * f64::from(agility_scaled))
+        + f64::from(agil_base))
+    .single();
     let damage_base_pointer = component_setting_pointer(e, SETTING_KNOCKBACK_DAMAGE_BASE);
     let damage_mult_pointer = component_setting_pointer(e, SETTING_KNOCKBACK_DAMAGE_MULT);
     let damage_mult = e.mem.f32(damage_mult_pointer);
     let damage_base = e.mem.f32(damage_base_pointer);
-    let from_damage = crate::native::to_float(
-        (f64::from(amount) * f64::from(damage_mult)) + f64::from(damage_base),
-    );
-    crate::native::to_float(f64::from(from_agility) * f64::from(from_damage))
+    let from_damage =
+        ((x87_step(f64::from(amount)) * f64::from(damage_mult)) + f64::from(damage_base)).single();
+    (x87_step(f64::from(from_agility)) * f64::from(from_damage)).single()
 }
 
 // Typed from 006466e0
@@ -3028,10 +3033,9 @@ pub fn combatformulas_query_float_function(e: &mut Engine, value: f32, ranged: b
         0x0040_8840,
         crate::pathing::point::abs(e, crate::word_as(engine_core::x87::x87_quiet(value)))
     );
-    let fraction = crate::native::to_float(
-        (f64::from(mapped) - f64::from(damage_min))
-            / (f64::from(damage_max) - f64::from(damage_min)),
-    );
+    let fraction = ((x87_step(f64::from(mapped)) - f64::from(damage_min))
+        / (x87_step(f64::from(damage_max)) - f64::from(damage_min)))
+    .single();
     let at_least_zero = e
         .call(
             0x0040_4010,
@@ -3044,10 +3048,9 @@ pub fn combatformulas_query_float_function(e: &mut Engine, value: f32, ranged: b
             &args![1.0f32, engine_core::x87::x87_quiet(at_least_zero)],
         )
         .f32();
-    crate::native::to_float(
-        ((f64::from(force_max) - f64::from(force_min)) * f64::from(parameter))
-            + f64::from(force_min),
-    )
+    (((x87_step(f64::from(force_max)) - f64::from(force_min)) * f64::from(parameter))
+        + f64::from(force_min))
+    .single()
 }
 
 // Typed from 00646880
@@ -3069,7 +3072,7 @@ pub fn combatformulas_query_case(e: &mut Engine, owner: Ptr, kind: i32) -> f32 {
                 .call(0x0064_6800, &args![owner, ARGUMENT_2_2, false])
                 .f32();
             let two = e.mem.f64(TWO_DOUBLE);
-            crate::native::to_float((f64::from(second) + f64::from(first)) / two)
+            ((x87_step(f64::from(second)) + f64::from(first)) / two).single()
         }
         _ => e
             .inline_helper()
@@ -3165,21 +3168,20 @@ pub fn query_setting(
 ) -> f32 {
     const SETTING: u32 = 0x011d_0898;
     let zero = crate::native::to_float(0.0f64).to_bits();
-    let value = e
-        .inline_helper()
-        .call(
-            0x0064_7d10,
-            &args![
-                actor,
-                second,
-                third,
-                sixth_flag,
-                fourth_flag,
-                fifth_flag,
-                seventh_flag
-            ],
+    let value = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0064_7d10,
+        crate::forms::scales::walk_speed(
+            e,
+            actor,
+            second,
+            third,
+            sixth_flag,
+            fourth_flag,
+            fifth_flag,
+            seventh_flag
         )
-        .f32();
+    );
     let sum = crate::native::to_float(
         (crate::native::Main24::narrow(f64::from(value))
             + crate::native::Main24::narrow(engine_core::x87::x87_m32(zero)))
@@ -3381,10 +3383,7 @@ pub fn gameplayformulas_query_hour_seconds(e: &mut Engine, value: f32, flag: boo
 pub fn gameplayformulas_query_argument_2(e: &mut Engine, value: f32, kind: u32) -> f32 {
     const ARGUMENT_2: u32 = 0x18;
     let value = engine_core::x87::x87_quiet_bits(value.to_bits());
-    let mult = e
-        .inline_helper()
-        .call(0x0064_8cb0, &args![kind, ARGUMENT_2, true])
-        .f32()
+    let mult = engine_core::typed_call!(crate::forms::FAMILY, 0x00648cb0, crate::forms::forms_016::fn_00648cb0(e, crate::word_as(kind), crate::word_as(ARGUMENT_2), crate::word_as(true)); inline)
         .to_bits();
     let product = crate::native::to_float(
         (crate::native::Main24::narrow(f64::from(f32::from_bits(
@@ -3586,7 +3585,15 @@ pub fn tes_dialogue_package_data_save_game(e: &mut Engine, this: Ptr, buffer: Pt
         );
     });
     if has_location {
-        e.call(0x0067_fb60, &args![location, buffer]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0067_fb60,
+            crate::forms::location_save::save_game(
+                e,
+                crate::word_as(location),
+                crate::word_as(buffer)
+            )
+        );
     }
 }
 
@@ -3817,7 +3824,15 @@ pub fn tes_use_weapon_package_data_save_game(e: &mut Engine, this: Ptr, buffer: 
         );
         if e.mem.u8(has_location) != 0 {
             let location = e.mem.u32(this.byte_add(P_TARGET_LOCATION).addr());
-            e.call(0x0067_fb60, &args![location, buffer]);
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x0067_fb60,
+                crate::forms::location_save::save_game(
+                    e,
+                    crate::word_as(location),
+                    crate::word_as(buffer)
+                )
+            );
         }
     });
 }

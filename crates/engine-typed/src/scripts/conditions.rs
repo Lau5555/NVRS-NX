@@ -18,6 +18,7 @@ use crate::{dispatch, game_update};
 use engine_core::abi::RetVal;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::{args, typed_call, Engine};
 
 // ---- Exe data, globals and virtual slots ------------------------------------------------
@@ -92,8 +93,6 @@ const WEATHER_INTERPOLATE: u32 = 0x004e_d230;
 
 /// `Actor::LineOfSight`: `this` and (0, target, 1, 0, 0), byte result.
 const ACTOR_LINE_OF_SIGHT: u32 = 0x0088_b880;
-/// The name of a reference, used by `GetLOS`'s debug line.
-const REF_GET_NAME: u32 = 0x0055_d520;
 
 /// Virtual on `Actor` (vtable `+0x214`): the sit / sleep state, 0 for none.
 const VSLOT_SIT_SLEEP_STATE: u32 = 0x214;
@@ -248,7 +247,7 @@ fn base_form_of_type(e: &mut Engine, reference: Ptr, form_type: u32) -> Ptr {
 fn add_ones_to_result(e: &mut Engine, result: Ptr, times: u32) {
     for _ in 0..times {
         let one = e.global::<f64>(DOUBLE_ONE);
-        let sum = e.mem.f64(result.addr()) + one;
+        let sum = (x87_step(e.mem.f64(result.addr())) + one).value();
         set_result(e, result, sum);
     }
 }
@@ -410,9 +409,21 @@ pub fn script_get_angle_condition_function(
         ];
         let degrees_per_radian: f64 = e.global(DEGREES_PER_RADIAN);
         match axis {
-            0x58 => set_result(e, result, angles[0] as f64 * degrees_per_radian),
-            0x59 => set_result(e, result, angles[1] as f64 * degrees_per_radian),
-            0x5a => set_result(e, result, angles[2] as f64 * degrees_per_radian),
+            0x58 => set_result(
+                e,
+                result,
+                (x87_step(angles[0] as f64) * degrees_per_radian).value(),
+            ),
+            0x59 => set_result(
+                e,
+                result,
+                (x87_step(angles[1] as f64) * degrees_per_radian).value(),
+            ),
+            0x5a => set_result(
+                e,
+                result,
+                (x87_step(angles[2] as f64) * degrees_per_radian).value(),
+            ),
             _ => {}
         }
         if trace_enabled(e) {
@@ -477,9 +488,21 @@ pub fn script_get_starting_angle_condition_function(
         });
         let degrees_per_radian: f64 = e.global(DEGREES_PER_RADIAN);
         match axis {
-            0x58 => set_result(e, result, angles[0] as f64 * degrees_per_radian),
-            0x59 => set_result(e, result, angles[1] as f64 * degrees_per_radian),
-            0x5a => set_result(e, result, angles[2] as f64 * degrees_per_radian),
+            0x58 => set_result(
+                e,
+                result,
+                (x87_step(angles[0] as f64) * degrees_per_radian).value(),
+            ),
+            0x59 => set_result(
+                e,
+                result,
+                (x87_step(angles[1] as f64) * degrees_per_radian).value(),
+            ),
+            0x5a => set_result(
+                e,
+                result,
+                (x87_step(angles[2] as f64) * degrees_per_radian).value(),
+            ),
             _ => {}
         }
         if trace_enabled(e) {
@@ -859,7 +882,11 @@ fn get_los_player_case(e: &mut Engine, player: Ptr, target: Ptr, result: Ptr) {
     {
         // A 16-byte bound (centre and radius) built on the stack.
         e.with_stack(0x10, |e, bound| {
-            e.call(0x0062_40d0, &args![bound]);
+            engine_core::typed_call!(
+                crate::havok::FAMILY,
+                0x0062_40d0,
+                crate::havok::collision_listener::construct_record(e, crate::word_as(bound))
+            );
             let position = e.vcall(target.addr(), VSLOT_GET_POSITION, &args![]).u32();
             engine_core::typed_call!(
                 crate::ai::FAMILY,
@@ -917,7 +944,11 @@ fn get_los_player_case(e: &mut Engine, player: Ptr, target: Ptr, result: Ptr) {
             e.mem.set_u32(ray_origin + 4 * i, word);
         }
         // The pick data (a 0xb0-byte object, constructed by 004a3c20).
-        e.call(0x004a_3c20, &args![pick_data]);
+        engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_3c20,
+            crate::cell_refs::decal_picks::fn_004a3c20(e, crate::word_as(pick_data))
+        ));
         e.mem.set_u32(filter_target, 0);
         if e.vcall(target.addr(), VSLOT_IS_MOBILE_OBJECT, &args![])
             .bool()
@@ -926,7 +957,16 @@ fn get_los_player_case(e: &mut Engine, player: Ptr, target: Ptr, result: Ptr) {
         }
         let filter = e.mem.u32(filter_target);
         // The ray-hit collector built for collision layer 0x25 and the filter.
-        e.call(0x0062_a190, &args![collector, 0x25u32, filter]);
+        typed_call!(
+            crate::havok::FAMILY,
+            0x0062_a190,
+            crate::havok::ray_collector::construct_query(
+                e,
+                crate::word_as(collector),
+                0x25u32,
+                crate::word_as(filter)
+            )
+        );
         typed_call!(
             super::FAMILY,
             0x0059_ceb0,
@@ -938,7 +978,15 @@ fn get_los_player_case(e: &mut Engine, player: Ptr, target: Ptr, result: Ptr) {
             let word = e.mem.u32(position + 4 * i);
             e.mem.set_u32(ray_end + 4 * i, word);
         }
-        e.call(0x004a_3da0, &args![pick_data, ray_origin]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_3da0,
+            crate::cell_refs::decal_picks::fn_004a3da0(
+                e,
+                crate::word_as(pick_data),
+                crate::word_as(ray_origin)
+            )
+        );
         typed_call!(
             crate::ai::FAMILY,
             0x0093_1ed0,
@@ -997,13 +1045,21 @@ fn get_los_player_case(e: &mut Engine, player: Ptr, target: Ptr, result: Ptr) {
         let mut heights = [0f32; 3];
         for (slot, fraction) in heights.iter_mut().zip(fractions) {
             let fraction: f64 = e.global(fraction);
-            *slot = crate::native::to_float(height as f64 * fraction + eye_z as f64);
+            *slot = (x87_step(height as f64) * fraction + eye_z as f64).single();
         }
 
         let tes: u32 = e.global(TES);
         for height in heights {
             e.mem.set_f32(ray_end_z, height);
-            e.call(0x004a_3eb0, &args![pick_data, ray_end]);
+            engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x004a_3eb0,
+                crate::cell_refs::decal_picks::fn_004a3eb0(
+                    e,
+                    crate::word_as(pick_data),
+                    crate::word_as(ray_end)
+                )
+            );
             let picked = typed_call!(
                 crate::cell_refs::FAMILY,
                 0x0045_8420,
@@ -1083,8 +1139,16 @@ pub fn script_get_los_condition_function(
     }
     if trace_enabled(e) {
         let sees = e.mem.f64(result.addr()) != 0.0;
-        let target_name = e.call(REF_GET_NAME, &args![target]).u32();
-        let viewer_name = e.call(REF_GET_NAME, &args![viewer]).u32();
+        let target_name = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_d520,
+            crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(target))
+        );
+        let viewer_name = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_d520,
+            crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(viewer))
+        );
         // "%s sees %s" / "%s can't see %s"
         let format = if sees { 0x0103_4eb4u32 } else { 0x0103_4ea4 };
         e.call(DEBUG_PRINT, &args![format, viewer_name, target_name]);
@@ -1246,7 +1310,15 @@ pub fn script_get_locked_condition_function(
                     // BGSTerminal::IsUnlocked, or JIP's answer (G70)
                     let unlocked = match jip_terminal_unlocked(e, terminal, reference.addr()) {
                         Some(unlocked) => unlocked != 0,
-                        None => e.call(0x0050_1ae0, &args![terminal, reference]).bool(),
+                        None => engine_core::typed_call!(
+                            crate::forms::FAMILY,
+                            0x0050_1ae0,
+                            crate::forms::terminal::is_unlocked(
+                                e,
+                                crate::word_as(terminal),
+                                crate::word_as(reference)
+                            )
+                        ),
                     };
                     if !unlocked {
                         set_result(e, result, 1.0);
@@ -1306,12 +1378,29 @@ pub fn script_get_lock_level_condition_function(
                 let terminal =
                     typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, reference));
                 // BGSTerminal::IsUnlocked
-                if e.call(0x0050_1ae0, &args![terminal, reference]).bool() {
+                if engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0050_1ae0,
+                    crate::forms::terminal::is_unlocked(
+                        e,
+                        crate::word_as(terminal),
+                        crate::word_as(reference)
+                    )
+                ) {
                     let minus_one: f64 = e.global(0x0101_a6b0);
                     set_result(e, result, minus_one);
                 } else {
                     // BGSTerminal::GetHackDifficultyLockLevel
-                    let level = e.call(0x0050_11a0, &args![terminal, reference]).i32();
+                    let level = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+                        crate::forms::FAMILY,
+                        0x0050_11a0,
+                        crate::forms::terminal::hack_lock_level(
+                            e,
+                            crate::word_as(terminal),
+                            crate::word_as(reference)
+                        )
+                    ))
+                    .i32();
                     set_result(e, result, level as f64);
                 }
             }
@@ -1522,7 +1611,12 @@ pub fn script_same_faction_condition_function(
     );
     if actor_base != 0 && other_base != 0 {
         // The faction list of the actor's base data (+0x30).
-        let mut node = e.call(0x005d_8a70, &args![actor_base + 0x30]).ptr::<()>();
+        let mut node = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            engine_core::typed::shared::FAMILY,
+            0x005d_8a70,
+            engine_core::typed::shared::address_plus_2c(e, actor_base + 0x30)
+        ))
+        .ptr::<()>();
         while !node.is_null()
             && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node))
             && e.mem.f64(result.addr()) != 1.0
@@ -1812,7 +1906,7 @@ pub fn script_get_item_count_condition_function(
                         0x00ec_7d40,
                         crate::dispatch::methods::object_get_2(e, crate::word_as(count))
                     );
-                    let total = count as f64 + e.mem.f64(result.addr());
+                    let total = (x87_step(count as f64) + e.mem.f64(result.addr())).value();
                     set_result(e, result, total);
                 }
             }
@@ -2505,15 +2599,17 @@ fn sky_weather_flag_share(
     ))
     .ptr::<()>();
     let last_share = if !last.is_null() && weather_test(e, last) {
-        1.0 - typed_call!(
-            crate::forms::FAMILY,
-            0x0064_47d0,
-            crate::forms::fields::combatformulas_read_f32_at_f4(e, crate::word_as(sky))
-        ) as f64
+        (x87_step(1.0)
+            - typed_call!(
+                crate::forms::FAMILY,
+                0x0064_47d0,
+                crate::forms::fields::combatformulas_read_f32_at_f4(e, crate::word_as(sky))
+            ) as f64)
+            .value()
     } else {
         0.0
     };
-    let total = e.mem.f64(result.addr()) + last_share;
+    let total = (x87_step(e.mem.f64(result.addr())) + last_share).value();
     set_result(e, result, total);
     if trace_enabled(e) {
         trace_result(e, format, result);
@@ -3954,8 +4050,16 @@ pub fn script_get_disposition_condition_function(
         }
         if trace_enabled(e) {
             let value = e.mem.f64(result.addr());
-            let target_name = e.call(REF_GET_NAME, &args![target]).u32();
-            let actor_name = e.call(REF_GET_NAME, &args![actor]).u32();
+            let target_name = engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0055_d520,
+                crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(target))
+            );
+            let actor_name = engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0055_d520,
+                crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(actor))
+            );
             // "%.20s disposition to %.20s is %.1f"
             e.call(
                 DEBUG_PRINT,
@@ -3988,7 +4092,11 @@ pub fn script_get_unconscious_condition_function(
             set_result(e, result, 1.0);
         }
         if trace_enabled(e) {
-            let name = e.call(REF_GET_NAME, &args![actor]).u32();
+            let name = engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0055_d520,
+                crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(actor))
+            );
             let format = if e.mem.f64(result.addr()) == 0.0 {
                 0x0103_5494u32 // "%s is not unconscious"
             } else {
@@ -4022,7 +4130,11 @@ pub fn script_get_restrained_condition_function(
             set_result(e, result, 1.0);
         }
         if trace_enabled(e) {
-            let name = e.call(REF_GET_NAME, &args![actor]).u32();
+            let name = engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0055_d520,
+                crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(actor))
+            );
             let format = if e.mem.f64(result.addr()) == 0.0 {
                 0x0103_54c0u32 // "%s is not restrained"
             } else {
@@ -4232,7 +4344,7 @@ pub fn script_get_heading_angle_condition_function(
         let facing = e
             .vcall(mobile.addr(), VSLOT_MOBILE_Z_ANGLE, &args![0u32])
             .f64();
-        let mut angle = direction_angle as f64 - facing;
+        let mut angle = (x87_step(direction_angle as f64) - facing).value();
         let minus_pi = e.global::<f64>(DOUBLE_MINUS_PI);
         let pi = e.global::<f64>(DOUBLE_PI);
         let two_pi = e.global::<f64>(DOUBLE_TWO_PI);
@@ -4243,7 +4355,7 @@ pub fn script_get_heading_angle_condition_function(
             angle -= two_pi;
         }
         let degrees = e.global::<f64>(DEGREES_PER_RADIAN);
-        set_result(e, result, angle * degrees);
+        set_result(e, result, (x87_step(angle) * degrees).value());
     }
     if trace_enabled(e) {
         // "Heading Angle: %0.2f"
@@ -5307,8 +5419,16 @@ pub fn script_get_detection_level_condition_function(
             set_result(e, result, level as f64);
             if trace_enabled(e) {
                 let value = e.mem.f64(result.addr());
-                let target_name = e.call(REF_GET_NAME, &args![target]).u32();
-                let actor_name = e.call(REF_GET_NAME, &args![actor]).u32();
+                let target_name = engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0055_d520,
+                    crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(target))
+                );
+                let actor_name = engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0055_d520,
+                    crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(actor))
+                );
                 // "%s detects %s at level %.02f"
                 e.call(
                     DEBUG_PRINT,
@@ -5732,7 +5852,11 @@ pub fn script_get_vats_target_height_condition_function(
                     let player = e.global::<u32>(PLAYER);
                     let player_position = e.vcall(player, VSLOT_GET_POSITION, &args![]).ptr::<()>();
                     let player_z = e.mem.f32(player_position.addr() + 8);
-                    set_result(e, result, target_z as f64 - player_z as f64);
+                    set_result(
+                        e,
+                        result,
+                        (x87_step(target_z as f64) - player_z as f64).value(),
+                    );
                 }
             }
         }

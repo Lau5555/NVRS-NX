@@ -48,8 +48,6 @@ const DELETE_FREES: u32 = 1;
 const STRINGS_CAPACITY: u32 = 0x8;
 const STRINGS_SIZE: u32 = 0xa;
 const STRINGS_STEP: u32 = 0xe;
-
-const STRINGS_GROW: u32 = 0x0096_ad30;
 const NEW_OBJECT: u32 = 0x00aa_13e0;
 const SIZED_DELETE: u32 = 0x00aa_1460;
 const INTERLOCKED_INCREMENT: u32 = 0x00fd_f1c0;
@@ -280,7 +278,15 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     let size = u32::from(e.mem.u16(strings.wrapping_add(STRINGS_SIZE)));
     if size >= u32::from(e.mem.u16(strings.wrapping_add(STRINGS_CAPACITY))) {
         let step = u32::from(e.mem.u16(strings.wrapping_add(STRINGS_STEP)));
-        e.call(STRINGS_GROW, &args![strings, step + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step + size)
+            )
+        );
     }
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), text);

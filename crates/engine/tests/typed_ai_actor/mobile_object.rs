@@ -142,7 +142,7 @@ const PAGES: [u32; 18] = [
 ];
 
 /// The typed calls into families not named here: by address, to their translations or doubles.
-const BY_ADDRESS: [u32; 60] = [
+const BY_ADDRESS: [u32; 61] = [
     0x0045_cbc0,
     0x0056_4930,
     0x0056_7400,
@@ -203,6 +203,7 @@ const BY_ADDRESS: [u32; 60] = [
     0x0055_a2f0,
     0x005c_0860,
     0x0040_1460,
+    0x0065_8930,
 ];
 /// Typed calls the extra data family makes (its talking actor's removal) and the point
 /// difference.
@@ -773,7 +774,7 @@ impl InWorld for Diff {
     fn in_world(self, variants: &'static [u32], extra: &[Input], words: Words) -> Diff {
         let mut inputs = vec![Input::Of(variants)];
         inputs.extend_from_slice(extra);
-        self.family(&AI)
+        self.family_with_doubles(&AI)
             .family(&leaf::LEAVES)
             .family(&PROCESS)
             // process::array::find scans one page at a time instead of calling the element accessor.
@@ -784,6 +785,7 @@ impl InWorld for Diff {
             .family(&ANIMATION)
             .goes_by_address(&BY_ADDRESS)
             .goes_by_address(&BY_ADDRESS_BELOW)
+            .goes_by_address(&[0x0062_1ad0])
             .inputs(&inputs)
             .setup(move |e, case| {
                 let w = world(e, case.word(0));
@@ -813,12 +815,14 @@ fn mobile_object_construction_and_destruction_leave_the_process_lists() {
     })
     .plain()
     .goes_by_address(&[0x0057_6760])
+    .goes_by_address(&[0x0055_a430])
     .run()
     .assert_same();
     Diff::new(entry!(0x0092_ec40, mobile_object::destructor(Ptr)))
         .in_world(VARIANTS, &[], |_, w, _| vec![w.this])
         .plain()
         .goes_by_address(&[0x0057_6760])
+        .goes_by_address(&[0x0055_a430])
         .run()
         .assert_same();
     Diff::new(entry!(0x0093_1e80, mobile_object::delete_process(Ptr)))
@@ -845,6 +849,7 @@ fn mobile_object_deletion_cleans_up_the_other_mobile_objects() {
         |_, w, case| vec![w.this, case.word(1)],
     )
     .plain()
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
     Diff::new(entry!(0x0092_f140, mobile_object::word_at_d2c(Ptr) -> u32))
@@ -857,6 +862,7 @@ fn mobile_object_deletion_cleans_up_the_other_mobile_objects() {
             vec![w.this, case.word(1)]
         })
         .plain()
+        .goes_by_address(&[0x0071_7e50])
         .run()
         .assert_same();
     Diff::new(entry!(
@@ -1003,6 +1009,7 @@ fn mobile_object_controller_world_display_and_flags() {
         0x00b6_b910,
     ])
     .goes_by_address(&[0x0054_71e0])
+    .goes_by_address(&[0x0056_20e0])
     .run()
     .assert_same();
     Diff::new(entry!(0x0093_15c0, mobile_object::show_controller(Ptr, u8)))
@@ -1208,11 +1215,13 @@ fn mobile_object_save_and_load() {
     ))
     .in_world(PROCESS_OR_NOT, &[], |_, w, _| vec![w.this, w.buffer])
     .plain()
+    .goes_by_address(&[0x0055_e730])
     .run()
     .assert_same();
     Diff::new(entry!(0x0093_2070, mobile_object::save_game(Ptr, Ptr)))
         .in_world(PROCESS_OR_NOT, &[], |_, w, _| vec![w.this, w.buffer])
         .plain()
+        .goes_by_address(&[0x0055_e940])
         .run()
         .assert_same();
     Diff::new(entry!(0x0093_20e0, mobile_object::load_game(Ptr, Ptr, Ptr)))
@@ -1230,6 +1239,7 @@ fn mobile_object_save_and_load() {
             },
         )
         .plain()
+        .goes_by_address(&[0x0055_ec40])
         .run()
         .assert_same();
     Diff::new(entry!(
@@ -1290,6 +1300,7 @@ fn mobile_object_load_steps_demote_by_the_hours_passed() {
         &[Input::Of(&[0, 6])],
         |_, w, case| vec![w.this, case.word(1), w.buffer],
     )
+    .goes_by_address(&[0x0055_f780, 0x0056_20e0])
     .run()
     .assert_same();
     Diff::new(entry!(
@@ -1314,6 +1325,7 @@ fn mobile_object_load_steps_demote_by_the_hours_passed() {
     // The level set's `MobileObject::GetCurrentProcessType` (`00931850`) reads the level
     // (`0045cd60`) in place; the body's own level reads stay.
     .ignore_calls(&[0x0093_1850])
+    .goes_by_address(&[0x0056_27c0])
     .run()
     .assert_same();
 }

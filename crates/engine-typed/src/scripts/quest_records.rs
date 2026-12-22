@@ -5,9 +5,6 @@ use super::FAMILY;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::{args, typed_call, Engine};
-
-/// The item list of a stage (`00717e50`, `this + 4`).
-const STAGE_ITEM_LIST: u32 = 0x0071_7e50;
 /// The quest stage item's destructor fields: the log date (+0x68), the result script (+0xc) and
 /// the conditions (+4).
 const LOG_DATE: u32 = 0x68;
@@ -42,7 +39,11 @@ pub fn stage_cleanup(e: &mut Engine, this: Ptr) {
 
 // Typed from 0060f2c0
 pub fn stage_find_item(e: &mut Engine, this: Ptr, value: u8) -> u32 {
-    let mut node = e.call(STAGE_ITEM_LIST, &args![this]).u32();
+    let mut node = engine_core::typed_call!(
+        engine_core::typed::shared::FAMILY,
+        0x0071_7e50,
+        engine_core::typed::shared::address_plus_4(e, this)
+    );
     while node != 0 {
         let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
         let item = e.mem.u32(slot);
@@ -67,7 +68,11 @@ pub fn stage_find_item(e: &mut Engine, this: Ptr, value: u8) -> u32 {
 /// when there is one ([`stage_item_deleting_destructor`] with 1) and removes the first node
 /// (`0063f7b0`).
 pub fn stage_clear_item_list(e: &mut Engine, this: Ptr) {
-    let list = e.call(STAGE_ITEM_LIST, &args![this]).u32();
+    let list = engine_core::typed_call!(
+        engine_core::typed::shared::FAMILY,
+        0x0071_7e50,
+        engine_core::typed::shared::address_plus_4(e, this)
+    );
     if list == 0 {
         return;
     }
@@ -187,8 +192,6 @@ const SLOT_EDITOR_ID: u32 = 0x130;
 const WARNING: u32 = 0x005b_5e40;
 const MSG_REFERENCE_NOT_FOUND: u32 = 0x0104_aff0;
 const MSG_NO_REFERENCE: u32 = 0x0104_afb4;
-/// `00717e50`: the target's condition list; `00680a20`: `TESCondition::InitItem`.
-const CONDITIONS_OF: u32 = 0x0071_7e50;
 
 // Typed from 00610040
 pub fn quest_target_init_item(e: &mut Engine, this: Ptr, quest: Ptr) {
@@ -242,8 +245,17 @@ pub fn quest_target_init_item(e: &mut Engine, this: Ptr, quest: Ptr) {
             }
         });
     }
-    if e.call(CONDITIONS_OF, &args![this]).u32() != 0 {
-        let conditions = e.call(CONDITIONS_OF, &args![this]).u32();
+    if engine_core::typed_call!(
+        engine_core::typed::shared::FAMILY,
+        0x0071_7e50,
+        engine_core::typed::shared::address_plus_4(e, this)
+    ) != 0
+    {
+        let conditions = engine_core::typed_call!(
+            engine_core::typed::shared::FAMILY,
+            0x0071_7e50,
+            engine_core::typed::shared::address_plus_4(e, this)
+        );
         typed_call!(
             crate::scripts::FAMILY,
             0x0068_0a20,

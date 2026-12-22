@@ -239,9 +239,6 @@ const GET_VIEWER_STRING_OV8: u32 = 0x00a7_d510;
 const GET_VIEWER_STRING_OV9: u32 = 0x00a7_d550;
 const GET_VIEWER_STRING_OV11: u32 = 0x00a7_d5e0;
 const TIME_CONTROLLER_GET_VIEWER_STRING: u32 = 0x00a6_d190;
-/// The viewer-string array's growth (`this` = the array, `(new capacity)`) and `SetAt`
-/// (`(index, &string)`).
-const VIEWER_STRINGS_GROW: u32 = 0x0096_ad30;
 const VIEWER_STRINGS_SET_AT: u32 = 0x0096_ae90;
 const OBJECT_CAST: u32 = 0x0065_3290;
 /// Virtual slots. Of every object: `DeleteThis` (4), `GetRTTI` (8), `SaveLinkID` of the
@@ -535,13 +532,18 @@ fn output_of(e: &Engine, stream: u32) -> Ptr<NiBinaryStream> {
 /// `GetViewerStrings` functions): when the 16-bit size (`+0xA`) has reached the capacity (`+8`)
 /// the array is grown to the step (`+0xE`) plus the size first, then the string is stored at the
 /// old size.
-fn append_viewer_string(e: &mut Engine, strings: u32, text: u32) {
+pub(crate) fn append_viewer_string(e: &mut Engine, strings: u32, text: u32) {
     let size = u32::from(e.mem.u16(strings.wrapping_add(0xa)));
     if size >= u32::from(e.mem.u16(strings.wrapping_add(8))) {
         let step = u32::from(e.mem.u16(strings.wrapping_add(0xe)));
-        e.call(
-            VIEWER_STRINGS_GROW,
-            &args![strings, step.wrapping_add(size)],
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step.wrapping_add(size))
+            )
         );
     }
     e.with_stack(4, |e, slot| {
@@ -3637,7 +3639,15 @@ pub fn ni_controller_sequence_get_viewer_strings(
                 let slot = u32::from(e.mem.u16(array.wrapping_add(0xa)));
                 if slot >= u32::from(e.mem.u16(array.wrapping_add(8))) {
                     let step = u32::from(e.mem.u16(array.wrapping_add(0xe)));
-                    e.call(VIEWER_STRINGS_GROW, &args![array, step.wrapping_add(slot)]);
+                    engine_core::typed_call!(
+                        crate::ai::FAMILY,
+                        0x0096_ad30,
+                        crate::ai::run_0096ad00::fn_0096ad30(
+                            e,
+                            crate::word_as(array),
+                            crate::word_as(step.wrapping_add(slot))
+                        )
+                    );
                 }
                 let count = e.mem.u16(array.wrapping_add(0xc));
                 let elements = e.mem.u32(array.wrapping_add(4));

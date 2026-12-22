@@ -105,11 +105,9 @@ const NI_POINT3_CONSTRUCT: u32 = 0x0068_15c0;
 const NI_COLOR_A_DEFAULT_CONSTRUCT: u32 = 0x004a_7800;
 /// `NiColorA(r, g, b, a)`.
 const NI_COLOR_A_CONSTRUCT: u32 = 0x0041_4430;
-const NI_MATERIAL_SET_AMBIENT: u32 = 0x004b_c450;
 /// The slot of `NiNode::AttachChild(child, firstAvailable)` and of `DetachChild(child)`.
 const SLOT_ATTACH_CHILD: u32 = 0xdc;
 const SLOT_DETACH_CHILD: u32 = 0xe8;
-const NI_T_MAP_REMOVE_ALL: u32 = 0x0043_8af0;
 /// The vtables of the classes built here.
 const VTABLE_NAV_MESH_NODE_MAP: u32 = 0x0106_b52c;
 const VTABLE_NAV_MESH_CELL_MAP: u32 = 0x0106_b54c;
@@ -356,7 +354,15 @@ fn set_up_material(e: &mut Engine, slot: u32, alpha: f32) {
     let material = new_material(e);
     pointer_assign(e, slot, material);
     let target = deref(e, slot);
-    e.call(NI_MATERIAL_SET_AMBIENT, &args![target, COLOUR_WHITE]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004b_c450,
+        crate::forms::run_004bc3d0::fn_004bc450(
+            e,
+            crate::word_as(target),
+            crate::word_as(COLOUR_WHITE)
+        )
+    );
     let target = deref(e, slot);
     typed_call!(
         crate::magic::FAMILY,
@@ -690,7 +696,14 @@ pub fn set_draw(e: &mut Engine, this: Ptr<NavMeshRender>, draw: u8) {
                 crate::scene::properties::update_properties(e, crate::word_as(root))
             );
             update_root(e, update_data);
-            e.call(NI_T_MAP_REMOVE_ALL, &args![this.addr() + NAV_MESH_CELL_MAP]);
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x0043_8af0,
+                crate::forms::shared_queries::clear_buckets(
+                    e,
+                    crate::word_as(this.addr() + NAV_MESH_CELL_MAP)
+                )
+            );
         }
     });
     e.mem.set_u8(this.addr() + NavMeshRender::bDraw.off, draw);
@@ -1089,7 +1102,11 @@ pub fn cell_map_new(e: &mut Engine, this: Ptr, hash_size: u32) -> Ptr {
 // Typed from 006a6450
 pub fn nav_mesh_map_dtor(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), VTABLE_NAV_MESH_NODE_MAP);
-    e.call(NI_T_MAP_REMOVE_ALL, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     typed_call!(
         FAMILY,
         0x006a_64b0,
@@ -1100,7 +1117,11 @@ pub fn nav_mesh_map_dtor(e: &mut Engine, this: Ptr) {
 // Typed from 006a6550
 pub fn cell_map_dtor(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), VTABLE_NAV_MESH_CELL_MAP);
-    e.call(NI_T_MAP_REMOVE_ALL, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     typed_call!(
         FAMILY,
         0x006a_65b0,

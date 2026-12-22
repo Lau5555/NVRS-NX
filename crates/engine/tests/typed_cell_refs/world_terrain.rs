@@ -343,6 +343,7 @@ const WORLD_SAVES_BEFORE: u32 = 0x0058_5100;
 const WORLD_SPACE_GET_TERRAIN_MANAGER: u32 = 0x0058_6170;
 const WORLD_SPACE_RECORD_TYPE: u32 = 0x0118_730c;
 const TERRAIN_CALLS: &[u32] = &[
+    0x0043_8af0,
     GRASS_RECORD_CONSTRUCT,
     SHADER_PROPERTY_FREE_RENDER_PASSES,
     NO_LIGHTING_PROPERTY_CONSTRUCT,
@@ -5203,7 +5204,6 @@ fn terrain_get_land_height() {
         world_terrain::get_land_height(Ptr<TESObjectLAND>, Ptr, Ptr) -> bool
     ))
     .goes_by_address(TERRAIN_CALLS)
-    .translation_calls_plainly(&[0x0053_f1e0])
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1])])
     .max_calls(4096)
@@ -5442,7 +5442,6 @@ fn terrain_texture_at_position() {
         world_terrain::texture_at_position(Ptr<TESObjectLAND>, Ptr) -> u32
     ))
     .goes_by_address(TERRAIN_CALLS)
-    .translation_calls_plainly(&[0x0053_a5a0])
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1])])
     .max_calls(4096)
@@ -5598,7 +5597,6 @@ fn terrain_resize_byte_array() {
         world_terrain::resize_byte_array(Ptr, u32, i32)
     ))
     .goes_by_address(TERRAIN_CALLS)
-    .translation_calls_plainly(&[0x0054_0bc0])
     .inputs(&[Input::Of(&[0])])
     .max_calls(4096)
     .setup(|e, _| prepare_byte_array_resize_runs_the_range_functions(e))
@@ -6025,7 +6023,6 @@ fn terrain_compute_border_normals() {
         world_terrain::compute_border_normals(Ptr<TESObjectLAND>, Ptr, Ptr)
     ))
     .goes_by_address(TERRAIN_CALLS)
-    .translation_calls_plainly(&[0x0053_e290])
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .max_calls(4096)
@@ -6098,6 +6095,7 @@ fn terrain_vertex_position_and_normal() {
         1 => prepare_fractional_position_weighs_the_vertex_normals(e),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0043_90c0])
     .run()
     .assert_same();
 }
@@ -6247,6 +6245,7 @@ fn terrain_add_multi_bound_ref() {
         2 => prepare_multibound_ref_ignores_references_that_are_not_multibound(e, 1),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0043_9940])
     .run()
     .assert_same();
 }
@@ -6274,7 +6273,6 @@ fn terrain_update_neighbour_normals() {
         world_terrain::update_neighbour_normals(Ptr<TESObjectLAND>) -> bool
     ))
     .goes_by_address(TERRAIN_CALLS)
-    .translation_calls_plainly(&[0x0053_e290])
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .max_calls(9 * 4 * 0x200 * 32)
@@ -6404,7 +6402,6 @@ fn terrain_save_world_chunks() {
         world_terrain::save_world_chunks(Ptr<TESWorldSpace>)
     ))
     .goes_by_address(TERRAIN_CALLS)
-    .translation_calls_plainly(&[0x0058_6340])
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .max_calls(4096)
@@ -6428,7 +6425,6 @@ fn terrain_build_border() {
     ))
     .goes_by_address(TERRAIN_CALLS)
     .goes_by_address(&[ARRAY_ELEMENT_ADDRESS, 0x00a6_a150, 0x00a6_aa40, 0x00b5_7e30])
-    .translation_calls_plainly(&[0x0053_f1e0])
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .max_calls(0x21 * 0x21 * 64)

@@ -23,7 +23,11 @@ pub fn script_force_weather(e: &mut Engine, a: ScriptArgs) -> bool {
         0x0046_dd00,
         crate::game_update::cell_frame::sky_instance(e)
     );
-    e.call(0x0063_d0e0, &args![sky, weather, flag != 0]);
+    engine_core::typed_call!(
+        crate::sky::FAMILY,
+        0x0063_d0e0,
+        crate::sky::state::force_weather(e, sky, weather, flag != 0)
+    );
     true
 }
 
@@ -369,7 +373,15 @@ pub fn script_reward_karma(e: &mut Engine, a: ScriptArgs) -> bool {
         return false;
     };
     let player = commands::player(e);
-    e.call(0x0094_fd30, &args![player, amount]);
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0094_fd30,
+        crate::ai::player_character_p2::player_character_reward_karma(
+            e,
+            crate::word_as(player),
+            crate::word_as(amount)
+        )
+    );
     true
 }
 
@@ -458,7 +470,18 @@ pub fn script_add_screen_splatter(e: &mut Engine, a: ScriptArgs) -> bool {
         return false;
     };
     let [first, second, third] = [first, second, third].map(x87_quiet_bits);
-    e.call(0x004d_e8e0, &args![integer, first, 0u32, second, third]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004d_e8e0,
+        crate::forms::run_004de420::fn_004de8e0(
+            e,
+            crate::word_as(integer),
+            crate::word_as(first),
+            crate::word_as(0u32),
+            crate::word_as(second),
+            crate::word_as(third)
+        )
+    );
     true
 }
 
@@ -497,7 +520,11 @@ pub fn script_reset_quest(e: &mut Engine, a: ScriptArgs) -> bool {
         return false;
     };
     if form != 0 {
-        e.call(0x0060_d720, &args![form]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0060_d720,
+            crate::forms::quest_log::reset_quest(e, crate::word_as(form))
+        );
     }
     true
 }
@@ -564,9 +591,11 @@ pub fn script_reputation_title_index(e: &mut Engine, a: ScriptArgs) -> bool {
     if index > LAST_TITLE_CATEGORY {
         return false;
     }
-    let value = e
-        .call(0x0061_6a90, &args![object, index & u32::from(u8::MAX)])
-        .u8() as i8;
+    let value = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0061_6a90,
+        crate::forms::reputation::title_index(e, crate::word_as(object), crate::word_as(index))
+    ) as i8;
     conditions::set_result(e, a.result, f64::from(value));
     true
 }

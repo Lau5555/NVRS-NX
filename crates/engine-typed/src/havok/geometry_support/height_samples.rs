@@ -7,6 +7,7 @@ use super::shared::store_vec;
 use crate::havok::FAMILY;
 use engine_core::prelude::*;
 use engine_core::typed_call;
+use engine_core::x87::x87_step;
 const RANGE_DIVISOR: u32 = 0x0102_17d0;
 
 const RANGE_MAXIMUM_START: u32 = 0x0104_e148;
@@ -146,8 +147,8 @@ pub fn heights_are_quantised_to_16_bits_by_truncation(
     let minimum_value = x87_load32(minimum);
     e.mem
         .set_u32(this.wrapping_add(0x70), store_float(minimum_value));
-    let range = rounded(x87_m32(maximum) - minimum_value);
-    let scale = rounded(range / e.mem.f64(RANGE_DIVISOR));
+    let range = rounded((x87_step(x87_m32(maximum)) - minimum_value).value());
+    let scale = rounded((x87_step(range) / e.mem.f64(RANGE_DIVISOR)).value());
     e.mem.set_u32(this.wrapping_add(0x74), store_float(scale));
     let mut row = 0i32;
     if e.mem.i32(this.wrapping_add(0x14)) > 0 {
@@ -156,7 +157,9 @@ pub fn heights_are_quantised_to_16_bits_by_truncation(
             if e.mem.i32(this.wrapping_add(0x10)) > column {
                 loop {
                     let value = x87_load32(source_height(e, source, column, row));
-                    let offset = rounded(value - x87_m32(e.mem.u32(this.wrapping_add(0x70))));
+                    let offset = rounded(
+                        (x87_step(value) - x87_m32(e.mem.u32(this.wrapping_add(0x70)))).value(),
+                    );
                     let width = e.mem.i32(this.wrapping_add(0x10));
                     let quantised = rounded(offset / x87_m32(e.mem.u32(this.wrapping_add(0x74))));
                     let index = width.wrapping_mul(row).wrapping_add(column);

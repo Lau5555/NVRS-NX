@@ -28,15 +28,12 @@ const MEMORY_ALLOCATE: u32 = 0x00aa_3e40;
 
 const WATER_SHADER_PROPERTY_RTTI: u32 = 0x011f_a018;
 
-const ARRAY_SET_SIZE: u32 = 0x0096_ad30;
-
 const NODE_POOL_LOCK: u32 = 0x011c_5f80;
 
 const NODE_POOL_LOCK_COUNT: u32 = 0x011c_5f84;
 
 const NODE_POOL_FREE_LIST: u32 = 0x011c_5f58;
 
-const NODE_POOL_REFILL: u32 = 0x0043_a080;
 #[allow(clippy::too_many_arguments)]
 fn pass_for(w: u8, f: bool, d: u8, l: u8, g: u8, a: u8, b: u8, c: u8) -> u32 {
     let z = u32::from(c == 0);
@@ -318,7 +315,15 @@ pub fn viewer_strings(e: &mut Engine, this: Ptr, strings: u32) {
         e.mem.set_u32(element.addr(), text);
         if size >= capacity {
             let grow = u32::from(e.get(array, NiTArray::m_usGrowBy));
-            e.call(ARRAY_SET_SIZE, &args![strings, grow.wrapping_add(size)]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x0096_ad30,
+                crate::ai::run_0096ad00::fn_0096ad30(
+                    e,
+                    crate::word_as(strings),
+                    crate::word_as(grow.wrapping_add(size))
+                )
+            );
         }
         typed_call!(
             crate::process::FAMILY,
@@ -398,7 +403,11 @@ pub fn copy_members(e: &mut Engine, this: Ptr, clone: u32, process: u32) {
         );
         let mut node = e.mem.u32(NODE_POOL_FREE_LIST);
         if node == 0 {
-            e.call(NODE_POOL_REFILL, &args![]);
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x0043a080,
+                crate::forms::forms_016::refill(e)
+            );
             node = e.mem.u32(NODE_POOL_FREE_LIST);
         }
         let next = e.mem.u32(node);

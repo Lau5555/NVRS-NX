@@ -35,21 +35,8 @@ const GET_CURRENT_AI_PACKAGE_CONDITION: u32 = 0x005a_0b60;
 const IS_WAITING_CONDITION: u32 = 0x005a_0e80;
 /// `Script::IsIdlePlayingConditionFunction` (Xbox PDB), same arguments.
 const IS_IDLE_PLAYING_CONDITION: u32 = 0x005a_0f10;
-
-/// `VATS::GetCount` (the engine map's name; the body walks a node list and
-/// counts the nodes whose data pointer is non-null).
-const LIST_COUNT_NON_EMPTY: u32 = 0x005a_e380;
-/// `TESIdleManager::GetIdleToPlay` (Xbox PDB), `thiscall` on the idle
-/// manager (`actor, word`).
-const GET_IDLE_TO_PLAY: u32 = 0x0060_0950;
 /// `TESForm::GetFormByEditorID` (Xbox PDB), `cdecl` (`text`).
 const GET_FORM_BY_EDITOR_ID: u32 = 0x0048_3a00;
-/// `thiscall` on a string object (unnamed): constructs an empty string.
-/// `thiscall` on a string object (unnamed; `text, 0`): assigns the text.
-/// `thiscall` on a string object (unnamed): destroys it.
-/// `cdecl` formatter (unnamed; `string, format, ...`): formats into the
-/// string object.
-const STRING_FORMAT: u32 = 0x0040_6f60;
 
 /// RTTI type descriptor of `TESForm` (`.?AVTESForm@@`).
 const RTTI_TES_FORM: u32 = 0x0118_3028;
@@ -247,19 +234,13 @@ fn show_quest_target(e: &mut Engine, item: u32, number: u32, reference_text: Ptr
         if reference_b == reference_a {
             let form_id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, reference_a));
             let editor_id = e.vcall(reference_a, 0x130, &args![]).u32();
-            e.call(
-                STRING_FORMAT,
-                &args![reference_text, FORMAT_NAME_AND_ID, editor_id, form_id],
-            );
+            engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![reference_text, FORMAT_NAME_AND_ID, editor_id, form_id]); words reference_text, FORMAT_NAME_AND_ID, editor_id, form_id);
         } else {
             let id_a = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, reference_a));
             let name_a = e.vcall(reference_a, 0x130, &args![]).u32();
             let id_b = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, reference_b));
             let name_b = e.vcall(reference_b, 0x130, &args![]).u32();
-            e.call(
-                STRING_FORMAT,
-                &args![reference_text, FORMAT_CARRYING, name_b, id_b, name_a, id_a],
-            );
+            engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![reference_text, FORMAT_CARRYING, name_b, id_b, name_a, id_a]); words reference_text, FORMAT_CARRYING, name_b, id_b, name_a, id_a);
         }
     }
     let door = typed_call!(FAMILY, 0x005c_bb70, c::fn_005cbb70(e, Ptr::new(item)));
@@ -273,10 +254,7 @@ fn show_quest_target(e: &mut Engine, item: u32, number: u32, reference_text: Ptr
         {
             let form_id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, door));
             let editor_id = e.vcall(door, 0x130, &args![]).u32();
-            e.call(
-                STRING_FORMAT,
-                &args![door_text, FORMAT_NAME_AND_ID, editor_id, form_id],
-            );
+            engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![door_text, FORMAT_NAME_AND_ID, editor_id, form_id]); words door_text, FORMAT_NAME_AND_ID, editor_id, form_id);
         }
     }
     let door_words = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, door_text));
@@ -367,7 +345,16 @@ pub fn script_pick_idle_function(e: &mut Engine, a: ScriptArgs) -> bool {
     let process = saved_acquire_object(e, actor);
     let word = e.vcall(process, 0x128, &args![]).u32();
     let manager = e.mem.u32(IDLE_MANAGER);
-    let idle = e.call(GET_IDLE_TO_PLAY, &args![manager, actor, word]).u32();
+    let idle = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0060_0950,
+        crate::forms::idle_manager::idle_to_play(
+            e,
+            crate::word_as(manager),
+            crate::word_as(actor),
+            crate::word_as(word)
+        )
+    );
     if idle == 0 {
         return true;
     }
@@ -504,7 +491,12 @@ pub fn script_show_quest_targets_function(e: &mut Engine, _a: ScriptArgs) -> boo
     if list == 0 {
         console_print(e, &[MSG_NO_CURRENT_TARGETS]);
     } else {
-        let count = e.call(LIST_COUNT_NON_EMPTY, &args![list]).u32();
+        let count = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x005a_e380,
+            crate::ai::vats::vats_get_count(e, crate::word_as(list))
+        ))
+        .u32();
         console_print(e, &[FORMAT_CURRENT_TARGETS, count]);
     }
     let mut number = 1;

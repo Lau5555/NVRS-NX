@@ -45,15 +45,11 @@ const ITEM_LOCK: u32 = 0x011c_5f80;
 
 const ITEM_LOCK_COUNT: u32 = 0x011c_5f84;
 
-const ITEM_REFILL: u32 = 0x0043_a080;
-
 const LIGHT_LIST_COUNT: u32 = 0xbc;
 
 const QUARTER: u32 = 0x0102_90b0;
 
 const THREE_QUARTERS: u32 = 0x0101_de30;
-
-const STRING_ARRAY_SET_SIZE: u32 = 0x0096_ad30;
 
 const SHADOW_SCENE_NODE_RTTI: u32 = 0x011f_9e80;
 
@@ -288,7 +284,11 @@ fn visit_other_side(
     );
     let mut item = e.global::<u32>(ITEM_FREE_LIST);
     if item == 0 {
-        e.call(ITEM_REFILL, &args![]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0043a080,
+            crate::forms::forms_016::refill(e)
+        );
         item = e.global::<u32>(ITEM_FREE_LIST);
     }
     let following = e.mem.u32(item);
@@ -673,9 +673,14 @@ pub fn viewer_strings(e: &mut Engine, this: Ptr<ShadowSceneNode>, strings: Ptr) 
         let index = u32::from(e.mem.u16(list + 0xa));
         if index >= u32::from(e.mem.u16(list + 8)) {
             let grow = u32::from(e.mem.u16(list + 0xe));
-            e.call(
-                STRING_ARRAY_SET_SIZE,
-                &args![list, grow.wrapping_add(index)],
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x0096_ad30,
+                crate::ai::run_0096ad00::fn_0096ad30(
+                    e,
+                    crate::word_as(list),
+                    crate::word_as(grow.wrapping_add(index))
+                )
             );
         }
         typed_call!(
@@ -739,9 +744,14 @@ pub fn viewer_strings(e: &mut Engine, this: Ptr<ShadowSceneNode>, strings: Ptr) 
     let index = e.mem.u16(list + 0xa);
     if index >= e.mem.u16(list + 8) {
         let grow = u32::from(e.mem.u16(list + 0xe));
-        e.call(
-            STRING_ARRAY_SET_SIZE,
-            &args![list, grow.wrapping_add(u32::from(index))],
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(list),
+                crate::word_as(grow.wrapping_add(u32::from(index)))
+            )
         );
     }
     let element = |e: &Engine| {

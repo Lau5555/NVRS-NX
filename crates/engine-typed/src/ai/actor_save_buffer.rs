@@ -607,7 +607,11 @@ fn check_equipment(e: &mut Engine, this: Ptr) {
         && e.vcall(this.addr(), 0x21c, &args![]).bool()
         && typed_call!(FAMILY, 0x0056_6950, movement::force_next_update(e, this)) != 0
     {
-        let name = e.call(0x0055_d520, &args![this]).u32();
+        let name = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_d520,
+            crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(this))
+        );
         if (engine_core::typed_call!(
             crate::crt::FAMILY,
             0x00ec_7750,
@@ -698,7 +702,18 @@ pub fn finish_init_load(e: &mut Engine, this: Ptr, buffer: u32) {
     if default_items {
         if e.vcall(this.addr(), 0x21c, &args![]).bool() {
             let base = base_form(e, this);
-            e.call(0x005f_9e00, &args![base, this, 1u32, 1u32, 1u32]);
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x005f_9e00,
+                crate::forms::creature::init_default_worn(
+                    e,
+                    crate::word_as(base),
+                    crate::word_as(this),
+                    crate::word_as(1u32),
+                    crate::word_as(1u32),
+                    crate::word_as(1u32)
+                )
+            );
         } else {
             let base = base_form(e, this);
             e.call(0x0060_47c0, &args![base, this, 1u32, 1u32, 0u32, 1u32]);
@@ -1037,7 +1052,11 @@ pub fn revert(e: &mut Engine, this: Ptr, buffer: u32) {
     e.mem.set_u32(field(this, CRITICAL_STAGE), 0);
     if e.vcall(this.addr(), 0x1d0, &args![]).u32() != 0 {
         let node = e.vcall(this.addr(), 0x1d0, &args![]).u32();
-        if e.call(0x0062_c3c0, &args![this, node]).bool() {
+        if engine_core::typed_call!(
+            crate::env::FAMILY,
+            0x0062_c3c0,
+            crate::env::cast::should_ragdoll(e, crate::word_as(this), crate::word_as(node))
+        ) {
             engine_core::typed_call!(
                 crate::cell_refs::FAMILY,
                 0x0057_7330,
@@ -1130,7 +1149,11 @@ pub fn package_offers_services(e: &mut Engine, this: Ptr) -> bool {
 pub fn is_in_combatant_faction(e: &mut Engine, this: Ptr) -> bool {
     let mut found = false;
     let base = base_form(e, this);
-    let mut node = e.call(0x005d_8a70, &args![base.wrapping_add(0x30)]).u32();
+    let mut node = engine_core::typed_call!(
+        engine_core::typed::shared::FAMILY,
+        0x005d_8a70,
+        engine_core::typed::shared::address_plus_2c(e, base.wrapping_add(0x30))
+    );
     let list = typed_call!(
         crate::scripts::FAMILY,
         0x005d_43c0,

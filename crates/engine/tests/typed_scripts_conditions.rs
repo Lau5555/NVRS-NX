@@ -809,8 +809,9 @@ fn script_get_los_condition_function_is_the_translation() {
         0x0059_c990,
         conditions::script_get_los_condition_function(Ptr<_>, Ptr<_>, u32, Ptr<_>) -> bool
     ))
+    .goes_by_address(&[0x0062_40d0])
     .common()
-    .goes_by_address(&[0x0063_f790])
+    .goes_by_address(&[0x0062_a190, 0x0063_f790])
     .goes_by_address(&[0x0044_4ed0, 0x004a_39f0, 0x004a_3a20])
     .inputs(&[
         Input::Flag,
@@ -858,6 +859,7 @@ fn script_get_los_condition_function_is_the_translation() {
     })
     .goes_by_address(&[0x004a_3f70])
     .goes_by_address(&[0x0098_ddd0])
+    .goes_by_address(&[0x004a_3c20, 0x004a_3da0, 0x004a_3eb0, 0x0055_d520])
     .run()
     .assert_same();
 }
@@ -1024,6 +1026,7 @@ fn script_get_locked_condition_function_is_the_translation() {
         vec![reference, 0, 0, result(e)]
     })
     .goes_by_address(&[0x0050_21a0])
+    .goes_by_address(&[0x0050_1ae0])
     .run()
     .assert_same();
 }
@@ -1061,6 +1064,7 @@ fn script_get_lock_level_condition_function_is_the_translation() {
         set_answer(e, 0x0050_11a0, 50);
         vec![reference, 0, 0, result(e)]
     })
+    .goes_by_address(&[0x0050_11a0, 0x0050_1ae0])
     .run()
     .assert_same();
 }
@@ -1274,6 +1278,7 @@ fn script_same_faction_condition_function_is_the_translation() {
         }
         vec![reference, other, 0, result(e)]
     })
+    .goes_by_address(&[0x005d_8a70])
     .run()
     .assert_same();
 }

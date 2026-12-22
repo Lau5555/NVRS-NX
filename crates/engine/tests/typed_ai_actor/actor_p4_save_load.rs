@@ -118,6 +118,7 @@ const BY_ADDRESS: &[u32] = &[
     0x008d_6f30,
     0x0093_44a0,
     0x0095_0a60,
+    0x0096_a970,
     0x00ec_43fb,
     0x0049_4710,
     0x0086_7da0,
@@ -624,7 +625,7 @@ trait OnWorld {
 
 impl OnWorld for Diff {
     fn on_world(self, seeds: &'static [u32], words: Words) -> Diff {
-        self.family(&AI)
+        self.family_with_doubles(&AI)
             .family(&leaf::LEAVES)
             .goes_by_address(BY_ADDRESS)
             .goes_by_address(&[0x0047_02f0])
@@ -648,6 +649,7 @@ fn actor_p4_save_load_size_and_save() {
     .on_world(&[1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13], |_, w| {
         vec![w.actor, w.flags]
     })
+    .goes_by_address(&[0x0055_e730])
     .run()
     .assert_same();
     Diff::new(entry!(
@@ -657,6 +659,7 @@ fn actor_p4_save_load_size_and_save() {
     // 67 and 8: the blocks' tag and length, and the forms at +0xc0, +0x148 and +0x70 saved.
     .on_world(&[6, 8, 11, 30, 63, 67], |_, w| vec![w.actor, w.flags])
     .goes_by_address(&[0x0085_7a10])
+    .goes_by_address(&[0x0055_e940])
     .run()
     .assert_same();
 }
@@ -681,6 +684,8 @@ fn actor_p4_save_load_load() {
     )
     .goes_by_address(&[0x0057_7330, 0x004f_5d90, 0x0066_e920])
     .goes_by_address(&[0x0085_7aa0])
+    .goes_by_address(&[0x005f_9e00])
+    .goes_by_address(&[0x0055_ec40])
     .run()
     .assert_same();
     // A base that does not start dead, the life state saved only in the extra flags: the life
@@ -724,6 +729,7 @@ fn actor_p4_save_load_revert_and_init_loads() {
         actor_save_load::revert_game(Ptr<_>, u32)
     ))
     .on_world(&[2, 3, 4, 36], |_, w| vec![w.actor, w.flags])
+    .goes_by_address(&[0x0055_f240])
     .run()
     .assert_same();
     Diff::new(entry!(
@@ -735,6 +741,7 @@ fn actor_p4_save_load_revert_and_init_loads() {
     })
     .goes_by_address(&[0x0054_8230])
     .goes_by_address(&[0x0057_5d70])
+    .goes_by_address(&[0x0055_f5f0])
     .run()
     .assert_same();
     Diff::new(entry!(
@@ -746,6 +753,7 @@ fn actor_p4_save_load_revert_and_init_loads() {
     })
     .goes_by_address(&[0x0040_a300])
     .goes_by_address(&[0x0081_e440])
+    .goes_by_address(&[0x0055_f780])
     .run()
     .assert_same();
 }
@@ -771,6 +779,7 @@ fn actor_p4_save_load_followers_and_tests() {
         actor_save_load::clear_change_flag_without_animation(Ptr<_>, u32)
     ))
     .on_world(&[1, 2, 4], |_, w| vec![w.actor, w.buffer])
+    .goes_by_address(&[0x0056_2140])
     .run()
     .assert_same();
 }

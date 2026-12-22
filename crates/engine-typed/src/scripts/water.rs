@@ -8,6 +8,7 @@
 use super::commands::{console_print, float_to_int, parse, parse_params, ScriptArgs};
 use super::FAMILY;
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::{args, typed_call, Engine};
 
 // ---- Callees (by exe address) -----------------------------------------------------------
@@ -15,10 +16,6 @@ use engine_core::{args, typed_call, Engine};
 /// `thiscall` on the water system (`004e8030`, `reference`): finds an object of the reference's
 /// scene graph (through its slot `0x1d0`) or returns null.
 const WATER_SYSTEM_GET_OBJECT: u32 = 0x004e_8030;
-/// `thiscall` on the water system (`004e6620`, `1, 0`).
-const WATER_SYSTEM_DISABLE: u32 = 0x004e_6620;
-/// `thiscall` on the water system (`004e6370`, `1, 1, 1`).
-const WATER_SYSTEM_TOGGLE_LOD: u32 = 0x004e_6370;
 /// `thiscall` on a four-float colour (`red, green, blue, alpha`): fills the colour and returns it.
 const COLOUR_CONSTRUCT: u32 = 0x0041_4430;
 /// `__stricmp` through `00404dc0` (`cdecl`, `a, b`): 0 when the strings are equal ignoring case.
@@ -29,8 +26,6 @@ const SPRINTF_S: u32 = 0x0040_6d00;
 const QUERY_PERFORMANCE_FREQUENCY: u32 = 0x00fd_f0a4;
 /// Import slot of `QueryPerformanceCounter`.
 const QUERY_PERFORMANCE_COUNTER: u32 = 0x00fd_f0a0;
-/// `thiscall` on a cell (`00451cb0`): its name.
-const CELL_GET_NAME: u32 = 0x0045_1cb0;
 
 // ---- Globals ----------------------------------------------------------------------------
 
@@ -337,7 +332,7 @@ fn modify_water_shader(e: &mut Engine, a: ScriptArgs, buffer: u32, value: f32) {
     }
     if name_is(e, buffer, NAME_OPACITY) {
         if within(e, value, DOUBLE_HUNDRED) {
-            let scaled = (f64::from(value) / e.global::<f64>(DOUBLE_HUNDRED)) as f32;
+            let scaled = (x87_step(f64::from(value)) / e.global::<f64>(DOUBLE_HUNDRED)).single();
             if property != 0 {
                 e.mem.set_f32(property + shader::OPACITY, scaled);
                 let percent = float_to_int(e, value);
@@ -450,7 +445,7 @@ fn modify_water_shader(e: &mut Engine, a: ScriptArgs, buffer: u32, value: f32) {
     }
     if name_is(e, buffer, NAME_FOG) {
         if within(e, value, DOUBLE_HUNDRED) {
-            let scaled = (f64::from(value) / e.global::<f64>(DOUBLE_HUNDRED)) as f32;
+            let scaled = (x87_step(f64::from(value)) / e.global::<f64>(DOUBLE_HUNDRED)).single();
             if property != 0 {
                 e.mem.set_f32(property + shader::FOG, scaled);
                 let percent = float_to_int(e, value);
@@ -479,9 +474,16 @@ fn modify_water_shader(e: &mut Engine, a: ScriptArgs, buffer: u32, value: f32) {
                 0x0070_ec90,
                 crate::multibound::getters::word_at_64(e, crate::word_as(tes))
             );
-            e.call(
-                WATER_SYSTEM_TOGGLE_LOD,
-                &args![water_system, 1u32, 1u32, 1u32],
+            engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x004e_6370,
+                crate::cell_refs::water::fn_004e6370(
+                    e,
+                    crate::word_as(water_system),
+                    crate::word_as(1u32),
+                    crate::word_as(1u32),
+                    crate::word_as(1u32)
+                )
             );
         }
         console_print(e, &args![MSG_TOGGLE_LOD_WATER]);
@@ -506,7 +508,7 @@ fn time_water_generation(e: &mut Engine) {
         );
         e.call(QUERY_PERFORMANCE_FREQUENCY, &args![frequency_cell]);
         let frequency = e.mem.u64(frequency_cell) as i64 as f64;
-        let ticks_per_microsecond = frequency * e.global::<f64>(DOUBLE_MICRO);
+        let ticks_per_microsecond = (x87_step(frequency) * e.global::<f64>(DOUBLE_MICRO)).value();
         e.call(QUERY_PERFORMANCE_COUNTER, &args![start_cell]);
         let tes = e.global::<u32>(TES_SINGLETON);
         let cell = typed_call!(
@@ -524,13 +526,17 @@ fn time_water_generation(e: &mut Engine) {
         );
         e.call(QUERY_PERFORMANCE_COUNTER, &args![end_cell]);
         let ticks = e.mem.u64(end_cell).wrapping_sub(e.mem.u64(start_cell));
-        let microseconds = ticks as i64 as f64 / ticks_per_microsecond;
+        let microseconds = (x87_step(ticks as i64 as f64) / ticks_per_microsecond).value();
         let cell = typed_call!(
             crate::cell_refs::FAMILY,
             0x0045_7070,
             crate::cell_refs::tes::tes_get_current_cell(e, crate::word_as(tes))
         );
-        let name = e.call(CELL_GET_NAME, &args![cell]).u32();
+        let name = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_1cb0,
+            crate::cell_refs::tes_rest::fn_00451cb0(e, crate::word_as(cell))
+        );
         e.call(
             SPRINTF_S,
             &args![
@@ -595,7 +601,7 @@ fn set_water_colour(e: &mut Engine, a: ScriptArgs, property_offset: u32, global:
     let in_range = |value: u32| (0..=0xff).contains(&(value as i32));
     if in_range(red) && in_range(green) && in_range(blue) {
         let scale = e.global::<f64>(DOUBLE_255);
-        let channel = |value: u32| (f64::from(value as i32) / scale) as f32;
+        let channel = |value: u32| (x87_step(f64::from(value as i32)) / scale).single();
         let (red, green, blue) = (channel(red), channel(green), channel(blue));
         e.with_stack(16, |e, colour| {
             let result = e
@@ -633,8 +639,16 @@ pub fn script_toggle_water_system(e: &mut Engine, _args: ScriptArgs) -> bool {
             0x0070_ec90,
             crate::multibound::getters::word_at_64(e, crate::word_as(tes))
         );
-        e.call(WATER_SYSTEM_DISABLE, &args![water, 1u32, 0u32])
-            .bool()
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004e_6620,
+            crate::cell_refs::water::fn_004e6620(
+                e,
+                crate::word_as(water),
+                crate::word_as(1u32),
+                crate::word_as(0u32)
+            )
+        )
     } else {
         console_print(e, &args![MSG_WATER_SYSTEM_ON]);
         let tes = e.global::<u32>(TES_SINGLETON);

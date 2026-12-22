@@ -222,7 +222,7 @@ fn motion_diff(diff: Diff) -> Diff {
         .family(&pathing::PATHING)
         .family(&dispatch::DISPATCH)
         .family(&leaf::LEAVES)
-        .family(&CELL_REFS)
+        .family_with_doubles(&CELL_REFS)
         .control_words(ROUNDING_BY_THREAD)
 }
 fn data(e: &mut Engine, count: u16) -> u32 {
@@ -268,6 +268,7 @@ fn wind() {
             });
             vec![c.word(0), c.word(1)]
         })
+        .goes_by_address(&[0x004a_0c90])
         .run()
         .assert_same();
     Diff::new(entry!(0x00c4_65e0, motion::wind_update(Ptr, f32, Ptr<_>)))

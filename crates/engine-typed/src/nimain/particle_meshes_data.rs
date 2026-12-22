@@ -6,6 +6,7 @@ use super::{lines_data, particles_data};
 use crate::native::float_precision;
 use engine_core::layout;
 use engine_core::ptr::Ptr;
+use engine_core::x87::x87_step;
 use engine_core::{args, entry, typed_call, AbiFn, Engine};
 
 /// `NiParticleMeshesData::ms_RTTI` (the class's `NiRTTI` record).
@@ -48,9 +49,6 @@ const NI_PARTICLE_MESHES_DATA_VTABLE: u32 = 0x010a_09bc;
 /// The import slots of `InterlockedIncrement` and `InterlockedDecrement`.
 const INTERLOCKED_INCREMENT: u32 = 0x00fd_f1c0;
 const INTERLOCKED_DECREMENT: u32 = 0x00fd_f1c4;
-/// `NiGetViewerString` (Xbox PDB, `cdecl`, one word); the viewer-string array's set-size
-/// (`0096ad30`) and set-at (`0096ae90`).
-const ARRAY_SET_SIZE: u32 = 0x0096_ad30;
 
 /// `value`'s low 16 bits, as the exe keeps an index.
 fn low16(value: u32) -> u32 {
@@ -302,7 +300,8 @@ pub fn meshes_update(e: &mut Engine, this: Ptr<NiParticleMeshesData>) {
 /// (24 bits on main, 53 on the others) and stores it as a float, then the float's magnitude
 /// (`FABS`, a NaN quieted by the store).
 fn scale_of(size: u32, radius: u32) -> u32 {
-    let product = f64::from(f32::from_bits(size)) * f64::from(f32::from_bits(radius));
+    let product =
+        (x87_step(f64::from(f32::from_bits(size))) * f64::from(f32::from_bits(radius))).value();
     let stored = if float_precision() {
         crate::native::to_float(crate::native::round_to_24_bits(product))
     } else {
@@ -383,7 +382,15 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr<NiParticleMeshesData>, strin
         let count = u32::from(e.mem.u16(strings.addr() + 0xa));
         if count >= u32::from(e.mem.u16(strings.addr() + 8)) {
             let grow_by = u32::from(e.mem.u16(strings.addr() + 0xe));
-            e.call(ARRAY_SET_SIZE, &args![strings, grow_by + count]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x0096_ad30,
+                crate::ai::run_0096ad00::fn_0096ad30(
+                    e,
+                    crate::word_as(strings),
+                    crate::word_as(grow_by + count)
+                )
+            );
         }
         typed_call!(
             crate::process::FAMILY,

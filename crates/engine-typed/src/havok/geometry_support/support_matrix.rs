@@ -13,6 +13,7 @@ use super::shared::xor_mask;
 use crate::havok::mesh_geometry::compare_flags;
 use engine_core::prelude::*;
 use engine_core::x87::rsqrt_estimate;
+use engine_core::x87::x87_step;
 type Vec4 = [f32; 4];
 
 const HALF_DOUBLE: u32 = 0x0101_1588;
@@ -132,7 +133,7 @@ pub fn searches_the_penetration_direction_by_halving_steps(
         store_vec4(e, f + 0x80, [half, 0.0, 0.0, 0.0]);
         let mut carried = 1.0f64;
         loop {
-            let step_bits = store_float(rounded(carried * e.mem.f64(STEP_SCALE_DOUBLE)));
+            let step_bits = store_float(rounded((x87_step(carried) * e.mem.f64(STEP_SCALE_DOUBLE)).value()));
             e.mem.set_u32(f + 0x18, step_bits);
             // The two axes the perpendicular is made from: the smaller absolute component of
             // the best direction is left out.
@@ -200,7 +201,7 @@ pub fn searches_the_penetration_direction_by_halving_steps(
                 engine_core::typed_call!(crate::havok::FAMILY, 0x00e6_25c0, crate::havok::geometry_support::support_direction::updates_the_best_direction_only_when_it_is_farther(e,crate::word_as(first),crate::word_as(transform),crate::word_as(Ptr::<()>::new(f + offset)),crate::word_as(second),crate::word_as(record)));
             }
             let halved = store_float(rounded(
-                x87_load32(e.mem.u32(f + 0x18)) * e.mem.f64(HALF_DOUBLE),
+                (x87_step(x87_load32(e.mem.u32(f + 0x18))) * e.mem.f64(HALF_DOUBLE)).value(),
             ));
             e.mem.set_u32(f + 0x18, halved);
             let limit = x87_load32(e.mem.u32(MINIMUM_STEP));

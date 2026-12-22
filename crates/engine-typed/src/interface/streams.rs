@@ -10,6 +10,7 @@ use super::control::component_set_button_culled;
 use super::control::component_set_string;
 use super::lanes::component_is_actor;
 use crate::native::Real;
+use engine_core::x87::x87_step;
 use engine_core::{args, entry, AbiFn, Engine, Ptr};
 
 pub(super) fn component_text_byte(e: &mut Engine, this: Ptr, ahead: u32) -> u8 {
@@ -329,7 +330,14 @@ pub fn sleep_wait_menu_do_click(e: &mut Engine, this: Ptr, id: i32, _tile: u32) 
     let base = this.addr();
     match id {
         CASE => {
-            e.call(0x0071_7280, &args![1u32]);
+            engine_core::typed_call!(
+                crate::interface::FAMILY,
+                0x0071_7280,
+                crate::interface::interface_manager_p2::interface_manager_play_menu_sound(
+                    e,
+                    crate::word_as(1u32)
+                )
+            );
             let in_bed = e.mem.u8(base + SLEEPING_IN_BED) != 0;
             let save = (in_bed && component_setting_set(e, SETTING))
                 || ((e.mem.u8(base + SLEEPING_IN_BED) == 0) && component_setting_set(e, SETTING_2));
@@ -349,7 +357,17 @@ pub fn sleep_wait_menu_do_click(e: &mut Engine, this: Ptr, id: i32, _tile: u32) 
                 );
                 let seconds = engine_core::x87::x87_quiet_bits(e.mem.u32(value));
                 let faders = e.mem.u32(FADER_MANAGER);
-                e.call(0x0070_0960, &args![faders, 0u32, seconds, 0u32]);
+                engine_core::typed_call!(
+                    crate::interface::FAMILY,
+                    0x0070_0960,
+                    crate::interface::faders::create(
+                        e,
+                        engine_core::Ptr::new(faders),
+                        0,
+                        f32::from_bits(seconds),
+                        false
+                    )
+                );
             }
             e.mem.set_u8(base + RESTING_ACTIVE, 1);
             let tile = e.mem.u32(base + FIELD_38);
@@ -426,7 +444,14 @@ pub fn sleep_wait_menu_do_click(e: &mut Engine, this: Ptr, id: i32, _tile: u32) 
             );
         }
         CASE_2 => {
-            e.call(0x0071_7280, &args![ARGUMENT_3]);
+            engine_core::typed_call!(
+                crate::interface::FAMILY,
+                0x0071_7280,
+                crate::interface::interface_manager_p2::interface_manager_play_menu_sound(
+                    e,
+                    crate::word_as(ARGUMENT_3)
+                )
+            );
             let player = e.mem.u32(PLAYER);
             engine_core::typed_call!(crate::scripts::FAMILY, 0x005c_1a00, crate::scripts::lifecycle::tesscriptfunctions_initialize_field_654(e, crate::word_as(player), 0u32, 0u8); words player, 0u32, 0u32);
             engine_core::typed_call!(
@@ -510,9 +535,9 @@ pub fn start_menu_do_still_down(e: &mut Engine, this: Ptr, code: i32, tile: Ptr)
         0x00a0_13d0,
         crate::dispatch::tile::absolute_x(e, crate::word_as(tile))
     );
-    let scaled = (f64::from(width) - f64::from(position)) * scale;
+    let scaled = ((x87_step(f64::from(width)) - f64::from(position)) * scale).value();
     let tile_width = component_tile_value(e, tile, TRAIT_WIDTH);
-    let ratio = crate::native::to_float(scaled / f64::from(tile_width));
+    let ratio = (x87_step(scaled) / f64::from(tile_width)).single();
     let rounded = engine_core::typed_call!(crate::cell_refs::FAMILY, 0x004e_4430, crate::cell_refs::operations::teswater_query(e, crate::word_as(ratio)); registers ratio).f64();
     let value = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::crt::FAMILY,

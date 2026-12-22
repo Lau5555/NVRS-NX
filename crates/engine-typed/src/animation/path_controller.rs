@@ -76,9 +76,6 @@ const CI_FMOD: u32 = 0x00ec_913a;
 /// `InterlockedIncrement` and `InterlockedDecrement` (import slots).
 const INTERLOCKED_INCREMENT: u32 = 0x00fd_f1c0;
 const INTERLOCKED_DECREMENT: u32 = 0x00fd_f1c4;
-/// `NiGetViewerString` (`cdecl`, the text) and the viewer-string array's `SetSize`
-/// (`0096ad30`) and `SetAt` (`0096ae90`, (index, address of the string)).
-const STRINGS_SET_SIZE: u32 = 0x0096_ad30;
 const STRINGS_SET_AT: u32 = 0x0096_ae90;
 /// `NiPathController`'s `NiRTTI` record (`011f3f80`).
 const RTTI: u32 = 0x011f_3f80;
@@ -973,7 +970,15 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: u32) {
     let size = u32::from(e.mem.u16(strings + 0xa));
     if size >= u32::from(e.mem.u16(strings + 8)) {
         let step = u32::from(e.mem.u16(strings + 0xe));
-        e.call(STRINGS_SET_SIZE, &args![strings, step + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step + size)
+            )
+        );
     }
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), text);

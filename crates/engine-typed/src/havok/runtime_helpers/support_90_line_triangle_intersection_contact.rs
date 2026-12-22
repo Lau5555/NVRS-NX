@@ -4,6 +4,7 @@ use crate::havok::box_contacts::hkpboxmotion_contact::sum3_sse as sum_of_three;
 use crate::havok::convex_geometry::hkpconvexradiusbuilder_display_shapes::shufps;
 use engine_core::prelude::*;
 use engine_core::sse::{mulps, subps};
+use engine_core::x87::x87_step;
 const EPSILON: u32 = 0x0103_2980;
 
 const MINUS_EPSILON: u32 = 0x010c_b430;
@@ -54,7 +55,7 @@ pub fn line_triangle_intersection(
         e.mem.set_u8(out_hit.addr(), 0);
         return;
     }
-    let inverse_stored = store_float(rounded(1.0 / determinant));
+    let inverse_stored = store_float(rounded((x87_step(1.0) / determinant).value()));
     let inverse = x87_load32(inverse_stored);
     let from_base = subps(load_vec(e, point.addr()), origin);
     let u_float = sum_of_three(mulps(from_base, normal));
@@ -81,7 +82,7 @@ pub fn line_triangle_intersection(
         e.mem.set_u8(out_hit.addr(), 0);
         return;
     }
-    let sum = rounded(v + x87_m32(e.mem.u32(out_u.addr())));
+    let sum = rounded((x87_step(v) + x87_m32(e.mem.u32(out_u.addr()))).value());
     // FCOMPP of the sum with the determinant: clear flags (sum > det) leave.
     if sum > determinant {
         e.mem.set_u8(out_hit.addr(), 0);
@@ -89,12 +90,12 @@ pub fn line_triangle_intersection(
     }
     // `MULPS` of `w` with `second - base` still in its register.
     let scaled_float = sum_of_three(mulps(w, to_second));
-    let scaled = rounded(loaded(scaled_float) * inverse);
+    let scaled = rounded((x87_step(loaded(scaled_float)) * inverse).value());
     e.mem.set_u32(out_scaled.addr(), store_float(scaled));
     e.mem.set_u8(out_hit.addr(), 1);
-    let scaled_u = rounded(inverse * x87_m32(e.mem.u32(out_u.addr())));
+    let scaled_u = rounded((x87_step(inverse) * x87_m32(e.mem.u32(out_u.addr()))).value());
     e.mem.set_u32(out_u.addr(), store_float(scaled_u));
-    let scaled_v = rounded(inverse * x87_m32(e.mem.u32(out_v.addr())));
+    let scaled_v = rounded((x87_step(inverse) * x87_m32(e.mem.u32(out_v.addr()))).value());
     e.mem.set_u32(out_v.addr(), store_float(scaled_v));
 }
 

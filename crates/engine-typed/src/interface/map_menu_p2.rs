@@ -52,6 +52,7 @@ use super::narrow;
 use crate::forms;
 use crate::scene;
 use crate::{cell_refs, dispatch, hud, multibound, pathing};
+use engine_core::args;
 use engine_core::prelude::*;
 use engine_core::typed_call;
 use engine_core::x87::{
@@ -296,15 +297,10 @@ const CALENDAR_GET_DATE_STRING: u32 = 0x0086_7970;
 const PRINT_WARNING: u32 = 0x005b_5e40;
 const INITIALIZE_TABLINE: u32 = 0x0070_7be0;
 const AUDIO: u32 = 0x011f_6d98;
-const STRING_FORMAT: u32 = 0x0040_6f60;
 const BUFFER_FORMAT: u32 = 0x0040_6d00;
-const SET_TAB_KNOB_POSITION: u32 = 0x007f_a0f0;
-const SET_CURRENT_FOCUS_TARGET: u32 = 0x0071_5860;
 const MANAGER_STATE_TEST: u32 = 0x004b_71d0;
 const ARRAY_MOVE: u32 = 0x0069_2480;
 const OBJECTIVE_SHOWN: u32 = 0x005a_5e70;
-const STATION_NAME: u32 = 0x0055_d520;
-const GET_RADIO_STATIONS_IN_RANGE: u32 = 0x004f_f1a0;
 const CLOCK: u32 = 0x0045_7fe0;
 
 // ---- Helpers --------------------------------------------------------------------------------
@@ -867,10 +863,7 @@ pub fn map_menu_update_menu(e: &mut Engine) {
             .call(CALENDAR_GET_DATE_STRING, &args![CALENDAR, date])
             .u32();
         let date_text = e.mem.u32(date_string);
-        e.call(
-            STRING_FORMAT,
-            &args![text, DATE_TIME_FORMAT, date_text, hours, minutes],
-        );
+        engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, DATE_TIME_FORMAT, date_text, hours, minutes]); words text, DATE_TIME_FORMAT, date_text, hours, minutes);
         typed_call!(
             crate::magic::FAMILY,
             0x0040_37d0,
@@ -1102,7 +1095,11 @@ pub fn fn_0079c340(e: &mut Engine, flag: u8) {
     let page = e.mem.u32(menu.wrapping_add(PAGE)).wrapping_sub(0x20);
     let manager = in_place::manager(e);
     let pipboy = in_place::pipboy(e, manager);
-    e.call(SET_TAB_KNOB_POSITION, &args![pipboy, page, u32::from(flag)]);
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x007f_a0f0,
+        crate::interface::pipboy::set_tab_knob_position(e, crate::word_as(pipboy), page, flag)
+    );
 }
 
 // Typed from 007a1400
@@ -1581,9 +1578,16 @@ pub fn map_menu_update_current_page(e: &mut Engine, this: Ptr) {
             let tile = e.vcall(radio, TILE_AT_SLOT, &args![index, 0u32]).u32();
             if tile != 0 {
                 let manager = in_place::manager(e);
-                e.call(
-                    SET_CURRENT_FOCUS_TARGET,
-                    &args![manager, tile, 0xfc3u32, 1u32],
+                engine_core::typed_call!(
+                    crate::interface::FAMILY,
+                    0x0071_5860,
+                    crate::interface::interface_manager::interface_manager_set_current_focus_target(
+                        e,
+                        crate::word_as(manager),
+                        crate::word_as(tile),
+                        crate::word_as(0xfc3u32),
+                        crate::word_as(1u32)
+                    )
                 );
             }
             e.vcall(radio, LIST_SLOT_10, &args![]);
@@ -1894,9 +1898,16 @@ pub fn map_menu_update_quests(e: &mut Engine, this: Ptr) {
     e.vcall(at, CLICK_SLOT, &args![0x17u32, tile]);
     if e.call(MANAGER_STATE_TEST, &args![]).bool() {
         let manager = in_place::manager(e);
-        e.call(
-            SET_CURRENT_FOCUS_TARGET,
-            &args![manager, tile, 0xfc3u32, 1u32],
+        engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0071_5860,
+            crate::interface::interface_manager::interface_manager_set_current_focus_target(
+                e,
+                crate::word_as(manager),
+                crate::word_as(tile),
+                crate::word_as(0xfc3u32),
+                crate::word_as(1u32)
+            )
         );
         e.vcall(quests, LIST_SLOT_10, &args![]);
     }
@@ -2006,9 +2017,17 @@ pub fn fn_0079bd70(e: &mut Engine, first: u32, second: u32) -> i32 {
         return 1;
     }
     let station = e.mem.u32(second.wrapping_add(4));
-    let second_name = e.call(STATION_NAME, &args![station]).u32();
+    let second_name = engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0055_d520,
+        crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(station))
+    );
     let station = e.mem.u32(first.wrapping_add(4));
-    let first_name = e.call(STATION_NAME, &args![station]).u32();
+    let first_name = engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0055_d520,
+        crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(station))
+    );
     typed_call!(
         crate::dispatch::FAMILY,
         0x0040_8b20,
@@ -2031,12 +2050,25 @@ pub fn map_menu_update_radio_list(e: &mut Engine, this: Ptr) {
         let in_range = in_range.addr();
         empty_list(e, in_range);
         let player = e.mem.u32(PLAYER);
-        e.call(GET_RADIO_STATIONS_IN_RANGE, &args![player, in_range, 0u32]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004ff1a0,
+            crate::forms::forms_016::bgs_talking_activator_get_radio_stations_in_range_of_ref(
+                e,
+                crate::word_as(player),
+                crate::word_as(in_range),
+                crate::word_as(0u32)
+            )
+        );
         e.vcall(radio, REMOVE_ALL_SLOT, &args![]);
         let mut node = typed_call!(super::FAMILY, 0x0079_c080, fn_0079c080(e));
         while node != 0 && e.mem.u32(node) != 0 {
             let station = e.mem.u32(node);
-            let name = e.call(STATION_NAME, &args![station]).u32();
+            let name = engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0055_d520,
+                crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(station))
+            );
             let station = e.mem.u32(node);
             let tile = typed_call!(
                 super::FAMILY,
@@ -2045,7 +2077,11 @@ pub fn map_menu_update_radio_list(e: &mut Engine, this: Ptr) {
             );
             tile_set_int(e, tile, 0xfaa, 0x19);
             let station = e.mem.u32(node);
-            let name = e.call(STATION_NAME, &args![station]).u32();
+            let name = engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0055_d520,
+                crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(station))
+            );
             typed_call!(
                 super::FAMILY,
                 0x0070_7e10,

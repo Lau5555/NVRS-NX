@@ -45,6 +45,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 /// `TESObjectREFR`'s vtable (`0102f55c`) and `TESChildCell`'s (`0102f550`).
 pub(crate) const REFR_VTABLE: u32 = 0x0102_f55c;
@@ -3282,7 +3283,7 @@ pub fn tes_object_refr_save_game(e: &mut Engine, this: Ptr<TESObjectREFR>, flags
         }
         if flags & 4 != 0 {
             e.call(0x0055_ebf0, &engine_core::args![record]);
-            let size = fn_00560350(e, this, record);
+            let size = e.call(0x0056_0350, &engine_core::args![this, record]).u16();
             e.mem.set_u16(word_slot, size);
             e.call(FORM_SAVE_DATA, &args![this, word_slot, 2u32]);
             if e.mem.u16(word_slot) != 0 {
@@ -3569,7 +3570,7 @@ pub fn fn_0055f240(e: &mut Engine, this: Ptr<TESObjectREFR>, flags: u32) {
     }
     e.call(SAVE_LOAD_UNAVAILABLE, &args![save_load]);
     if flags & 0x1000_0000 != 0 && !is_actor(e, me) {
-        fn_0055f970(e, this);
+        e.call(0x0055_f970, &engine_core::args![this]);
     }
     if is_actor(e, me) {
         let list = extra_list(e, me);
@@ -3984,7 +3985,7 @@ pub fn fn_0055ffa0(e: &mut Engine, manager: Ptr, object: Ptr, blend: f32) {
                                     start = 0.0;
                                 }
                                 let divisor: f64 = e.global(STEP_DIVISOR);
-                                let mut step = (total as f64 / divisor) as f32;
+                                let mut step = (x87_step(total as f64) / divisor).single();
                                 let smallest: f64 = e.global(MIN_STEP_DOUBLE);
                                 if (step as f64) < smallest {
                                     step = e.global(MIN_STEP_FLOAT);
@@ -4135,7 +4136,8 @@ pub fn fn_00560530(e: &mut Engine, this: Ptr<TESObjectREFR>, size: u16) {
             e.call(SET_HAVOK_WEAPON, &args![actor, had_weapon]);
         }
         e.call(0x0055_ebf0, &engine_core::args![current]);
-        fn_00560350(e, this, current);
+        e.call(0x0056_0350, &engine_core::args![this, current])
+            .u16();
         let current_count = e
             .get(current, HavokSaveData::sActiveBoneCount)
             .wrapping_add(e.get(current, HavokSaveData::sInactiveBoneCount));
@@ -4344,7 +4346,10 @@ pub fn fn_00560a10(e: &mut Engine, node: Ptr, walk: Ptr<CollisionWalkContext>) {
             let rotation = scratch.addr() + 0x10;
             e.call(VECTOR_CONSTRUCT, &args![position]);
             e.call(VECTOR_CONSTRUCT, &args![rotation]);
-            bhk_rigid_body_get_position(e, Ptr::new(body), Ptr::new(position));
+            e.call(
+                0x0056_0bc0,
+                &engine_core::args![Ptr::<()>::new(body), Ptr::<()>::new(position)],
+            );
             e.inline_helper().call(
                 0x0056_0c20,
                 &args![Ptr::<()>::new(body), Ptr::<()>::new(rotation)],
@@ -4536,7 +4541,10 @@ pub fn fn_00560e70(e: &mut Engine, node: Ptr, walk: Ptr<CollisionWalkContext>) {
             e.set(state, HavokSaveData::cFlags, flags & 0xfd);
             let reference = e.get(state, HavokSaveData::pRef).addr();
             let location = e.vcall(reference, 0x1f4, &args![]).u32();
-            fn_005610f0(e, Ptr::new(body), Ptr::new(location));
+            e.call(
+                0x0056_10f0,
+                &engine_core::args![Ptr::<()>::new(body), Ptr::<()>::new(location)],
+            );
             let quaternion = frame.addr();
             let matrix = frame.addr() + 0x20;
             e.call(VECTOR_CONSTRUCT, &args![quaternion]);
@@ -4553,7 +4561,7 @@ pub fn fn_00560e70(e: &mut Engine, node: Ptr, walk: Ptr<CollisionWalkContext>) {
             e.call(VECTOR_CONSTRUCT, &args![rotation]);
             e.call(SAVE_READ, &args![save_load, position, 0xcu32]);
             e.call(SAVE_READ, &args![save_load, rotation, 0x10u32]);
-            fn_005610f0(e, Ptr::new(body), Ptr::new(position));
+            e.call(0x0056_10f0, &engine_core::args![body, position]);
             e.inline_helper().call(
                 0x0056_1150,
                 &args![Ptr::<()>::new(body), Ptr::<()>::new(rotation)],
@@ -4630,9 +4638,11 @@ pub fn fn_005611c0(e: &mut Engine, this: Ptr) {
 /// The stack-protector cookie of the compiled function is not translated.
 pub fn fn_005611e0(e: &mut Engine, this: Ptr) {
     e.with_stack(0x20, |e, scratch| {
-        let factor = Ptr::new(scratch.addr());
+        let factor = Ptr::<()>::new(scratch.addr());
         let splat = Ptr::<()>::new(scratch.addr() + 0x10);
-        let factor = fn_005612a0(e, this, factor);
+        let factor = e
+            .call(0x0056_12a0, &engine_core::args![this, factor])
+            .ptr::<()>();
         let splat = e
             .inline_helper()
             .call(0x0056_1240, &args![factor, splat])
@@ -5233,7 +5243,7 @@ pub fn fn_00561860(e: &mut Engine, this: Ptr<TESObjectREFR>, size: u16) {
         if save_version(e, save_load) >= 0x18 {
             e.call(FORM_LOAD_DATA, &args![this, saved_count_slot, 1u32]);
             e.call(0x0055_ebf0, &engine_core::args![record]);
-            fn_00560350(e, this, record);
+            e.call(0x0056_0350, &engine_core::args![this, record]).u16();
             let active = e.get(record, HavokSaveData::sActiveBoneCount);
             let inactive = e.get(record, HavokSaveData::sInactiveBoneCount);
             let current = (u32::from(active) + u32::from(inactive)) as u8;
@@ -5330,7 +5340,7 @@ pub fn fn_00561b40(e: &mut Engine, node: Ptr, walk: Ptr<OldHavokLoadWalk>) {
     if body == 0 {
         return;
     }
-    let body = Ptr::new(body);
+    let body = Ptr::<()>::new(body);
     e.with_stack(0x80, |e, frame| {
         let position = frame.addr();
         let first = frame.addr() + 0x10;
@@ -5347,13 +5357,13 @@ pub fn fn_00561b40(e: &mut Engine, node: Ptr, walk: Ptr<OldHavokLoadWalk>) {
         if from_stream {
             e.call(SAVE_READ, &args![save_load, position, 0xcu32]);
             e.call(SAVE_READ, &args![save_load, rotation, 0x10u32]);
-            fn_005610f0(e, body, Ptr::new(position));
+            e.call(0x0056_10f0, &engine_core::args![body, position]);
             e.inline_helper()
                 .call(0x0056_1150, &args![body, Ptr::<()>::new(rotation)]);
         } else {
             e.set(walk, OldHavokLoadWalk::iFlags, flags & !2);
             let location = e.vcall(reference, 0x1f4, &args![]).u32();
-            fn_005610f0(e, body, Ptr::new(location));
+            e.call(0x0056_10f0, &engine_core::args![body, location]);
             e.call(VECTOR_CONSTRUCT, &args![quaternion]);
             let orientation = e.call(GET_ORIENTATION, &args![reference, matrix]).u32();
             e.call(QUATERNION_FROM_ROTATION, &args![quaternion, orientation]);
@@ -5361,13 +5371,13 @@ pub fn fn_00561b40(e: &mut Engine, node: Ptr, walk: Ptr<OldHavokLoadWalk>) {
                 .call(0x0056_1150, &args![body, Ptr::<()>::new(quaternion)]);
         }
         if e.get(walk, OldHavokLoadWalk::iFlags) & 1 == 0 {
-            fn_005615d0(e, body, Ptr::new(ZERO_VECTOR));
-            fn_00561630(e, body, Ptr::new(ZERO_VECTOR));
+            e.call(0x0056_15d0, &engine_core::args![body, ZERO_VECTOR]);
+            e.call(0x0056_1630, &engine_core::args![body, ZERO_VECTOR]);
         } else {
             e.call(SAVE_READ, &args![save_load, first, 0xcu32]);
             e.call(SAVE_READ, &args![save_load, second, 0xcu32]);
-            fn_005615d0(e, body, Ptr::new(first));
-            fn_00561630(e, body, Ptr::new(second));
+            e.call(0x0056_15d0, &engine_core::args![body, first]);
+            e.call(0x0056_1630, &engine_core::args![body, second]);
             e.call(0x0056_1580, &engine_core::args![body, 1u8]);
         }
     });
@@ -5887,7 +5897,7 @@ pub fn fn_005629a0(e: &mut Engine, this: Ptr<TESObjectREFR>, buffer: Ptr) {
         update_damage_stage(e, this, 1);
     }
     if buffer_changed(e, BUFFER_OLD_CHANGE_FLAGS, buffer.addr(), 0x1000_0000) && !is_actor(e, me) {
-        fn_00563890(e, this);
+        e.call(0x0056_3890, &engine_core::args![this]);
     }
     let list = extra_list(e, me);
     e.call(EXTRA_LOAD_LAST_STEP, &args![list, buffer]);
@@ -6170,13 +6180,13 @@ pub fn fn_00563220(e: &mut Engine, node: Ptr, walk: Ptr<CollisionWalkContext>) {
     if body == 0 {
         return;
     }
-    let body = Ptr::new(body);
+    let body = Ptr::<()>::new(body);
     if node != e.get(state, BGSHavokSaveData::pCollisionRoot) {
         e.with_stack(0x20, |e, frame| {
             let position = frame.addr();
             let rotation = frame.addr() + 0x10;
             construct_vectors(e, &[position, rotation]);
-            bhk_rigid_body_get_position(e, body, Ptr::new(position));
+            e.call(0x0056_0bc0, &engine_core::args![body, position]);
             e.inline_helper()
                 .call(0x0056_0c20, &args![body, Ptr::<()>::new(rotation)]);
             e.call(BUFFER_SAVE_DATA, &args![buffer, position, 0xcu32, 0u32]);
@@ -6237,7 +6247,7 @@ pub fn fn_00563380(e: &mut Engine, node: Ptr, walk: Ptr<CollisionWalkContext>) {
     if body == 0 {
         return;
     }
-    let body = Ptr::new(body);
+    let body = Ptr::<()>::new(body);
     e.with_stack(0x80, |e, frame| {
         let position = frame.addr();
         let rotation = frame.addr() + 0x10;
@@ -6263,7 +6273,7 @@ pub fn fn_00563380(e: &mut Engine, node: Ptr, walk: Ptr<CollisionWalkContext>) {
         }
         e.inline_helper()
             .call(0x0056_1150, &args![body, Ptr::<()>::new(rotation)]);
-        fn_005610f0(e, body, Ptr::new(position));
+        e.call(0x0056_10f0, &engine_core::args![body, position]);
         let mut active = e.get(state, BGSHavokSaveData::cFlags) & 1 != 0;
         if e.get(state, BGSHavokSaveData::cFlags) & 4 != 0 {
             e.mem.set_u8(kind, 0);
@@ -6280,8 +6290,8 @@ pub fn fn_00563380(e: &mut Engine, node: Ptr, walk: Ptr<CollisionWalkContext>) {
             construct_vectors(e, &[first, second]);
             e.call(BUFFER_LOAD_DATA, &args![buffer, first, 0xcu32]);
             e.call(BUFFER_LOAD_DATA, &args![buffer, second, 0xcu32]);
-            fn_005615d0(e, body, Ptr::new(first));
-            fn_00561630(e, body, Ptr::new(second));
+            e.call(0x0056_15d0, &engine_core::args![body, first]);
+            e.call(0x0056_1630, &engine_core::args![body, second]);
             e.call(0x0056_1580, &engine_core::args![body, 1u8]);
         }
     });

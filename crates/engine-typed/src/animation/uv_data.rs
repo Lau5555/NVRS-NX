@@ -22,7 +22,6 @@ const FLOAT_KEY_SAVE: u32 = 0x011f_3a50;
 const FLOAT_KEY_SIZE: u32 = 0x011f_3758;
 /// Viewer-string builders and array grow helper (`NiGetViewerString`, `NiTPrimitiveArray::SetSize`).
 pub(crate) const NI_GET_VIEWER_STRING: u32 = 0x00a7_d330;
-pub(crate) const STRINGS_GROW: u32 = 0x0096_ad30;
 /// Viewer-string labels for the four UV key counts.
 const NAME_U_OFFSET_KEYS: u32 = 0x0109_804c;
 const NAME_U_TILING_KEYS: u32 = 0x0109_8038;
@@ -141,7 +140,15 @@ pub(crate) fn append_viewer_string_slot(e: &mut Engine, strings: u32, slot: u32,
     let size = u32::from(e.mem.u16(strings.wrapping_add(0xa)));
     if size >= u32::from(e.mem.u16(strings.wrapping_add(8))) {
         let step = u32::from(e.mem.u16(strings.wrapping_add(0xe)));
-        e.call(STRINGS_GROW, &args![strings, step.wrapping_add(size)]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step.wrapping_add(size))
+            )
+        );
     }
     typed_call!(
         crate::process::FAMILY,

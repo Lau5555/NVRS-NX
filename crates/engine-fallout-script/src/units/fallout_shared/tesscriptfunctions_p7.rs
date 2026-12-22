@@ -35,6 +35,7 @@
 use super::tesscriptfunctions::*;
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 // ---- Callees outside this part (by exe address) ----------------------------
 
@@ -1248,7 +1249,7 @@ pub fn fn_005d8930(e: &mut Engine) -> bool {
         let data = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
         let topic = e.mem.u32(data);
         if topic != 0 {
-            let mut inner = fn_005d8a70(e, topic);
+            let mut inner = e.call(0x005d_8a70, &args![topic]).u32();
             while inner != 0 {
                 let data = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, inner));
                 let item = e.mem.u32(data);
@@ -1966,7 +1967,7 @@ pub fn fn_005d9bc0(e: &mut Engine, actor: Ptr, source: Ptr, percent: i32) {
     if actor.is_null() || source.is_null() {
         return;
     }
-    let fraction = (percent as f64 / e.global::<f64>(HUNDRED)) as f32;
+    let fraction = (x87_step(percent as f64) / e.global::<f64>(HUNDRED)).single();
     let source_npc = cast_to_npc(e, source);
     let actor_npc = cast_to_npc(e, actor);
     let blocks_a = e.mem.alloc(0x80);
@@ -2745,7 +2746,7 @@ pub fn fn_005dae10(e: &mut Engine, a: ScriptArgs) -> bool {
     let this_obj = a.this_obj.addr();
     if let Some(item) = equipped_item(e, this_obj) {
         let hundred = e.global::<f64>(HUNDRED);
-        let fraction = (f32::from_bits(percent) as f64 / hundred) as f32;
+        let fraction = (x87_step(f32::from_bits(percent) as f64) / hundred).single();
         let mod_active = e.call(ITEM_HAS_MOD_EFFECT_ACTIVE, &args![item, 10u32]).u8();
         let form = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, item));
         let maximum = e
@@ -2774,7 +2775,7 @@ pub fn fn_005daf90(e: &mut Engine, a: ScriptArgs) -> bool {
         let current = e.call(ITEM_GET_ITEM_HEALTH, &args![item, 1u32]).f32();
         let total = (current as f64 + f32::from_bits(percent) as f64) as f32;
         let hundred = e.global::<f64>(HUNDRED);
-        let mut fraction = (total as f64 / hundred) as f32;
+        let mut fraction = (x87_step(total as f64) / hundred).single();
         if fraction < 0.0 {
             fraction = 0.0;
         }

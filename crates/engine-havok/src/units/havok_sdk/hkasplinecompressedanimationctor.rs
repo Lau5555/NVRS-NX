@@ -37,6 +37,7 @@ use crate::units::havok_sdk::hkpsphereshape::{
     load_bits, load_vec, maxps, minps, store_bits, store_vec, zip_with, HALF_F32, THREE_F32,
     ZERO_F32,
 };
+use engine_core::x87::x87_step;
 
 /// The capacity bits of the capacity-and-flags word of an `hkArray`, and the word of an array
 /// that owns nothing.
@@ -472,9 +473,9 @@ pub fn fn_00e31650(e: &mut Engine, count: i32, array: u32, start: f32, end: f32)
     e.mem
         .set_f32(data.wrapping_add((count as u32).wrapping_mul(4)), end);
     let divisor = f64::from(count as f32);
-    let difference = f64::from(end) - f64::from(start);
+    let difference = (x87_step(f64::from(end)) - f64::from(start)).value();
     for k in 1..count {
-        let value = ((f64::from(k) / divisor) * difference + f64::from(start)) as f32;
+        let value = ((x87_step(f64::from(k)) / divisor) * difference + f64::from(start)).single();
         e.mem
             .set_f32(data.wrapping_add((k as u32).wrapping_mul(4)), value);
     }
@@ -624,7 +625,7 @@ pub fn fn_00e31ca0(e: &mut Engine, this: Ptr, first: u32, second: u32, values: u
         let scale = f64::from(e.mem.f32(this + 0xc));
         let frames = e.mem.u32(this + 0x28).wrapping_sub(1) as i32;
         let half = e.mem.f64(HALF_F64);
-        let key = truncate_to_int((value / scale) * f64::from(frames) + half);
+        let key = truncate_to_int(((x87_step(value) / scale) * f64::from(frames) + half).value());
         push_back_byte(e, array, key as u8);
     }
 }
@@ -893,7 +894,7 @@ fn initialize_in_frame(
         blocks = 1;
     }
     let duration = f64::from(e.mem.f32(this + 0xc));
-    let frame_time = duration / f64::from(frames.wrapping_sub(1));
+    let frame_time = (x87_step(duration) / f64::from(frames.wrapping_sub(1))).value();
     let tracks = e.mem.u32(this + 0x10);
     let float_tracks = e.mem.u32(this + 0x14);
     e.mem.set_u32(this + 0x2c, blocks as u32);
@@ -904,7 +905,7 @@ fn initialize_in_frame(
             .wrapping_add(3)
             & 0xffff_fffc,
     );
-    let block_time = (f64::from(steps) * frame_time) as f32;
+    let block_time = (x87_step(f64::from(steps)) * frame_time).single();
     e.mem.set_f32(this + 0x38, block_time);
     e.mem
         .set_f32(this + 0x3c, (1.0f64 / f64::from(block_time)) as f32);
@@ -926,9 +927,10 @@ fn initialize_in_frame(
             let last_frame = frames_in_block.wrapping_sub(1);
             let mut cursor = e.mem.u32(this + 0x78);
             let frame_count = e.mem.u32(this + 0x28).wrapping_sub(1) as i32;
-            let step = f64::from(e.mem.f32(this + 0xc)) / f64::from(frame_count);
+            let step =
+                (x87_step(f64::from(e.mem.f32(this + 0xc))) / f64::from(frame_count)).value();
             let header = e.mem.u32(this + 0x34);
-            let ramp_end = (step * f64::from(last_frame)) as f32;
+            let ramp_end = (x87_step(step) * f64::from(last_frame)).single();
             e.call(PAD_ZEROS, &args![header, this + 0x74]);
 
             for kind in 0..2u32 {

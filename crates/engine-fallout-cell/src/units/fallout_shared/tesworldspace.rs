@@ -99,6 +99,7 @@
 #[allow(unused_imports)]
 use crate::prelude::*;
 use crate::types::NiTPointerMap;
+use engine_core::x87::x87_step;
 
 /// A four-character chunk tag as the record reader compares it (the bytes
 /// in file order, read as a little-endian word).
@@ -1244,7 +1245,7 @@ pub fn fn_00584170(e: &mut Engine, this: Ptr<TESWorldSpace>) {
         let flags = e.get(this, TESWorldSpace::sParentUseFlags) as u32;
         e.call(ADD_CHUNK_U16, &args![CHUNK_PARENT_USE_FLAGS, flags]);
     }
-    if !fn_00586340(e, this, 4) {
+    if !e.call(0x0058_6340, &args![this, 4i32]).bool() {
         let climate = e.call(0x0058_5fe0, &args![this]).ptr::<()>();
         if !climate.is_null() {
             let climate = e.call(0x0058_5fe0, &args![this]).ptr::<()>();
@@ -1252,7 +1253,7 @@ pub fn fn_00584170(e: &mut Engine, this: Ptr<TESWorldSpace>) {
             e.call(ADD_CHUNK_U32, &args![CHUNK_CLIMATE, id]);
         }
     }
-    if !fn_00586340(e, this, 3) {
+    if !e.call(0x0058_6340, &args![this, 3i32]).bool() {
         let water = e.call(0x0058_6070, &args![this]).ptr::<()>();
         if !water.is_null() {
             let water = e.call(0x0058_6070, &args![this]).ptr::<()>();
@@ -1260,7 +1261,7 @@ pub fn fn_00584170(e: &mut Engine, this: Ptr<TESWorldSpace>) {
             e.call(ADD_CHUNK_U32, &args![CHUNK_WATER, id]);
         }
     }
-    if !fn_00586340(e, this, 1) {
+    if !e.call(0x0058_6340, &args![this, 1i32]).bool() {
         let lod_water = e.call(0x0058_60c0, &args![this]).ptr::<()>();
         if !lod_water.is_null() {
             let lod_water = e.call(0x0058_60c0, &args![this]).ptr::<()>();
@@ -1270,7 +1271,7 @@ pub fn fn_00584170(e: &mut Engine, this: Ptr<TESWorldSpace>) {
             e.call(ADD_CHUNK_U32, &args![CHUNK_LOD_WATER_HEIGHT, height]);
         }
     }
-    if !fn_00586340(e, this, 0) {
+    if !e.call(0x0058_6340, &args![this, 0i32]).bool() {
         e.with_stack(8, |e, block| {
             let land = e.get(this, TESWorldSpace::fDefaultLandHeight);
             e.mem.set_f32(block.addr(), land);
@@ -1285,7 +1286,7 @@ pub fn fn_00584170(e: &mut Engine, this: Ptr<TESWorldSpace>) {
             }
         });
     }
-    if !fn_00586340(e, this, 2) {
+    if !e.call(0x0058_6340, &args![this, 2i32]).bool() {
         e.call(TEXTURE_SAVE, &args![this.addr() + 0x24, CHUNK_ICON]);
         if e.call(SAVING_SWAPPED, &args![]).bool() {
             e.call(
@@ -1315,7 +1316,7 @@ pub fn fn_00584170(e: &mut Engine, this: Ptr<TESWorldSpace>) {
     if e.call(SAVING_SWAPPED, &args![]).bool() {
         e.call(SWAP_MAP_OFFSET_BLOCK, &args![this.addr() + 0x90]);
     }
-    if !fn_00586340(e, this, 5) {
+    if !e.call(0x0058_6340, &args![this, 5i32]).bool() {
         let image_space = e.call(GET_IMAGE_SPACE_RAW, &args![this]).u32();
         if image_space != 0 {
             let image_space = e.call(GET_IMAGE_SPACE_RAW, &args![this]).u32();
@@ -2773,13 +2774,13 @@ pub fn tes_world_space_get_grass_for_location(
             return;
         }
         let two = e.global::<f64>(DOUBLE_TWO);
-        let centre_x = ((x1 as f64 + x2 as f64) / two) as f32;
-        let centre_y = ((y1 as f64 + y2 as f64) / two) as f32;
+        let centre_x = ((x87_step(x1 as f64) + x2 as f64) / two).single();
+        let centre_y = ((x87_step(y1 as f64) + y2 as f64) / two).single();
         e.mem.set_f32(centre, centre_x);
         e.mem.set_f32(centre + 4, centre_y);
         e.mem.set_f32(centre + 8, 0.0);
-        let step_x = ((x2 as f64 - x1 as f64) / two) as f32;
-        let step_y = ((y2 as f64 - y1 as f64) / two) as f32;
+        let step_x = ((x87_step(x2 as f64) - x1 as f64) / two).single();
+        let step_y = ((x87_step(y2 as f64) - y1 as f64) / two).single();
         let cell = e
             .call(
                 DATA_HANDLER_CELL_FROM_COORD,
@@ -2791,10 +2792,14 @@ pub fn tes_world_space_get_grass_for_location(
         }
         for i in 0..9u32 {
             let at = points + i * 12;
-            e.mem
-                .set_f32(at, ((i % 3) as f64 * step_x as f64 + x1 as f64) as f32);
-            e.mem
-                .set_f32(at + 4, ((i / 3) as f64 * step_y as f64 + y1 as f64) as f32);
+            e.mem.set_f32(
+                at,
+                (x87_step((i % 3) as f64) * step_x as f64 + x1 as f64).single(),
+            );
+            e.mem.set_f32(
+                at + 4,
+                (x87_step((i / 3) as f64) * step_y as f64 + y1 as f64).single(),
+            );
             e.mem.set_f32(at + 8, 0.0);
         }
         let manager = e.call(DATA_HANDLER_REGION_MANAGER, &args![handler]).u32();
@@ -2834,7 +2839,8 @@ pub fn tes_world_space_get_grass_for_location(
                     e.mem.set_u32(entry, item);
                     let weight = e.vcall(form, 0x180, &args![]).u8();
                     let hundred = e.global::<f64>(DOUBLE_HUNDRED);
-                    e.mem.set_f32(entry + 4, (weight as f64 / hundred) as f32);
+                    e.mem
+                        .set_f32(entry + 4, (x87_step(weight as f64) / hundred).single());
                     list_add(e, list, entry);
                 }
                 node = list_next(e, node);
@@ -3863,10 +3869,12 @@ pub fn tes_world_space_adjust_map_marker_coord(
     if to_map != 0 {
         let offset_x = e.call(MAP_OFFSET_X, &args![this]).f64();
         let x = f32::from_bits(e.mem.u32(at)) as f64;
-        e.mem.set_u32(at, ((x - offset_x) as f32).to_bits());
+        e.mem
+            .set_u32(at, ((x87_step(x) - offset_x).single()).to_bits());
         let offset_y = e.call(MAP_OFFSET_Y, &args![this]).f64();
         let y = f32::from_bits(e.mem.u32(at + 4)) as f64;
-        e.mem.set_u32(at + 4, ((y - offset_y) as f32).to_bits());
+        e.mem
+            .set_u32(at + 4, ((x87_step(y) - offset_y).single()).to_bits());
     }
     let scale = e.call(MAP_SCALE, &args![this]).f64();
     if scale != e.global::<f64>(DOUBLE_ONE) && scale != e.global::<f64>(DOUBLE_ZERO) {
@@ -3877,7 +3885,11 @@ pub fn tes_world_space_adjust_map_marker_coord(
         let minimum_y = e.get(this, TESWorldSpace::MinimumCoords_y) as f64;
         let maximum_y = e.get(this, TESWorldSpace::MaximumCoords_y) as f64;
         let half = e.global::<f32>(FLOAT_HALF);
-        let factor = if to_map == 0 { scale } else { 1.0 / scale } as f32;
+        let factor = if to_map == 0 {
+            scale
+        } else {
+            (x87_step(1.0) / scale).value()
+        } as f32;
         e.with_stack(12, |e, middle| {
             typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, middle));
             let m = middle.addr();
@@ -3902,10 +3914,12 @@ pub fn tes_world_space_adjust_map_marker_coord(
     if to_map == 0 {
         let offset_x = e.call(MAP_OFFSET_X, &args![this]).f64();
         let x = f32::from_bits(e.mem.u32(at)) as f64;
-        e.mem.set_u32(at, ((offset_x + x) as f32).to_bits());
+        e.mem
+            .set_u32(at, ((x87_step(offset_x) + x).single()).to_bits());
         let offset_y = e.call(MAP_OFFSET_Y, &args![this]).f64();
         let y = f32::from_bits(e.mem.u32(at + 4)) as f64;
-        e.mem.set_u32(at + 4, ((offset_y + y) as f32).to_bits());
+        e.mem
+            .set_u32(at + 4, ((x87_step(offset_y) + y).single()).to_bits());
     }
 }
 

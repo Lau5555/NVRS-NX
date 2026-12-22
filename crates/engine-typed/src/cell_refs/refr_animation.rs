@@ -137,13 +137,11 @@ const FLOAT_MAX: u32 = 0x0102_f510;
 /// idle names (pointers in `.data`), the fixed string and the manager's and sequences' calls.
 const MANAGER_TYPE: u32 = 0x011f_36ac;
 const CHANGED_ANIMATION: u32 = 0x1000_0000;
-const OPEN_CLOSE_TEST: u32 = 0x0047_a490;
 const ACTION_OPEN: u32 = 8;
 const CHANGE_FLAG_OPEN: u32 = 0x80_0000;
 const SET_OPEN_STATE: u32 = 0x0047_aec0;
 const NAME_IDLE_A: u32 = 0x0119_77d8;
 const NAME_IDLE_B: u32 = 0x0119_7820;
-const MANAGER_FIND_SEQUENCE: u32 = 0x0047_a520;
 const VELOCITY_SIZE: u32 = 0xc;
 /// The cumulative byte of a controller manager (+0x68) and the controller flag `00566930` sets.
 const MANAGER_CUMULATIVE: u32 = 0x68;
@@ -155,7 +153,6 @@ const CONTROLLER_FLAG_40: u16 = 0x40;
 const PLAYER_POINTER: u32 = 0x011d_ea3c;
 const LOADING_POINTER: u32 = 0x011d_df38;
 const WORN_SLOT: u32 = 5;
-const ACTOR_NAME_TEXT: u32 = 0x0055_d520;
 const CONTROLLER_RECORD: u32 = 0x011f_36bc;
 
 /// `BuildKFFileList`'s model loader (a global) and its list builders, the idle manager (a global)
@@ -866,7 +863,15 @@ fn find_sequence(e: &mut Engine, manager: u32, name_global: u32) -> u32 {
             )
         )
         .addr();
-        let sequence = e.call(MANAGER_FIND_SEQUENCE, &args![manager, handle]).u32();
+        let sequence = engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0047_a520,
+            crate::forms::bgsopencloseform::fn_0047a520(
+                e,
+                crate::word_as(manager),
+                crate::word_as(handle)
+            )
+        );
         typed_call!(
             crate::cell_refs::FAMILY,
             0x0043_81b0,
@@ -951,7 +956,14 @@ fn controller_manager(e: &mut Engine, this: u32, node: u32) {
     }
     let mut open_state_set = 0u8;
     let base = base_form(e, this);
-    if e.call(OPEN_CLOSE_TEST, &args![base]).bool() {
+    if engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0047_a490,
+        crate::forms::bgsopencloseform::bgs_open_close_form_is_open_close_form(
+            e,
+            crate::word_as(base)
+        )
+    ) {
         let mut open = u8::from(typed_call!(
             game_update::FAMILY,
             0x0057_2d30,
@@ -1098,7 +1110,11 @@ fn actor_state(e: &mut Engine, this: u32, actor: u32, biped: u32, animation: u32
         );
         let named = if is_actor(e, this) { this } else { 0 };
         let lily = if is_actor(e, this) && force_next_update(e, named) {
-            let text = e.call(ACTOR_NAME_TEXT, &args![named]).u32();
+            let text = engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0055_d520,
+                crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(named))
+            );
             (engine_core::typed_call!(
                 crate::crt::FAMILY,
                 0x00ec_7750,

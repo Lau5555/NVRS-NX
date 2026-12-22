@@ -39,16 +39,10 @@ const BUFFER_START_VARIABLE_SIZED_VALUE: u32 = 0x0086_5f20;
 const DYNAMIC_CAST: u32 = 0x00ec_43fb;
 const CAST_SOURCE_TYPE: u32 = 0x0118_3028;
 const CAST_TARGET_TYPE: u32 = 0x0118_3108;
-/// Sets a reference's location and angle.
-const REFERENCE_SET_LOCATION: u32 = 0x0057_5830;
 /// Places a created reference.
 /// A bound object's name.
 /// `"UNKNOWN"`.
 const UNKNOWN_TEXT: u32 = 0x0101_5890;
-/// True skips placing the player.
-const GAME_PLAYER_TEST: u32 = 0x0063_ef00;
-/// `TESObjectREFR::MoveRefToNewSpace(reference, cell, world)`.
-const REFERENCE_MOVE_TO_NEW_SPACE: u32 = 0x0057_3800;
 /// Creates a reference and sets its object and persistence.
 const REFERENCE_CREATE: u32 = 0x0056_4480;
 
@@ -1137,9 +1131,14 @@ fn set_angle_then_location(e: &mut Engine, reference: u32, data: u32) {
             crate::word_as(z)
         )
     );
-    e.call(
-        REFERENCE_SET_LOCATION,
-        &args![reference, data + REFERENCE_DATA_LOCATION],
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0057_5830,
+        crate::cell_refs::object_refr_p4::tes_object_refr_set_location_on_reference(
+            e,
+            crate::word_as(reference),
+            crate::word_as(data + REFERENCE_DATA_LOCATION)
+        )
     );
 }
 
@@ -1165,9 +1164,14 @@ fn load_created_reference(
         )
         .u32();
     if e.get(data, ReferenceInitialData::cCreatedReferenceFlags) & 4 != 0 {
-        e.call(
-            REFERENCE_SET_LOCATION,
-            &args![reference, data.addr() + REFERENCE_DATA_LOCATION],
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0057_5830,
+            crate::cell_refs::object_refr_p4::tes_object_refr_set_location_on_reference(
+                e,
+                crate::word_as(reference),
+                crate::word_as(data.addr() + REFERENCE_DATA_LOCATION)
+            )
         );
         let angle = data.addr() + REFERENCE_DATA_ANGLE;
         let (x, y, z) = (e.mem.u32(angle), e.mem.u32(angle + 4), e.mem.u32(angle + 8));
@@ -1299,7 +1303,11 @@ fn load_moved_reference(
     let player: u32 = e.global(PLAYER_CHARACTER);
     if reference == player {
         let game: u32 = e.global(SAVE_LOAD_GAME_POINTER);
-        if !e.call(GAME_PLAYER_TEST, &args![game]).bool() {
+        if !engine_core::typed_call!(
+            crate::sky::FAMILY,
+            0x0063_ef00,
+            crate::sky::state::skip_restore(e, game)
+        ) {
             set_angle_then_location(e, reference, data.addr());
         }
     } else {
@@ -1330,9 +1338,15 @@ fn load_moved_reference(
                 crate::ai_queries::queries::word_at_40(e, crate::word_as(reference))
             );
             if cell_form != parent {
-                e.call(
-                    REFERENCE_MOVE_TO_NEW_SPACE,
-                    &args![reference, cell_form, 0u32],
+                engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0057_3800,
+                    crate::cell_refs::object_refr_p4::tes_object_refr_move_ref_to_new_space(
+                        e,
+                        crate::word_as(reference),
+                        crate::word_as(cell_form),
+                        crate::word_as(0u32)
+                    )
                 );
             }
         } else if e.mem.u32(world) != 0 {
@@ -1368,9 +1382,15 @@ fn load_moved_reference(
                 };
                 if move_it {
                     let world_space = e.mem.u32(world);
-                    e.call(
-                        REFERENCE_MOVE_TO_NEW_SPACE,
-                        &args![reference, 0u32, world_space],
+                    engine_core::typed_call!(
+                        crate::cell_refs::FAMILY,
+                        0x0057_3800,
+                        crate::cell_refs::object_refr_p4::tes_object_refr_move_ref_to_new_space(
+                            e,
+                            crate::word_as(reference),
+                            crate::word_as(0u32),
+                            crate::word_as(world_space)
+                        )
                     );
                 }
             } else {

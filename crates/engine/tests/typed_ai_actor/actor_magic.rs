@@ -590,7 +590,7 @@ impl Common for Diff {
     fn on_world(self, variants: &'static [u32], extra: &[Input], words: Words) -> Diff {
         let mut inputs = vec![Input::Of(variants)];
         inputs.extend_from_slice(extra);
-        self.family(&AI)
+        self.family_with_doubles(&AI)
             .family(&leaf::LEAVES)
             .goes_by_address(BY_ADDRESS)
             .goes_by_address(&[0x0047_02f0])
@@ -689,6 +689,7 @@ fn actor_magic_permanent_magic() {
     })
     .control_words(&[MAIN_THREAD])
     .goes_by_address(&[0x004c_8c10])
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
     // The flag byte's bit 4 decides the first list's dispel.
@@ -703,6 +704,7 @@ fn actor_magic_permanent_magic() {
     })
     .control_words(&[MAIN_THREAD])
     .goes_by_address(&[0x004c_8c10])
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
     Diff::new(entry!(0x008c_2e30, actor_magic::flag_byte_40_bit_4(Ptr) -> bool))
@@ -743,6 +745,7 @@ fn actor_magic_spells() {
             vec![w.actor, w.form]
         })
         .control_words(&[MAIN_THREAD])
+        .goes_by_address(&[0x0048_d170])
         .run()
         .assert_same();
     // The spell's kind: a power (2) or not.
@@ -768,6 +771,7 @@ fn actor_magic_caster_virtuals() {
         .control_words(&[MAIN_THREAD])
         .goes_by_address(&[0x0040_bef0])
         .goes_by_address(&[0x00ad_8ce0])
+        .goes_by_address(&[0x0040_dee0])
         .run()
         .assert_same();
     Diff::new(entry!(0x008c_3650, actor_magic::caster_casting_object(Ptr) -> u32))
@@ -790,6 +794,7 @@ fn actor_magic_caster_virtuals() {
         })
         .goes_by_address(&[0x0081_e440])
         .goes_by_address(&[0x004d_ef90])
+        .goes_by_address(&[0x0047_a520, 0x0081_c320])
         .run()
         .assert_same();
     // A light holder (a new light) or none (the old light is scaled); a target or none.
@@ -970,6 +975,7 @@ fn actor_magic_target_virtuals() {
     ))
     .on_world(BOTH, &[], |_, w, _| vec![w.actor + 0x94, 0x11, 0x22])
     .control_words(&[MAIN_THREAD])
+    .goes_by_address(&[0x0081_f580])
     .run()
     .assert_same();
     Diff::new(entry!(
@@ -978,6 +984,7 @@ fn actor_magic_target_virtuals() {
     ))
     .on_world(BOTH, &[], |_, w, _| vec![w.actor + 0x94, 0x11, 0x22])
     .control_words(&[MAIN_THREAD])
+    .goes_by_address(&[0x0081_f580])
     .run()
     .assert_same();
     Diff::new(entry!(0x008c_4e00, actor_magic::hit_shader_id_3584() -> u32))

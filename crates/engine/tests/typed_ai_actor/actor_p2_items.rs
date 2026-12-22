@@ -271,7 +271,7 @@ trait Families {
 
 impl Families for Diff {
     fn families(self) -> Diff {
-        self.family(&AI)
+        self.family_with_doubles(&AI)
             .family(&leaf::LEAVES)
             .family(&dispatch::DISPATCH)
             .family(&ai_queries::AI_QUERIES)
@@ -302,7 +302,7 @@ fn actor_p2_items_trap_vectors_and_flags() {
         0x0089_1060,
         actor_p2_items::first_lane_product(Ptr, Ptr, Ptr) -> Ptr
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .control_words(&[OTHER_THREADS])
     .family(&leaf::LEAVES)
     .family(&dispatch::DISPATCH)
@@ -320,7 +320,7 @@ fn actor_p2_items_trap_vectors_and_flags() {
         0x0089_10c0,
         actor_p2_items::subtract_spread_product(Ptr, Ptr, Ptr)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .control_words(&[OTHER_THREADS])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
@@ -334,7 +334,8 @@ fn actor_p2_items_trap_vectors_and_flags() {
     .run()
     .assert_same();
     Diff::new(entry!(0x0089_1130, actor_p2_items::set_flag_1(Ptr, u8)))
-        .family(&AI)
+        .family(&engine_typed::havok::HAVOK)
+        .family_with_doubles(&AI)
         .control_words(&[OTHER_THREADS])
         .inputs(&[Input::Of(&[0, 1, 0x100]), Input::Of(&[6, 0xffff_ffff])])
         .setup(|e, case| {
@@ -345,7 +346,7 @@ fn actor_p2_items_trap_vectors_and_flags() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0089_1150, actor_p2_items::flag_1(Ptr) -> bool))
-        .family(&AI)
+        .family_with_doubles(&AI)
         .control_words(&[OTHER_THREADS])
         .inputs(&[Input::Of(&[6, 0xffff_ffff])])
         .setup(|e, case| {
@@ -356,7 +357,7 @@ fn actor_p2_items_trap_vectors_and_flags() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0089_1350, actor_p2_items::node_key() -> u32))
-        .family(&AI)
+        .family_with_doubles(&AI)
         .control_words(&[OTHER_THREADS])
         .setup(|e, _| {
             e.map(0x011c_6000, 0x1000);
@@ -369,7 +370,7 @@ fn actor_p2_items_trap_vectors_and_flags() {
         0x0089_1b70,
         actor_p2_items::flag_8_at_100(Ptr) -> bool
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .control_words(&[OTHER_THREADS])
     .inputs(&[Input::Of(&[0, 8, 0xf7])])
     .setup(|e, case| {
@@ -512,6 +513,7 @@ fn actor_p2_items_damage_equipment() {
     .goes_by_address(&[0x0047_6ec0])
     .goes_by_address(&[0x004b_d030])
     .goes_by_address(&[0x00a5_9400])
+    .goes_by_address(&[0x0055_d520])
     .run()
     .assert_same();
 }
@@ -522,7 +524,7 @@ fn actor_p2_items_container_queries() {
         0x0089_1b90,
         actor_p2_items::armor_being_worn(Ptr, u32) -> u32
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .family(&leaf::LEAVES)
     .control_words(&[OTHER_THREADS])
     .goes_by_address(BY_ADDRESS)
@@ -537,7 +539,7 @@ fn actor_p2_items_container_queries() {
     .run()
     .assert_same();
     Diff::new(entry!(0x0089_1ce0, actor_p2_items::query_base(Ptr) -> u32))
-        .family(&AI)
+        .family_with_doubles(&AI)
         .family(&leaf::LEAVES)
         .control_words(&[OTHER_THREADS])
         .goes_by_address(BY_ADDRESS)
@@ -554,7 +556,7 @@ fn actor_p2_items_container_queries() {
         0x0089_1d30,
         actor_p2_items::best_food_item(Ptr) -> u32
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .family(&leaf::LEAVES)
     .control_words(&[OTHER_THREADS])
     .goes_by_address(BY_ADDRESS)
@@ -578,7 +580,7 @@ fn actor_p2_items_item_query_and_lock_equipment_seam() {
         0x0089_1c80,
         actor_p2_items::query_item(Ptr, Ptr) -> u32
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .family(&leaf::LEAVES)
     .control_words(&[OTHER_THREADS])
     .goes_by_address(BY_ADDRESS)
@@ -612,7 +614,7 @@ fn actor_p2_items_item_weight() {
         0x0089_1be0,
         actor_p2_items::item_weight(Ptr, Ptr) -> u32
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .control_words(&[OTHER_THREADS])
     .family(&leaf::LEAVES)
     .family(&game_update::GAME_UPDATE)
@@ -636,6 +638,7 @@ fn actor_p2_items_item_weight() {
         }
         vec![w.actor, item]
     })
+    .goes_by_address(&[0x0048_ebc0])
     .run()
     .assert_same();
 }

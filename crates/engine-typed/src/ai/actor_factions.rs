@@ -46,8 +46,11 @@ fn faction_list_head(e: &mut Engine, actor: u32) -> u32 {
         0x0041_81e0,
         extra_data::access::save_form(e, actor)
     );
-    e.call(0x005d_8a70, &args![form.wrapping_add(FACTIONS)])
-        .u32()
+    engine_core::typed_call!(
+        engine_core::typed::shared::FAMILY,
+        0x005d_8a70,
+        engine_core::typed::shared::address_plus_2c(e, form.wrapping_add(FACTIONS))
+    )
 }
 
 /// The faction changes of the reference's extra data list (`0042e800`), or 0.
@@ -232,17 +235,29 @@ pub fn faction_relation(
                     continue;
                 }
                 let pair = if faction_a == faction_b {
-                    let value = e
-                        .call(0x0048_bf50, &args![faction_a.wrapping_add(0x24), faction_a])
-                        .i32();
+                    let value = engine_core::typed_call!(
+                        crate::forms::FAMILY,
+                        0x0048_bf50,
+                        crate::forms::reactions::modifier(
+                            e,
+                            Ptr::new(faction_a.wrapping_add(0x24)),
+                            faction_a
+                        )
+                    ) as i32;
                     (value > best).then(|| {
                         best = value;
                         value
                     })
                 } else if best == NO_BEST {
-                    let value = e
-                        .call(0x0048_bf50, &args![faction_a.wrapping_add(0x24), faction_b])
-                        .i32();
+                    let value = engine_core::typed_call!(
+                        crate::forms::FAMILY,
+                        0x0048_bf50,
+                        crate::forms::reactions::modifier(
+                            e,
+                            Ptr::new(faction_a.wrapping_add(0x24)),
+                            faction_b
+                        )
+                    ) as i32;
                     (value < lowest).then(|| {
                         lowest = value;
                         value
@@ -595,7 +610,11 @@ pub fn faction_fight_reaction(e: &mut Engine, this: Ptr, other: Ptr, player_flag
 /// `0084e3a0` read first, the name `0055d520`); the capacity is returned.
 fn overflow(e: &mut Engine, this: Ptr, capacity: u32) -> u32 {
     let form_id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, this));
-    let name = e.call(0x0055_d520, &args![this]).u32();
+    let name = engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0055_d520,
+        crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(this))
+    );
     e.call(
         0x005b_5e40,
         &args![3u32, OVERFLOW_MESSAGE, capacity, name, form_id],

@@ -27,7 +27,6 @@ const WORD_ELEMENT: u32 = 0x0087_7a30;
 const FIRST_LINK_ELEMENT: u32 = 0x006a_1420;
 const LOCATION_RESOLVE: u32 = 0x006d_e250;
 const LOCATION_GET_BEST_NAVMESH_INFO: u32 = 0x006d_d540;
-const NODE_LOCATION: u32 = 0x0071_7e50;
 const VIRTUAL_NODE_SLOT: u32 = 0x006e_8f40;
 const PLACEMENT_NEW: u32 = 0x006e_6da0;
 const VIRTUAL_NODE_CONSTRUCT_LOCATION_DOOR: u32 = 0x006f_4da0;
@@ -107,7 +106,11 @@ pub(crate) fn virtual_node(e: &mut Engine, solution: u32, index: u32) -> u32 {
 
 /// The node's `Location` (+4).
 pub(crate) fn node_location(e: &mut Engine, node: u32) -> u32 {
-    e.call(NODE_LOCATION, &args![node]).u32()
+    engine_core::typed_call!(
+        engine_core::typed::shared::FAMILY,
+        0x0071_7e50,
+        engine_core::typed::shared::address_plus_4(e, node)
+    )
 }
 
 /// `005c3420`: copies the location's point into `out` and returns `out`.

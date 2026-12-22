@@ -36,9 +36,6 @@ image! {
 const DISINTEGRATE_ARMOR_EFFECT_VTABLE: u32 = 0x0107_9f2c;
 /// `Actor::GetRandomWornArmor` (`0089d8b0`, thiscall: one word).
 const ACTOR_GET_RANDOM_WORN_ARMOR: u32 = 0x0089_d8b0;
-/// `0055d520` (thiscall on the actor, no stack words; unnamed, the reference unit): its
-/// name.
-const ACTOR_NAME: u32 = 0x0055_d520;
 /// `00703c00` (cdecl, variable arguments, a format first; unnamed, the interface unit).
 const MESSAGE: u32 = 0x0070_3c00;
 /// `"%s's %s takes %0.2f disintegrate armor damage!"` (`01079f88`).
@@ -49,8 +46,6 @@ const RT_DYNAMIC_CAST: u32 = 0x00ec_43fb;
 const TES_BOUND_OBJECT_TYPE: u32 = 0x0118_3108;
 /// `TESObjectARMO`'s RTTI type descriptor (`.?AVTESObjectARMO@@`).
 const TES_OBJECT_ARMO_TYPE: u32 = 0x0118_3a34;
-/// `TESBipedModelForm::FillsBipedSlot` (`00480af0`, thiscall: three words).
-const TES_BIPED_MODEL_FORM_FILLS_BIPED_SLOT: u32 = 0x0048_0af0;
 /// `ExtraDataList::GetContainerChanges` (`00418520`).
 const EXTRA_DATA_LIST_GET_CONTAINER_CHANGES: u32 = 0x0041_8520;
 /// `InventoryChanges::GetWornItem` (`004c8c10`, thiscall: slot, flag).
@@ -179,7 +174,11 @@ pub fn disintegrate_armor_effect_start(e: &mut Engine, this: Ptr<DisintegrateArm
             0x004b_e2d0,
             crate::forms::operations::item_change_get_full_name(e, crate::word_as(armor))
         );
-        let actor_name = e.call(ACTOR_NAME, &args![actor]).u32();
+        let actor_name = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_d520,
+            crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(actor))
+        );
         e.call(
             MESSAGE,
             &args![ARMOR_DAMAGE_FORMAT, actor_name, item_name, magnitude],
@@ -252,12 +251,17 @@ pub fn disintegrate_armor_effect_save_game(
                 .u32();
             if armor != 0 {
                 for index in 0..20u32 {
-                    if e.call(
-                        TES_BIPED_MODEL_FORM_FILLS_BIPED_SLOT,
-                        &args![armor + 0x70, index, 0u32, 0u32],
-                    )
-                    .bool()
-                    {
+                    if engine_core::typed_call!(
+                        crate::forms::FAMILY,
+                        0x0048_0af0,
+                        crate::forms::biped::fills_slot(
+                            e,
+                            crate::word_as(armor + 0x70),
+                            crate::word_as(index),
+                            crate::word_as(0u32),
+                            crate::word_as(0u32)
+                        )
+                    ) {
                         e.mem.set_u32(slot.addr(), index);
                         break;
                     }

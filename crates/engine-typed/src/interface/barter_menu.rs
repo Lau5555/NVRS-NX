@@ -119,11 +119,6 @@ const ITEM_CHANGE_LIST_BOX_VTABLE: u32 = 0x0107_0890;
 /// `004459e0` (`thiscall`, `RET 4`): the item data's deleting call, given 1.
 /// The byte that keeps item tiles alive when set (`011d8909`).
 const KEEP_ITEM_TILES: u32 = 0x011d_8909;
-/// `00715c60` (`thiscall`, `RET 8`): sets an integer value of a tile (the interface manager's).
-const TILE_SET_INTEGER_VALUE: u32 = 0x0071_5c60;
-/// `00715860` (`thiscall`, `RET 0xc`): the current focus target; `004b71d0` (no
-/// arguments, a `bool`).
-const SET_CURRENT_FOCUS_TARGET: u32 = 0x0071_5860;
 /// `"_num_filtered"`, `"_current_value"`, `"_SetInCode"`, `"_enabled"`.
 const NUM_FILTERED_TEXT: u32 = 0x0106_f8d0;
 const CURRENT_VALUE_TEXT: u32 = 0x0107_02d8;
@@ -548,9 +543,15 @@ pub fn list_box_item_change_filter(e: &mut Engine, this: Ptr<ListBox>, filter: u
     }
     let num_filtered = e.mem.u32(FILTER_TRAIT.cache);
     let container = e.get(this, ListBox::pContainerRect);
-    e.call(
-        TILE_SET_INTEGER_VALUE,
-        &args![container, num_filtered, filtered_count],
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0071_5c60,
+        crate::interface::interface_manager::fn_00715c60(
+            e,
+            crate::word_as(container),
+            crate::word_as(num_filtered),
+            crate::word_as(filtered_count)
+        )
     );
     typed_call!(
         crate::interface::FAMILY,
@@ -695,9 +696,16 @@ pub fn list_box_item_change_restore_list_state(e: &mut Engine, this: Ptr<ListBox
     let index = super::bits(index);
     let tile = e.vcall(this.addr(), 0x14, &args![index, 0u32]).u32();
     let owner = in_place::manager(e);
-    e.call(
-        SET_CURRENT_FOCUS_TARGET,
-        &args![owner, tile, 0xfc3u32, u32::from(focus)],
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0071_5860,
+        crate::interface::interface_manager::interface_manager_set_current_focus_target(
+            e,
+            crate::word_as(owner),
+            crate::word_as(tile),
+            crate::word_as(0xfc3u32),
+            crate::word_as(u32::from(focus))
+        )
     );
     e.vcall(this.addr(), 0, &args![tile]);
     if typed_call!(
@@ -793,25 +801,15 @@ const PRINT_MESSAGE: u32 = 0x005b_5e40;
 /// `ActorValueOwner::GetClampedActorValue` (`0066ef20`, `RET 4`) and
 /// `GamePlayFormulas::GetBarterMultipliers` (`00649050`, cdecl, three words).
 const GET_CLAMPED_ACTOR_VALUE: u32 = 0x0066_ef20;
-const GET_BARTER_MULTIPLIERS: u32 = 0x0064_9050;
-/// `InterfaceManager::PlayMenuSound` (`00717280`, cdecl) and `Interface::PlayMenuSound`
-/// (`00706f30`, cdecl).
-const MANAGER_PLAY_MENU_SOUND: u32 = 0x0071_7280;
 const CONSOLE_PRINT: u32 = 0x0070_3c00;
 const SHOW_MESSAGE_BOX: u32 = 0x0070_3e80;
 /// `_snprintf`-like formatter (`00406d00`, cdecl, variadic) and copier (`00406d30`,
 /// cdecl, three words).
 const FORMAT_TEXT: u32 = 0x0040_6d00;
-const GET_ITEM_GROUP: u32 = 0x004d_4b00;
-/// `007d6e90` (`thiscall`): the list's highlighted tile.
-/// `TESBipedModelForm::GetFormAsBipedModel` (`00480db0`, cdecl) and `GetPlayable`
-/// (`00480d90`).
-const AS_BIPED_MODEL: u32 = 0x0048_0db0;
 /// `__RTDynamicCast` (`00ec43fb`, cdecl, five words) and its two type descriptors.
 const RT_DYNAMIC_CAST: u32 = 0x00ec_43fb;
 const CAST_SOURCE_TYPE: u32 = 0x0118_3108;
 const CAST_TARGET_TYPE: u32 = 0x0118_3158;
-const REFERENCE_DESTRUCT: u32 = 0x0055_a430;
 /// `BGSEntryPoint::HandleEntryPoint` (`005e58f0`, cdecl, variadic).
 const HANDLE_ENTRY_POINT: u32 = 0x005e_58f0;
 const ROUND_PAIR: u32 = 0x004b_d510;
@@ -841,13 +839,9 @@ const CAPS_DOWN_SOUND: u32 = 0x0107_0868;
 /// `00408b20` (cdecl, two strings).
 const LANGUAGE_SETTING: u32 = 0x011c_3cb4;
 const ENGLISH_TEXT: u32 = 0x0101_8348;
-/// The display name of a reference (`0055d520`, `thiscall`).
-const REFERENCE_NAME: u32 = 0x0055_d520;
 /// The byte that asks `DoIdle` for a list refresh (`011d8fc0`; its name is not
 /// confirmed).
 const REFRESH_REQUESTED: u32 = 0x011d_8fc0;
-/// `00719790` (cdecl, five words, the interface manager's): the item stats display.
-const SHOW_ITEM_STATS: u32 = 0x0071_9790;
 const STAT_DT: u32 = 0x004b_e180;
 const STAT_DR: u32 = 0x004b_e060;
 
@@ -1310,8 +1304,24 @@ fn finish_barter_create(
             &args![player.wrapping_add(0xa4), 0x20u32],
         )
         .u32();
-    e.call(GET_BARTER_MULTIPLIERS, &args![value, me + 0x94, me + 0x98]);
-    e.call(MANAGER_PLAY_MENU_SOUND, &args![0x24u32]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x00649050,
+        crate::forms::forms_016::game_play_formulas_get_barter_multipliers(
+            e,
+            crate::word_as(value),
+            crate::word_as(me + 0x94),
+            crate::word_as(me + 0x98)
+        )
+    );
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0071_7280,
+        crate::interface::interface_manager_p2::interface_manager_play_menu_sound(
+            e,
+            crate::word_as(0x24u32)
+        )
+    );
     let me = barter_menu(e).addr();
     engine_core::typed_call!(
         crate::dispatch::FAMILY,
@@ -1665,7 +1675,16 @@ fn refresh_group(
     vendor_side: bool,
 ) {
     let base = this.addr();
-    e.call(GET_ITEM_GROUP, &args![inventory, form, group]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004d_4b00,
+        crate::forms::inventorychanges::inventory_changes_get_item_group(
+            e,
+            crate::word_as(inventory),
+            crate::word_as(form),
+            crate::word_as(group)
+        )
+    );
     typed_call!(
         crate::interface::FAMILY,
         0x0071_a200,
@@ -2008,9 +2027,16 @@ pub fn fn_0072dc30(e: &mut Engine, this: Ptr<BarterMenu>, form: u32) {
                     crate::dispatch::unplaced_a_011::vcall_slot_14_zero_zero(e, Ptr::new(current))
                 );
                 let owner = in_place::manager(e);
-                e.call(
-                    SET_CURRENT_FOCUS_TARGET,
-                    &args![owner, tile, 0xfc3u32, 1u32],
+                engine_core::typed_call!(
+                    crate::interface::FAMILY,
+                    0x0071_5860,
+                    crate::interface::interface_manager::interface_manager_set_current_focus_target(
+                        e,
+                        crate::word_as(owner),
+                        crate::word_as(tile),
+                        crate::word_as(0xfc3u32),
+                        crate::word_as(1u32)
+                    )
                 );
             }
         }
@@ -2156,7 +2182,12 @@ pub fn barter_menu_do_leave(e: &mut Engine, this: Ptr<BarterMenu>, _unused_1: u3
 /// 0x29 their tests (`0047bcf0`, `004c94d0`). Returns the object, the biped form, the
 /// cast form and the two typed objects in the exe's order of evaluation.
 fn first_pass_inputs(e: &mut Engine, item: u32, object: u32) -> (u32, u32, u32, u32) {
-    let biped = e.call(AS_BIPED_MODEL, &args![object]).u32();
+    let biped = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0048_0db0,
+        crate::forms::biped::model_of(e, crate::word_as(object))
+    )
+    .addr();
     let cast = e
         .call(
             RT_DYNAMIC_CAST,
@@ -2459,7 +2490,11 @@ pub fn barter_menu_remove_stolen_items(e: &mut Engine, _unused_1: u32, item: u32
                 {
                     crate::forms::unplaced_a_005::prepend(e, list, entry_local);
                 }
-                e.call(REFERENCE_DESTRUCT, &args![reference]);
+                engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0055_a430,
+                    crate::cell_refs::object_refr::fn_0055a430(e, crate::word_as(reference))
+                );
             }
             node = next_node(e, node);
         }
@@ -3681,7 +3716,11 @@ pub fn barter_menu_set_filter_mode_title(e: &mut Engine, this: Ptr<BarterMenu>, 
                     copy_setting(e, 0x011d_4378);
                 } else {
                     let vendor = e.get(this, BarterMenu::pVendorRef);
-                    let name = e.call(REFERENCE_NAME, &args![vendor]).u32();
+                    let name = engine_core::typed_call!(
+                        crate::cell_refs::FAMILY,
+                        0x0055_d520,
+                        crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(vendor))
+                    );
                     typed_call!(
                         crate::crt::FAMILY,
                         0x0040_6d30,
@@ -3816,9 +3855,17 @@ pub fn barter_menu_do_idle(e: &mut Engine, this: Ptr<BarterMenu>) {
     if e.global::<u32>(BARTER_CURRENT_ITEM) != 0 && item_kind(e) == 0x28 {
         let item = e.global::<u32>(BARTER_CURRENT_ITEM);
         let tiles = [0x60u32, 0x64, 0x68].map(|offset| e.mem.u32(base + offset));
-        e.call(
-            SHOW_ITEM_STATS,
-            &args![tiles[0], tiles[1], tiles[2], item, 0u32],
+        engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0071_9790,
+            crate::interface::interface_manager_p2::fn_00719790(
+                e,
+                crate::word_as(tiles[0]),
+                crate::word_as(tiles[1]),
+                crate::word_as(tiles[2]),
+                crate::word_as(item),
+                crate::word_as(0u32)
+            )
         );
         return;
     }
@@ -3844,7 +3891,18 @@ pub fn barter_menu_do_idle(e: &mut Engine, this: Ptr<BarterMenu>) {
         0
     };
     let item = e.global::<u32>(BARTER_CURRENT_ITEM);
-    e.call(SHOW_ITEM_STATS, &args![first, second, 0u32, item, 0u32]);
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0071_9790,
+        crate::interface::interface_manager_p2::fn_00719790(
+            e,
+            crate::word_as(first),
+            crate::word_as(second),
+            crate::word_as(0u32),
+            crate::word_as(item),
+            crate::word_as(0u32)
+        )
+    );
 }
 
 /// Whether a tile's `"_enabled"` trait (looked up by `Tile::AddUserTrait` each time) is

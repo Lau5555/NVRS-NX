@@ -49,6 +49,7 @@
 use crate::prelude::*;
 use crate::types::NiPoint3;
 use crate::units::fallout_shared_pathfinding::pathfind::PathingLocation;
+use engine_core::x87::x87_step;
 
 layout! {
     /// `ActorMover` (Xbox PDB), 0x88 bytes on the PC.
@@ -891,12 +892,12 @@ fn pathing_shortcut(
     let fifty: f64 = e.global(FIFTY);
 
     let origin_position = e.call(GET_POSITION, &args![origin, frame + 0xd8]).u32();
-    let water = e.call(GET_WATER_HEIGHT, &args![actor]).f64() + fifty;
+    let water = (x87_step(e.call(GET_WATER_HEIGHT, &args![actor]).f64()) + fifty).value();
     let origin_below = (e.mem.f32(origin_position + 8) as f64) < water;
     let destination_position = e
         .call(GET_POSITION, &args![destination, frame + 0xcc])
         .u32();
-    let water = e.call(GET_WATER_HEIGHT, &args![actor]).f64() + fifty;
+    let water = (x87_step(e.call(GET_WATER_HEIGHT, &args![actor]).f64()) + fifty).value();
     let destination_below = (e.mem.f32(destination_position + 8) as f64) < water;
     if !same_area || origin_below || destination_below {
         return None;
@@ -910,7 +911,7 @@ fn pathing_shortcut(
     let horizontal = e.call(POINT_LENGTH_SQUARED_XY, &args![frame + 0xe8]).f64();
     let radius = e.call(REQUEST_TARGET_RADIUS, &args![request]).f64();
     let radius_again = e.call(REQUEST_TARGET_RADIUS, &args![request]).f64();
-    if !(radius_again * radius >= horizontal) {
+    if !((x87_step(radius_again) * radius).value() >= horizontal) {
         return None;
     }
     let height = e.mem.f32(frame + 0xe8 + 8);
@@ -1514,7 +1515,7 @@ fn path_end_is_too_far(e: &mut Engine, this: Ptr<ActorMover>) -> bool {
     let request = current_request(e, this);
     let radius_again = e.call(REQUEST_TARGET_RADIUS, &args![request]).f64();
     // 9dc729 FCOMP, 9dc72e TEST AH,1, 9dc731 JNZ to the failure: unordered counts as too far.
-    let reach = radius_again * radius;
+    let reach = (x87_step(radius_again) * radius).value();
     reach < horizontal || reach.is_nan() || horizontal.is_nan()
 }
 
@@ -2211,7 +2212,7 @@ fn first_segment_fraction(e: &mut Engine, this: Ptr<ActorMover>) -> f32 {
     });
     let handler = e.get(this, ActorMover::pCurrentPathHandler).addr();
     let travelled = e.vcall(handler, 0x18, &[]).f64();
-    (travelled / length as f64) as f32
+    (x87_step(travelled) / length as f64).single()
 }
 
 // Translated from 009ddb30 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2668,7 +2669,7 @@ fn timer_now(e: &mut Engine) -> u32 {
 fn seconds_since(e: &mut Engine, stamp: u32) -> f32 {
     let now = timer_now(e);
     let factor: f64 = e.global(MILLISECONDS_TO_SECONDS);
-    (now.wrapping_sub(stamp) as f64 * factor) as f32
+    (x87_step(now.wrapping_sub(stamp) as f64) * factor).single()
 }
 
 // Translated from 009de490 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2854,7 +2855,7 @@ fn unstick_in_frame(e: &mut Engine, this: Ptr<ActorMover>, frame: u32) {
         let distance = e.call(DIFFERENCE_LENGTH, &args![result]).f64();
         let request = current_request(e, this);
         let radius = e.call(REQUEST_TARGET_RADIUS, &args![request]).f64();
-        if radius + radius < distance {
+        if (x87_step(radius) + radius).value() < distance {
             stuck = true;
         }
     }
@@ -2891,7 +2892,7 @@ fn unstick_in_frame(e: &mut Engine, this: Ptr<ActorMover>, frame: u32) {
     e.call(REQUEST_SET_TARGET_RADIUS, &args![request, radius]);
     let actor_float = e.call(ACTOR_FLOAT, &args![actor]).f64();
     let scale: f64 = e.global(ACTOR_FLOAT_SCALE);
-    let scaled = fpu_copy((actor_float * scale) as f32);
+    let scaled = fpu_copy((x87_step(actor_float) * scale).single());
     e.call(REQUEST_SET_SECOND_FLOAT, &args![request, scaled]);
     e.call(REQUEST_SET_ACTOR, &args![request, actor]);
     e.call(REQUEST_SET_BYTE_A, &args![request, 1u32]);
@@ -2923,14 +2924,14 @@ fn unstick_in_frame(e: &mut Engine, this: Ptr<ActorMover>, frame: u32) {
             let actor_float = e.call(ACTOR_FLOAT, &args![actor]).f64();
             let half: f64 = e.global(HALF);
             let limit: f64 = e.global(HUNDRED);
-            if actor_float * half > limit {
+            if (x87_step(actor_float) * half).value() > limit {
                 margin = fpu_copy(e.global::<f32>(PATH_MARGIN_LONG));
             }
             let length = e.call(PATH_LENGTH, &args![path]).f64() as f32;
             let mut distance = (length as f64 - margin as f64) as f32;
             let zero: f64 = e.global(ZERO_DOUBLE);
             if (distance as f64) < zero {
-                distance = (length as f64 * half) as f32;
+                distance = (x87_step(length as f64) * half).single();
             }
             let out = frame + 0x40;
             let point = e

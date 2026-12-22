@@ -10,6 +10,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 use super::hkdisplaygeometry::allocate_geometry_block;
 use super::hkpprimitivedrawer::{normalised, rotate_by_quaternion};
@@ -92,7 +93,7 @@ pub fn hk_display_cone_generate_cone_vertices(e: &mut Engine, this: Ptr, out: Pt
     perpendicular[second_lane] = -x87_quiet(e.mem.f32(me + 0x70 + 4 * first_lane as u32));
     let tilt_angle = f32::from_bits(x87_quiet_bits(e.mem.u32(me + 0x84)));
     let perpendicular = normalised(e, perpendicular);
-    let step_angle = (e.global::<f64>(FULL_TURN) / f64::from(count)) as f32;
+    let step_angle = (x87_step(e.global::<f64>(FULL_TURN)) / f64::from(count)).single();
     e.with_stack(FRAME_SIZE, |e, frame| {
         let frame = frame.addr();
         store_vec(e, frame + PERPENDICULAR, perpendicular);
@@ -141,7 +142,7 @@ pub fn hk_display_cone_build_geometry(e: &mut Engine, this: Ptr) {
     let me = this.addr();
     let block = allocate_geometry_block(e);
     e.mem.set_u32(me + 8, block);
-    hk_display_cone_generate_cone_vertices(e, this, Ptr::new(block));
+    e.call(0x00de_54b0, &args![this, block]);
     let vertices = e.mem.u32(me + 8);
     let router = e.call(MEMORY_ROUTER, &args![]).u32();
     if e.mem.u32(vertices + 4) == e.mem.u32(vertices + 8) & 0x3fff_ffff {
@@ -219,7 +220,7 @@ pub fn hk_display_cone_get_wireframe_geometry(e: &mut Engine, this: Ptr, out: Pt
         e.mem.set_u32(header, frame.addr() + INLINE);
         e.mem.set_u32(header + 4, 0);
         e.mem.set_u32(header + 8, 0x8000_0100);
-        hk_display_cone_generate_cone_vertices(e, this, Ptr::new(header));
+        e.call(0x00de_54b0, &args![this, header]);
         let sides = e.mem.i32(me + 0x80);
         let wanted = sides
             .wrapping_add(sides)

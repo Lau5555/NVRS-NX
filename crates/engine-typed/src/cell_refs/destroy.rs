@@ -1,6 +1,6 @@
 //! Scalar deleting destructors.
 use crate::draw_f::memory::{release_after_destruction, Storage};
-use engine_core::{args, entry, typed_call, AbiFn, Engine, Ptr};
+use engine_core::{entry, typed_call, AbiFn, Engine, Ptr};
 
 // Typed from 00439290
 pub fn ni_property_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
@@ -397,7 +397,11 @@ pub fn tes_scalar_deleting_destructor_2(e: &mut Engine, this: Ptr, flags: u32) -
 
 // Typed from 00450bf0
 pub fn tes_scalar_deleting_destructor_3(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(0x0085_6870, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0085_6870,
+        crate::forms::save_manager::destroy(e, this)
+    );
     release_after_destruction(e, this, flags, Storage::Operator)
 }
 
@@ -409,7 +413,11 @@ pub fn tes_scalar_deleting_destructor_4(e: &mut Engine, this: Ptr, flags: u32) -
 
 // Typed from 00450d50
 pub fn tes_scalar_deleting_destructor_5(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(0x004e_19c0, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004e_19c0,
+        crate::forms::run_004e0540::fn_004e19c0(e, crate::word_as(this))
+    );
     release_after_destruction(e, this, flags, Storage::Operator)
 }
 
@@ -655,7 +663,11 @@ pub fn bs_splatter_extra_data_scalar_deleting_destructor(
 
 // Typed from 004e52c0
 pub fn teswater_scalar_deleting_destructor(e: &mut Engine, this: u32, flags: u32) -> u32 {
-    e.call(0x004e_d3e0, &args![this]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004e_d3e0,
+        crate::cell_refs::water::fn_004ed3e0(e, crate::word_as(this))
+    );
     release_after_destruction(e, Ptr::new(this), flags, Storage::Operator).addr()
 }
 
@@ -886,7 +898,11 @@ pub fn tesobjectcell_scalar_deleting_destructor_4(e: &mut Engine, this: Ptr, fla
 
 // Typed from 0055a3d0
 pub fn tesobjectrefr_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(0x0055_a430, &args![this]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0055_a430,
+        crate::cell_refs::object_refr::fn_0055a430(e, crate::word_as(this))
+    );
     release_after_destruction(e, this, flags, Storage::Operator)
 }
 

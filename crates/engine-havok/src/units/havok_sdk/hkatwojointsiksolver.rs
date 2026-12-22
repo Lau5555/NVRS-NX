@@ -16,6 +16,7 @@ use crate::units::havok_sdk::hkpsphereshape::{
     store_vec, sum3, unpckhps, Vec4, HALF_F32, PROFILE_SLOT, THREE_F32, TLS_GET_VALUE, ZERO_F32,
 };
 use crate::x87::rsqrt_estimate;
+use engine_core::x87::x87_step;
 
 /// The CRT square root (`00ec6040`, argument in ST0, answers in ST0).
 const X87_SQRT: u32 = 0x00ec_6040;
@@ -48,9 +49,9 @@ pub fn fn_00cdb910(e: &mut Engine, this: Ptr, t: f32, vector_a: u32, vector_b: u
     let b = load_vec(e, vector_b);
     let d = sum3(mul(b, a));
     let t64 = f64::from(t);
-    let x = ((1.0 - t64) + t64 * f64::from(d)) as f32;
+    let x = ((x87_step(1.0) - t64) + x87_step(t64) * f64::from(d)).single();
     let half = e.mem.f64(HALF_F64);
-    let h = ((1.0 + f64::from(x)) * half) as f32;
+    let h = ((x87_step(1.0) + f64::from(x)) * half).single();
     if h <= 0.0 {
         e.call(OPPOSITE_DIRECTIONS, &args![this, vector_a]);
         return;
@@ -65,7 +66,7 @@ pub fn fn_00cdb910(e: &mut Engine, this: Ptr, t: f32, vector_a: u32, vector_b: u
         return;
     }
     let root = e.call(X87_SQRT, &args![f64::from(h)]).f64() as f32;
-    let factor = ((t64 * half) / f64::from(root)) as f32;
+    let factor = ((x87_step(t64) * half) / f64::from(root)).single();
     let scaled = mul(cross(a, b), splat(factor));
     let rotation = [scaled[0], scaled[1], scaled[2], root];
     let squares = mul(rotation, rotation);
@@ -436,17 +437,20 @@ fn fix_length(e: &mut Engine, frame: u32, setup: u32, pose: u32) {
     let first_length = sum3(first_squares);
     store_vec(e, frame + 0x80, first_squares);
     let first_length_x87 = f64::from(x87_quiet(first_length));
-    let partial = f64::from(x87_quiet(reach)) - first_length_x87;
+    let partial = (x87_step(f64::from(x87_quiet(reach))) - first_length_x87).value();
     let second_squares = mul4(second_across, second_across);
     let second_length = sum3(second_squares);
-    let numerator = partial - f64::from(x87_quiet(second_length));
+    let numerator = (x87_step(partial) - f64::from(x87_quiet(second_length))).value();
     store_vec(e, frame + 0x130, second_squares);
     let first_root = e.call(X87_SQRT, &args![first_length_x87]).f64() as f32;
-    let denominator = f64::from(x87_quiet(first_root)) * e.mem.f64(MINUS_TWO_F64);
+    let denominator =
+        (x87_step(f64::from(x87_quiet(first_root))) * e.mem.f64(MINUS_TWO_F64)).value();
     let second_root = e
         .call(X87_SQRT, &args![f64::from(x87_quiet(second_length))])
         .f64() as f32;
-    let cosine = (numerator / (f64::from(x87_quiet(second_root)) * denominator)) as f32;
+    let cosine = (x87_step(numerator)
+        / (x87_step(f64::from(x87_quiet(second_root))) * denominator))
+        .single();
     let cosine = clamp_to_upper(f64::from(x87_quiet(cosine)), f64::from(upper)) as f32;
     let lower = x87_quiet(e.mem.f32(setup + 0x20));
     let cosine = clamp_to_lower(f64::from(x87_quiet(cosine)), f64::from(lower)) as f32;
@@ -476,7 +480,7 @@ fn fix_length(e: &mut Engine, frame: u32, setup: u32, pose: u32) {
     store_vec(e, frame + 0xa0, mul4(splat(estimate), axis));
     let wanted = e.call(ACOS, &args![x87_quiet(cosine).to_bits()]).f64() as f32;
     let now = e.call(ACOS, &args![x87_quiet(current).to_bits()]).f64();
-    let difference = (f64::from(x87_quiet(wanted)) - now) as f32;
+    let difference = (x87_step(f64::from(x87_quiet(wanted))) - now).single();
     let gain = x87_quiet(e.mem.f32(setup + 0x2c));
     let angle = (f64::from(x87_quiet(difference)) * f64::from(gain)) as f32;
     e.call(
@@ -517,7 +521,10 @@ fn fix_direction(e: &mut Engine, frame: u32, setup: u32, pose: u32) {
     let to_target = sub4(load_vec(e, frame + 0x120), load_vec(e, first));
     let scale = normalising_scale(sum3(mul4(to_target, to_target)), zero, half, three);
     store_vec(e, frame + 0x90, mul4(splat(scale), to_target));
-    fn_00cdb910(e, Ptr::new(frame + 0xb0), gain, frame + 0xa0, frame + 0x90);
+    e.call(
+        0x00cd_b910,
+        &args![frame + 0xb0, gain, frame + 0xa0, frame + 0x90],
+    );
     let first_model = e
         .call(ACCESS_BONE_MODEL_SPACE, &args![pose, first_bone, 1u32])
         .u32();

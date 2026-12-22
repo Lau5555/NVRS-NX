@@ -1,6 +1,7 @@
 //! Debug text queues, projected labels and floating text lifetimes.
 use super::FAMILY;
 use engine_core::prelude::*;
+use engine_core::x87::x87_step;
 
 use engine_core::types::{BSSimpleArray, BSStringT, NiColorA, NiTPointerList};
 use engine_core::units::platform::MEMORY_MANAGER;
@@ -172,7 +173,7 @@ fn default_color(e: &mut Engine) -> [f32; 4] {
         (packed >> 8) & 0xff,
         packed & 0xff,
     ]
-    .map(|byte| crate::native::to_float(f64::from(byte) / divisor))
+    .map(|byte| (x87_step(f64::from(byte)) / divisor).single())
 }
 
 fn store_color(e: &mut Engine, data: Ptr<DebugTextData>, color: Ptr) {
@@ -434,14 +435,12 @@ fn handle_print_item(
             let mut width = 0x4b0i32;
             if e.mem.u8(WIDE_FLAG) != 0 {
                 let scale: f64 = e.global(WRAP_WIDTH_SCALE);
+                let scaled = (x87_step(f64::from(width)) * scale).value();
                 width = typed_call!(
                     crate::crt::FAMILY,
                     0x00ec_62c0,
-                    crate::crt::math::ftol2_sse(
-                        e,
-                        f64::from(width) * scale
-                    );
-                    registers f64::from(width) * scale
+                    crate::crt::math::ftol2_sse(e, scaled);
+                    registers scaled
                 )
                 .i32();
             }
@@ -970,14 +969,12 @@ pub fn reset(e: &mut Engine, this: Ptr<DebugText>) {
         0.0
     };
     let bias: f64 = e.global(LINE_HEIGHT_BIAS);
+    let padded = (x87_step(f64::from(line_height)) + bias).value();
     let font_height = typed_call!(
         crate::crt::FAMILY,
         0x00ec_62c0,
-        crate::crt::math::ftol2_sse(
-            e,
-            f64::from(line_height) + bias
-        );
-        registers f64::from(line_height) + bias
+        crate::crt::math::ftol2_sse(e, padded);
+        registers padded
     )
     .i32();
     e.set(this, DebugText::iFontHeight, font_height);

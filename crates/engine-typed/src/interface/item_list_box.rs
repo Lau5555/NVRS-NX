@@ -54,6 +54,7 @@ use crate::scene;
 use engine_core::prelude::*;
 use engine_core::typed_call;
 use engine_core::x87::fistp_chop64;
+use engine_core::x87::x87_step;
 use engine_core::Ptr;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Mutex;
@@ -79,8 +80,6 @@ const TRAIT_FOCUS: u32 = 0xfc3;
 const ACTION_MULTIPLY: u32 = 0x7d3;
 /// The allocator (cdecl: size).
 const ALLOCATE: u32 = 0x0040_1000;
-/// `InterfaceManager::SetCurrentFocusTarget` (thiscall: tile, trait, 1).
-const SET_FOCUS_TARGET: u32 = 0x0071_5860;
 
 const ITERATOR_DELETE: u32 = 0x004b_f630;
 const ITEM_HAS_MODS: u32 = 0x004b_d820;
@@ -541,9 +540,16 @@ pub fn fn_0071aaa0(e: &mut Engine, this: Ptr, node: u32, previous: u32) -> bool 
         e.mem.set_u32(at.wrapping_add(HIGHLIGHTED), highlight);
         if highlight != 0 {
             let manager = in_place::manager(e);
-            e.call(
-                SET_FOCUS_TARGET,
-                &args![manager, highlight, TRAIT_FOCUS, 1u32],
+            engine_core::typed_call!(
+                crate::interface::FAMILY,
+                0x0071_5860,
+                crate::interface::interface_manager::interface_manager_set_current_focus_target(
+                    e,
+                    crate::word_as(manager),
+                    crate::word_as(highlight),
+                    crate::word_as(TRAIT_FOCUS),
+                    crate::word_as(1u32)
+                )
             );
         }
     }
@@ -631,7 +637,8 @@ pub fn list_box_set_total_list_height(e: &mut Engine, this: Ptr) {
             let count =
                 typed_call!(super::FAMILY, 0x0071_ae60, list_box_num_unfiltered(e, this)) as u32;
             let total = e.mem.f32(at.wrapping_add(TOTAL_HEIGHT));
-            let product = super::narrow(f64::from(count) * f64::from(total - visible));
+            let product =
+                super::narrow((x87_step(f64::from(count)) * f64::from(total - visible)).value());
             let ratio = product / total;
             let rounded = e.call(ROUND_FLOAT, &args![ratio]).f64();
             // `00647b70`: the larger (signed), done in place.
@@ -641,7 +648,9 @@ pub fn list_box_set_total_list_height(e: &mut Engine, this: Ptr) {
         }
         if steps > 1 {
             let total = e.mem.f32(at.wrapping_add(TOTAL_HEIGHT));
-            let delta = super::narrow(f64::from(total - visible) / f64::from(steps - 1));
+            let delta = super::narrow(
+                (x87_step(f64::from(total - visible)) / f64::from(steps - 1)).value(),
+            );
             let scroll_delta = trait_by_name(e, SCROLL_DELTA_TEXT);
             let container = e.mem.u32(at.wrapping_add(CONTAINER));
             tile_set_float(e, container, scroll_delta, delta);

@@ -7,11 +7,12 @@ use crate::havok::mesh_support::grown_bounds::lane_sub;
 use crate::havok::mesh_support::grown_bounds::sse_nan;
 use engine_core::prelude::*;
 use engine_core::typed_call;
+use engine_core::x87::x87_step;
 
 const CAPACITY_MASK: u32 = 0x3fff_ffff;
 
 fn reciprocal(bits: u32) -> u32 {
-    let x = 1.0 / x87_load32(bits);
+    let x = (x87_step(1.0) / x87_load32(bits)).value();
     let value = if crate::native::float_precision() {
         crate::native::round_to_24_bits(x)
     } else {
@@ -131,7 +132,7 @@ pub fn update_class_list(e: &mut Engine, classes: Ptr, version: u32) {
         e.mem.set_u32(map.addr() + 4, 0);
         e.mem.set_u32(map.addr() + 8, 0xffff_ffff);
         let heap = allocator(e);
-        e.call(0x00cb_1fe0, &args![map, heap, 0u32]);
+        engine_core::typed_call!(crate::havok::FAMILY, 0x00cb_1fe0, crate::havok::matrix_and_memory_ops::hkmap_group::hk_map_base_u32_reserve(e,crate::word_as(map),crate::word_as(heap),crate::word_as(0u32)));
         let mut index = 0u32;
         let mut class = e.mem.u32(classes.addr());
         while class != 0 {

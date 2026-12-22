@@ -12,6 +12,7 @@
 use super::highprocess::*;
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 // ---- Callees and globals shared by the functions below -------------------------------
 
@@ -847,10 +848,11 @@ pub fn high_process_finish_dying(e: &mut Engine, this: Ptr, actor: Ptr) {
         let diff = if last_hour <= hour {
             (f64::from(hour) - f64::from(last_hour)) as f32
         } else {
-            ((f64::from(last_hour) + e.global::<f64>(0x0103_5838)) - f64::from(hour)) as f32
+            ((x87_step(f64::from(last_hour)) + e.global::<f64>(0x0103_5838)) - f64::from(hour))
+                .single()
         };
         let scale = f64::from(e.call(CALENDAR_GET_TIME_SCALE, &args![CALENDAR]).f32());
-        let limit = scale * e.global::<f64>(0x0107_6f68);
+        let limit = (x87_step(scale) * e.global::<f64>(0x0107_6f68)).value();
         dead = f64::from(diff) < limit;
     }
     if e.vcall(this.addr(), PROCESS_SLOT_ANIMATION, &args![]).u32() != 0 {
@@ -988,7 +990,7 @@ fn aim_in_frame(
             .u32();
         e.call(0x0043_9ef0, &args![location, offset, point]);
         let squared = e.call(0x004a_7290, &args![offset]).f32();
-        let within = f64::from(reach) * f64::from(reach) < f64::from(squared);
+        let within = (x87_step(f64::from(reach)) * f64::from(reach)).value() < f64::from(squared);
         e.call(0x008b_b650, &args![attacker, within as u32, 0u32, 0u32]);
         let arc = e.global::<f32>(0x0108_8250);
         e.call(0x009a_6d70, &args![attacker, point, arc, arc])
@@ -2154,7 +2156,7 @@ pub fn high_process_update_ov2(e: &mut Engine, this: Ptr, actor: Ptr, delta: f32
             let processed = e.call(0x0062_1b00, &args![base + 4]).f32();
             let difference = (f64::from(hour) - f64::from(processed)) as f32;
             let wrapped = e.call(0x0040_8840, &args![difference]).f32();
-            let scaled = (f64::from(wrapped) * e.global::<f64>(0x0101_7a40)) as f32;
+            let scaled = (x87_step(f64::from(wrapped)) * e.global::<f64>(0x0101_7a40)).single();
             if timer <= scaled {
                 e.mem.set_f32(base + 0x2b4, 0.0);
                 rescheduled = true;
@@ -3339,7 +3341,7 @@ pub fn high_process_evaluate_detection(e: &mut Engine, this: Ptr, actor: Ptr) ->
             player_strength = 1.0;
         }
         let attack_value = e.mem.i32(attack_result);
-        let ratio = f64::from(own_strength) / f64::from(player_strength);
+        let ratio = (x87_step(f64::from(own_strength)) / f64::from(player_strength)).value();
         let confident = f64::from(confidence).partial_cmp(&ratio) == Some(std::cmp::Ordering::Less);
         if aggression != 0 || attack_value != 1 || !confident {
             let should_attack = e
@@ -3728,7 +3730,7 @@ fn must_turn(e: &mut Engine, actor: u32, target_angle: f32) -> bool {
     });
     let setting = e.call(0x0043_d4d0, &args![TURN_LIMIT_SETTING]).u32();
     let degrees = e.mem.i32(setting);
-    let limit = (f64::from(degrees) * e.global::<f64>(DEGREES_TO_RADIANS)) as f32;
+    let limit = (x87_step(f64::from(degrees)) * e.global::<f64>(DEGREES_TO_RADIANS)).single();
     let wrapped = e.call(WRAP_ANGLE, &args![difference]).f32();
     f64::from(limit) < f64::from(wrapped)
 }
@@ -4253,8 +4255,9 @@ fn use_item_default(
         );
         let random = e.call(0x0048_7f50, &args![]).u32();
         let remainder = random % 5000;
-        let delay = (f64::from(remainder) * e.global::<f64>(0x0101_6978)
-            + e.global::<f64>(0x0102_0998)) as f32;
+        let delay = (x87_step(f64::from(remainder)) * e.global::<f64>(0x0101_6978)
+            + e.global::<f64>(0x0102_0998))
+        .single();
         e.vcall(base, PROCESS_SLOT_SET_IDLE_TIMER, &args![delay]);
         e.call(0x0060_0900, &args![0u32]);
         let count = e.mem.i16(base + 0x2c0).wrapping_add(1);
@@ -5825,9 +5828,9 @@ pub fn high_process_find_special_idleto_play(
     if reference != 0 {
         let eye = e.call(ACTOR_GET_EYE_LEVEL, &args![actor]).f64();
         let location = e.vcall(actor, REFERENCE_SLOT_LOCATION, &args![]).u32();
-        let height = f64::from(e.mem.f32(location + 8)) + eye;
+        let height = (x87_step(f64::from(e.mem.f32(location + 8))) + eye).value();
         let lowered = e.vcall(actor, ACTOR_SLOT_0X380, &args![]).f64();
-        let limit = (height - lowered) as f32;
+        let limit = (x87_step(height) - lowered).single();
         let target_location = e.vcall(reference, REFERENCE_SLOT_LOCATION, &args![]).u32();
         let target_height = e.mem.f32(target_location + 8);
         if limit < target_height || e.vcall(reference, REFERENCE_SLOT_0X218, &args![]).bool() {
@@ -6160,7 +6163,7 @@ pub fn fn_008ff350(
                 )
                 .bool()
                 {
-                    let scaled = f64::from(strength) / f64::from(own_strength);
+                    let scaled = (x87_step(f64::from(strength)) / f64::from(own_strength)).value();
                     let roll_input = truncate_float(trigger) as u32 & 0xff;
                     let roll = e.call(0x0047_eeb0, &args![roll_input]).f64();
                     if roll > scaled {
@@ -6847,7 +6850,7 @@ pub fn high_process_update_followers(e: &mut Engine, _this: Ptr, actor: u32, hou
                     }
                     if process_type == 3 {
                         let hour = e.call(CALENDAR_GET_HOUR, &args![CALENDAR]).f64();
-                        let adjusted = (hour - e.global::<f64>(ONE_DOUBLE)) as f32;
+                        let adjusted = (x87_step(hour) - e.global::<f64>(ONE_DOUBLE)).single();
                         let process =
                             typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, follower));
                         e.call(PROCESS_SET_HOUR, &args![process, adjusted]);
@@ -6869,8 +6872,9 @@ pub fn high_process_update_followers(e: &mut Engine, _this: Ptr, actor: u32, hou
                             e.vcall(follower, FOLLOWER_SLOT_WAIT, &args![accumulated]);
                             let step = e.global::<f64>(FOLLOWER_WAIT_STEP);
                             let clock = e.call(FADE_CLOCK_GET_TIME, &args![FADE_CLOCK]).f64();
-                            accumulated =
-                                (clock * (f64::from(count) * step) + f64::from(accumulated)) as f32;
+                            accumulated = (x87_step(clock) * (x87_step(f64::from(count)) * step)
+                                + f64::from(accumulated))
+                            .single();
                         } else {
                             e.vcall(follower, FOLLOWER_SLOT_STOP_WAIT, &args![]);
                         }

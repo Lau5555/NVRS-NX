@@ -14,8 +14,7 @@
 //! (`0065e9a0`) calls only the empty `0040fbe0`, so here nothing is called for an element that
 //! goes; the range destructor (`0065ff00`), when it is called itself, still calls it for each.
 //!
-//! What stays by address: every callee outside this module (the checked iterators' constructors
-//! and compare, `operator new` and `delete`, the face-gen memory manager's free, the CRT's vector
+//! What stays by address: every callee outside this module (`operator new` and `delete`, the face-gen memory manager's free, the CRT's vector
 //! constructor and destructor iterators, `memmove_s`, the throws), with the words the exe passes.
 //! The reallocation of the 6-byte `_Insert_n` walks the old elements with an empty loop; here it
 //! is left out (the walk ends only on whole elements, as the vector holds). The byte vector's
@@ -46,7 +45,6 @@ const INVALID_PARAMETER: u32 = 0x00ec_7c56;
 /// `operator new` (`cdecl`: the size), `std::bad_alloc`'s constructor (`0044d6c0`, `thiscall`:
 /// the message), `_CxxThrowException` (`00ec7894`: the object and its throw information) and
 /// `std::bad_alloc`'s throw information.
-const OPERATOR_NEW: u32 = 0x0040_1000;
 const BAD_ALLOC_THROW_INFO: u32 = 0x0114_0ef8;
 /// The string from a C string (`0044a4c0`, `thiscall`), `std::length_error`'s constructor
 /// (`0044a2e0`, `thiscall`: the string), the text `vector<T> too long` and `std::length_error`'s
@@ -86,6 +84,8 @@ const ADVANCE_1C: u32 = 0x00ad_35e0;
 const FILL_BYTES: u32 = 0x00ac_3300;
 const FILL_BYTES_TAIL: u32 = 0x00ad_1740;
 const COPY_BYTES_TAIL: u32 = 0x00ad_5e20;
+/// The 0x58-byte morph vector's allocation (`0065e700`), element destructor (`0065eb50`,
+/// `cdecl`), element assignment (`0065eb90`, `thiscall`: the source) and erase (`0065d8e0`).
 /// An EGT morph's three byte vectors: from +0x10, 0x18 bytes each.
 const PLANES: u32 = 0x10;
 const PLANE_SIZE: u32 = 0x18;
@@ -620,7 +620,11 @@ pub fn destroy_range_b(e: &mut Engine, first: u32, last: u32, allocator: u32) {
 /// message 0) is made and thrown (which does not come back in the game); then `operator new` of
 /// `count * 6` bytes.
 pub fn allocate_six_elements(e: &mut Engine, count: u32, _hint: u32) -> u32 {
-    if count != 0 && u32::MAX / count < 6 {
+    allocate_elements(e, count, 6)
+}
+
+fn allocate_elements(e: &mut Engine, count: u32, stride: u32) -> u32 {
+    if count != 0 && u32::MAX / count < stride {
         e.with_stack(0xc, |e, exception| {
             let _: Ptr = typed_call!(
                 crate::lockfree::FAMILY,
@@ -638,7 +642,13 @@ pub fn allocate_six_elements(e: &mut Engine, count: u32, _hint: u32) -> u32 {
             );
         });
     }
-    e.call(OPERATOR_NEW, &args![count.wrapping_mul(6)]).u32()
+    let bytes = count.wrapping_mul(stride);
+    typed_call!(
+        crate::crt::FAMILY,
+        0x0040_1000,
+        crate::crt::crt_a::operator_new(e, bytes)
+    )
+    .addr()
 }
 
 // Typed from 0065fa80
@@ -2752,6 +2762,9 @@ pub(super) fn funcs() -> Vec<(u32, engine_core::AbiFn)> {
         entry!(0x00ab_43d0, advance_bytes(Ptr, u32) -> Ptr),
         entry!(0x00ab_4490, move_back_bytes(u32, u32, u32) -> u32),
         entry!(0x00ab_4520, copy_back_texture_morphs(u32, u32, u32, u32, u32, u32) -> u32),
-        entry!(0x00ab_45f0, fill_texture_morphs(u32, u32, u32, u32, u32, u32)),
+        entry!(
+            0x00ab_45f0,
+            fill_texture_morphs(u32, u32, u32, u32, u32, u32)
+        ),
     ]
 }

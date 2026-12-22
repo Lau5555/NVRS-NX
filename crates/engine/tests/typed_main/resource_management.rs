@@ -268,6 +268,8 @@ const WEATHER_BYTE: u32 = 0x0063_dd50;
 const WORD_GETTER_0044EDB0: u32 = 0x0044_edb0;
 const WORLD_GET_TERRAIN_MANAGER: u32 = 0x0058_6170;
 pub(super) const RESOURCES_CALLS: &[u32] = &[
+    AUDIO_ELAPSED_TIME,
+    WEATHER_BYTE,
     0x0040_1000,
     0x0040_1020,
     0x0040_1170,
@@ -3827,6 +3829,7 @@ fn resources_interior_subblock_map() {
     .max_calls(4096)
     .setup(|e, _| prepare_cell_maps_find_or_make_their_children(e, 4))
     .goes_by_address(&[0x0054_4210])
+    .goes_by_address(&[0x0084_4590])
     .run()
     .assert_same();
 }
@@ -3864,6 +3867,7 @@ fn resources_exterior_subblock_map() {
         _ => unreachable!(),
     })
     .goes_by_address(&[0x0054_42c0])
+    .goes_by_address(&[0x0084_4590])
     .run()
     .assert_same();
 }
@@ -3915,6 +3919,7 @@ fn resources_bgs_reconstruct_world_spaces_map_add_cell_form_ov2() {
     .max_calls(4096)
     .setup(|e, _| prepare_world_spaces_and_file_maps_add_cell_forms(e, 1))
     .goes_by_address(&[0x0054_4280, 0x0054_42c0])
+    .goes_by_address(&[0x0084_4590, 0x0084_4690])
     .run()
     .assert_same();
 }
@@ -3934,6 +3939,7 @@ fn resources_bgs_reconstruct_forms_in_file_map_add_cell_form_ov2() {
     .max_calls(4096)
     .setup(|e, _| prepare_world_spaces_and_file_maps_add_cell_forms(e, 4))
     .goes_by_address(&[0x0054_4280, 0x0054_42c0])
+    .goes_by_address(&[0x0084_4590, 0x0084_4690])
     .run()
     .assert_same();
 }
@@ -4004,6 +4010,7 @@ fn resources_bgs_reconstruct_world_spaces_map_add_cell_form() {
     .max_calls(4096)
     .setup(|e, _| prepare_world_spaces_and_file_maps_add_cell_forms(e, 0))
     .goes_by_address(&[0x0054_41b0, 0x0054_4210])
+    .goes_by_address(&[0x0084_4590, 0x0084_4690])
     .run()
     .assert_same();
 }
@@ -4076,6 +4083,7 @@ fn resources_bgs_reconstruct_cell_blocks_map_add_cell_form_ov2() {
         _ => unreachable!(),
     })
     .goes_by_address(&[0x0054_4280, 0x0054_42c0])
+    .goes_by_address(&[0x0084_4590, 0x0084_4690])
     .run()
     .assert_same();
 }
@@ -4099,6 +4107,7 @@ fn resources_bgs_reconstruct_cell_blocks_map_add_cell_form() {
         _ => unreachable!(),
     })
     .goes_by_address(&[0x0054_41b0, 0x0054_4210])
+    .goes_by_address(&[0x0084_4590, 0x0084_4690])
     .run()
     .assert_same();
 }
@@ -4122,6 +4131,7 @@ fn resources_bgs_reconstruct_forms_in_all_files_map_add_form() {
         3 => prepare_add_form_uses_the_known_map_or_warns_without_a_file(e, 2),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0084_4590])
     .run()
     .assert_same();
 }
@@ -4145,6 +4155,7 @@ fn resources_bgs_reconstruct_forms_in_file_map_add_cell_form() {
         _ => unreachable!(),
     })
     .goes_by_address(&[0x0054_41b0, 0x0054_4210])
+    .goes_by_address(&[0x0084_4590, 0x0084_4690])
     .run()
     .assert_same();
 }
@@ -4265,6 +4276,7 @@ fn resources_bgs_reconstruct_forms_in_all_files_map_add_reference_ov2() {
         _ => unreachable!(),
     })
     .goes_by_address(&[0x0054_4280, 0x0054_42c0])
+    .goes_by_address(&[0x0084_4590, 0x0084_4690])
     .run()
     .assert_same();
 }
@@ -4301,6 +4313,7 @@ fn resources_delete_file_maps() {
     .inputs(&[Input::Of(&[0])])
     .max_calls(4096)
     .setup(|e, _| prepare_deleting_the_file_maps_and_the_destructor(e))
+    .goes_by_address(&[0x0043_8af0])
     .run()
     .assert_same();
 }
@@ -4396,6 +4409,7 @@ fn resources_bgs_reconstruct_forms_in_all_files_map_add_reference() {
         _ => unreachable!(),
     })
     .goes_by_address(&[0x0054_41b0, 0x0054_4210])
+    .goes_by_address(&[0x0084_4590, 0x0084_4690])
     .run()
     .assert_same();
 }
@@ -4545,6 +4559,7 @@ fn resources_bgs_reconstruct_forms_in_file_map_add_form() {
         0x0054_42c0,
         0x0057_5d70,
     ])
+    .goes_by_address(&[0x0084_4590, 0x0084_4690])
     .run()
     .assert_same();
 }
@@ -4569,6 +4584,8 @@ fn resources_finish_form_entry() {
         4 => prepare_finishing_an_entry(e, 4),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x005f_9e00])
+    .goes_by_address(&[0x0056_7490])
     .run()
     .assert_same();
 }
@@ -4655,6 +4672,7 @@ fn resources_fallout_audio_update_region_sounds() {
         0x00ad_9030,
     ])
     .goes_by_address(&[0x004d_ff00])
+    .goes_by_address(&[0x0083_9ab0, 0x0083_9d30])
     .run()
     .assert_same();
 }

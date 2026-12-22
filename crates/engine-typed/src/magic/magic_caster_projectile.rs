@@ -24,12 +24,9 @@ use engine_core::{args, entry, typed_call, AbiFn, Engine};
 const DEFAULT_POINT: u32 = 0x011f_426c;
 /// The player reference pointer.
 const PLAYER: u32 = 0x011d_ea3c;
-/// `MagicLight`'s update (`0081c320`, `RET 4`).
-const MAGIC_LIGHT_UPDATE: u32 = 0x0081_c320;
 
 const ANGLE_TO_TARGET: u32 = 0x009a_86e0;
 const ANGLE_TO_TARGET_OV2: u32 = 0x009a_87f0;
-const PROJECTILE_LAUNCH: u32 = 0x0081_e040;
 const SPEED_SETTING: u32 = 0x011d_16f8;
 /// The costliest effect of an effect list (`004064d0`, three words).
 const GET_COSTLIEST_EFFECT: u32 = 0x0040_64d0;
@@ -212,9 +209,24 @@ pub fn magic_caster_fire_projectile(e: &mut Engine, this: Ptr) {
             let [px, py, pz] = point_words(e, position);
             let spell = e.vcall(base, 0x34, &[]).u32();
             let light = e.mem.u32(base.wrapping_add(4));
-            e.call(
-                PROJECTILE_LAUNCH,
-                &args![base, 0u32, light, spell, effect, setting, px, py, pz, ax, ay, az],
+            engine_core::typed_call!(
+                crate::magic::FAMILY,
+                0x0081_e040,
+                crate::magic::magicprojectile::magic_projectile_launch(
+                    e,
+                    crate::word_as(base),
+                    crate::word_as(0u32),
+                    crate::word_as(light),
+                    crate::word_as(spell),
+                    crate::word_as(effect),
+                    crate::word_as(setting),
+                    crate::word_as(px),
+                    crate::word_as(py),
+                    crate::word_as(pz),
+                    crate::word_as(ax),
+                    crate::word_as(ay),
+                    crate::word_as(az)
+                )
             );
             e.mem.set_u32(base.wrapping_add(4), 0);
         }
@@ -240,9 +252,14 @@ pub fn fn_00818b10(e: &mut Engine, this: Ptr, time: f32) {
     if light == 0 {
         return;
     }
-    e.call(
-        MAGIC_LIGHT_UPDATE,
-        &args![light, x87_quiet_bits(time.to_bits())],
+    engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0081_c320,
+        crate::magic::magiclight::fn_0081c320(
+            e,
+            crate::word_as(light),
+            crate::word_as(x87_quiet_bits(time.to_bits()))
+        )
     );
     if e.vcall(base, 0x34, &[]).u32() != 0 {
         return;

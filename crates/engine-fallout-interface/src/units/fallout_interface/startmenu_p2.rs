@@ -35,6 +35,7 @@ use super::startmenu::*;
 #[allow(unused_imports)]
 use crate::prelude::*;
 use crate::types::BSSimpleArray;
+use engine_core::x87::x87_step;
 
 // ---- globals ---------------------------------------------------------------
 
@@ -1203,21 +1204,21 @@ pub fn fn_007d40a0(e: &mut Engine, this: Ptr<StartMenu>) {
     let scale = if buttons & 2 != 0 { 2.0 } else { 1.0 };
     let tile = list_highlighted(e, list);
     let tile_fb0 = tile_value(e, Ptr::new(tile), TRAIT_0FB0);
-    let first = float_to_int(e, tile_fb0 * scale + sum_fa2);
+    let first = float_to_int(e, (x87_step(tile_fb0) * scale + sum_fa2).value());
     let container = tile_of(e, this, TILE_SAVE_LOAD_CONTAINER);
     let container_sum = e.call(TILE_CHAIN_SUM_FA1, &args![container]).f64();
     let confirm_question = tile_of(e, this, TILE_CONFIRM_QUESTION);
     let question_fa1 = tile_value(e, confirm_question, TRAIT_0FA1);
-    let difference = container_sum - question_fa1;
+    let difference = (x87_step(container_sum) - question_fa1).value();
     let question_fb1 = tile_value(e, confirm_question, TRAIT_0FB1);
-    let sum = question_fb1 + difference;
+    let sum = (x87_step(question_fb1) + difference).value();
     let scroll_bar = e.call(LIST_SCROLL_BAR, &args![list]).ptr::<()>();
     let scroll_fb1 = tile_value(e, scroll_bar, TRAIT_0FB1);
-    let total = scroll_fb1 + sum;
+    let total = (x87_step(scroll_fb1) + sum).value();
     let trait_id = user_trait(e, TRAIT_NAME_TEXT_OFFSET);
     let container = tile_of(e, this, TILE_SAVE_LOAD_CONTAINER);
     let offset = tile_value(e, container, trait_id);
-    let second = float_to_int(e, offset + total);
+    let second = float_to_int(e, (x87_step(offset) + total).value());
     e.call(
         0x007d_4950,
         &engine_core::args![this, question_mode, second as u32, first as u32, buttons],
@@ -1287,7 +1288,9 @@ pub fn start_menu_populate_options_list_box(e: &mut Engine, this: Ptr<StartMenu>
         let text_option = Ptr::<StartMenuUserOption>::new(array_item(e, USER_OPTIONS_ARRAY, index));
         let text = e.get(text_option, StartMenuUserOption::pDisplayText);
         let data = array_item(e, USER_OPTIONS_ARRAY, index);
-        let item = list_box_option_add_item(e, options, data, text, 0, template);
+        let item = e
+            .call(0x007d_6ff0, &args![options, data, text, 0u32, template])
+            .ptr::<()>();
         let user_option = Ptr::<StartMenuUserOption>::new(array_item(e, USER_OPTIONS_ARRAY, index));
         if e.get(user_option, StartMenuUserOption::pfChangeFn) == CONTROLLER_OPTION_CHANGE_FN_B {
             e.set(this, StartMenu::field_1cc, item);
@@ -1358,8 +1361,12 @@ pub fn start_menu_populate_options_list_box(e: &mut Engine, this: Ptr<StartMenu>
             let text_option = Ptr::<StartMenuOption>::new(array_item(e, OPTIONS_ARRAY, index));
             let text = e.get(text_option, StartMenuOption::pDisplayText);
             let data = array_item(e, OPTIONS_ARRAY, index);
-            let item =
-                list_box_option_add_item(e, options, data, text, 0, USER_OPTION_METER_TEMPLATE);
+            let item = e
+                .call(
+                    0x007d_6ff0,
+                    &args![options, data, text, 0u32, USER_OPTION_METER_TEMPLATE],
+                )
+                .ptr::<()>();
             let text_option = Ptr::<StartMenuOption>::new(array_item(e, OPTIONS_ARRAY, index));
             let text = e.get(text_option, StartMenuOption::pDisplayText);
             e.call(TILE_SET_TEXT_SOURCE, &args![item, text]);
@@ -1412,7 +1419,7 @@ pub fn fn_007d48a0(e: &mut Engine, this: Ptr<StartMenu>, dialog_mode: u32, layou
     let unit = e.call(INTERFACE_UNIT_SIZE, &[]).f64();
     // The difference is converted as a 64-bit integer whose high word is 0,
     // i.e. as an unsigned 32-bit value.
-    let first = float_to_int(e, f64::from(low as u32) - unit);
+    let first = float_to_int(e, (x87_step(f64::from(low as u32)) - unit).value());
     let main_list = list_at(this, LIST_MAIN);
     let tile = list_highlighted(e, main_list);
     let sum = e.call(TILE_CHAIN_SUM_FA2, &args![tile]).f64();
@@ -1496,7 +1503,7 @@ pub fn fn_007d49a0(
         e,
         container,
         TRAIT_0FA1,
-        (f64::from(x_value as i32) - sum) as f32,
+        (x87_step(f64::from(x_value as i32)) - sum).single(),
         true,
     );
     let container = tile_of(e, this, TILE_CONFIRM_CONTAINER);
@@ -1509,7 +1516,7 @@ pub fn fn_007d49a0(
         e,
         container,
         TRAIT_0FA2,
-        (f64::from(y_value as i32) - sum) as f32,
+        (x87_step(f64::from(y_value as i32)) - sum).single(),
         true,
     );
     let container = tile_of(e, this, TILE_CONFIRM_CONTAINER);
@@ -2182,7 +2189,12 @@ pub fn fn_007d5830(e: &mut Engine, this: Ptr<StartMenu>) -> bool {
             .call(TILE_HAS_FADE_CONTROL, &args![title, TRAIT_0FA9])
             .bool();
         let zero: f64 = e.global(COMPARE_ZERO);
-        let global = e.global::<u32>(TES_GLOBAL_POINTER);
+        // Looked at only once the title has no fade left.
+        let global = if fading {
+            0
+        } else {
+            e.global::<u32>(TES_GLOBAL_POINTER)
+        };
         let global_positive =
             global != 0 && e.call(TES_GLOBAL_GET_VALUE, &args![global]).f64() > zero;
         if !fading && !global_positive {
@@ -2359,7 +2371,7 @@ pub fn start_menu_save_load_idle(e: &mut Engine, this: Ptr<StartMenu>) -> bool {
         {
             e.inline_helper()
                 .call(0x007d_4b40, &engine_core::args![this]);
-            start_menu_finish_prep_save_load(e, this);
+            e.call(0x007d_3c70, &args![this]);
             set_flag(e, this, FLAG_LOADING_SAVEGAMES, false);
             return true;
         }
@@ -2380,8 +2392,15 @@ pub fn start_menu_save_load_idle(e: &mut Engine, this: Ptr<StartMenu>) -> bool {
         let threshold = e.get(this, StartMenu::fSaveLoadThreshold);
         if threshold < scroll {
             let count = e.call(LIST_ITEM_COUNT, &args![list]).u32();
-            let start = float_to_int(e, f64::from(count) + f64::from(threshold));
-            let end = float_to_int(e, f64::from(scroll) - f64::from(threshold)).wrapping_add(start);
+            let start = float_to_int(
+                e,
+                (x87_step(f64::from(count)) + f64::from(threshold)).value(),
+            );
+            let end = float_to_int(
+                e,
+                (x87_step(f64::from(scroll)) - f64::from(threshold)).value(),
+            )
+            .wrapping_add(start);
             e.call(
                 LIST_FOR_RANGE,
                 &args![list, SAVE_LOAD_ITEM_INIT_FN, start, end],
@@ -3939,14 +3958,17 @@ fn set_total_list_height(e: &mut Engine, this: Ptr<ListBoxLayout>, unfiltered: L
     if f64::from(total) > zero && f64::from(visible) > zero {
         if f64::from(visible) < f64::from(total) {
             let count = unfiltered(e, this) as u32;
-            let ratio = (f64::from(count) * (f64::from(total) - f64::from(visible))
-                / f64::from(total)) as f32;
+            let ratio = (x87_step(f64::from(count))
+                * (x87_step(f64::from(total)) - f64::from(visible))
+                / f64::from(total))
+            .single();
             let rounded = e.call(ROUND_FLOAT, &args![ratio]).f32();
             let whole = float_to_int(e, f64::from(rounded));
             steps = e.call(MAX_INT, &args![whole.wrapping_add(1), 2i32]).i32();
         }
         if steps > 1 {
-            let delta = ((f64::from(total) - f64::from(visible)) / f64::from(steps - 1)) as f32;
+            let delta =
+                ((x87_step(f64::from(total)) - f64::from(visible)) / f64::from(steps - 1)).single();
             let delta_trait = e
                 .call(TILE_TEXT_TO_TRAIT, &args![TRAIT_NAME_SCROLL_DELTA])
                 .u32();
@@ -4134,7 +4156,7 @@ pub fn fn_007d8040(e: &mut Engine, this: Ptr<ListBoxLayout>, tile: u32) -> bool 
         previous = node;
         node = node_next(e, node);
     }
-    fn_007d9ac0(e, this, node, previous)
+    e.call(0x007d_9ac0, &args![this, node, previous]).bool()
 }
 
 // Translated from 007d80f0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4175,7 +4197,7 @@ pub fn fn_007d80f0(e: &mut Engine, this: Ptr<ListBoxLayout>, key: u32, by_positi
             node = node_next(e, node);
         }
     }
-    fn_007d9ac0(e, this, node, previous)
+    e.call(0x007d_9ac0, &args![this, node, previous]).bool()
 }
 
 // Translated from 007d81f0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4265,7 +4287,7 @@ pub fn list_box_file_entry_filter(e: &mut Engine, this: Ptr<ListBoxLayout>, filt
         TILE_SET_INTEGER_VALUE,
         &args![container, num_filtered_trait, filtered_count],
     );
-    list_box_file_entry_set_total_list_height(e, this);
+    e.call(0x007d_9d50, &args![this]);
     if e.get(this, ListBoxLayout::pHighlightedItem).is_null() && remembered_index >= 0 {
         let tile = list_tile_at(e, this, remembered_index);
         e.set(this, ListBoxLayout::pHighlightedItem, Ptr::new(tile));
@@ -4451,7 +4473,9 @@ pub fn list_box_option_synchronize(e: &mut Engine, this: Ptr<ListBoxLayout>) {
         e,
         this,
         (
-            list_box_option_set_total_list_height,
+            |e, this| {
+                e.call(0x007d_9460, &args![this]);
+            },
             option_list_update_highlight_box,
         ),
     );
@@ -4505,7 +4529,9 @@ pub fn list_box_file_entry_synchronize(e: &mut Engine, this: Ptr<ListBoxLayout>)
         e,
         this,
         (
-            list_box_file_entry_set_total_list_height,
+            |e, this| {
+                e.call(0x007d_9d50, &args![this]);
+            },
             file_entry_list_update_highlight_box,
         ),
     );
@@ -4583,7 +4609,7 @@ pub fn fn_007d9ac0(e: &mut Engine, this: Ptr<ListBoxLayout>, node: u32, previous
                 .u32();
             let filtered = tile_value(e, container, filtered_trait);
             let one: f64 = e.global(ONE_AS_DOUBLE);
-            let lowered = (filtered - one) as f32;
+            let lowered = (x87_step(filtered) - one).single();
             let filtered_trait = e
                 .call(TILE_TEXT_TO_TRAIT, &args![LIST_RESET_TRAIT_NAME])
                 .u32();
@@ -4622,7 +4648,7 @@ pub fn fn_007d9ac0(e: &mut Engine, this: Ptr<ListBoxLayout>, node: u32, previous
         e.call(LIST_NODE_SCALAR_DELETING_DESTRUCTOR, &args![node, 1u32]);
     }
     if e.call(LIST_FLAG_TEST, &args![this, 0u32]).bool() {
-        list_box_file_entry_synchronize(e, this);
+        e.call(0x007d_9590, &args![this]);
     }
     true
 }
@@ -8626,7 +8652,7 @@ mod tests {
 
     #[test]
     fn removing_the_only_node_empties_the_list_and_may_synchronize() {
-        let mut e = engine();
+        let mut e = engine_with(&[FILE_ENTRY_LIST_SYNCHRONIZE]);
         let (list, _) = list_with_container(&mut e);
         let tiles = vec![tile_object(&mut e)];
         let placed = fill_list(&mut e, list, &tiles);

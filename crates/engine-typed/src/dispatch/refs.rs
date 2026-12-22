@@ -8,6 +8,7 @@ use crate::culling::layout::NiPoint3;
 use crate::pathing;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::{args, typed_call, Engine};
 
 /// The spins the lock makes with `Sleep(0)` before it sleeps a millisecond at a time.
@@ -15,8 +16,6 @@ const SPINS_BEFORE_SLEEPING: u32 = 0x2710;
 /// `NiRefObject`'s vtable and the count of live objects.
 const NI_REF_OBJECT_VTABLE: u32 = 0x0101_dce4;
 const NI_REF_OBJECT_COUNT: u32 = 0x011f_4400;
-/// The reaction form's list (`00717e50`).
-const REACTION_LIST: u32 = 0x0071_7e50;
 /// A reference's container (`0055d310`) and an extra list's reference (`0041c8d0`).
 const REFERENCE_CONTAINER: u32 = 0x0055_d310;
 const EXTRA_REFERENCE: u32 = 0x0041_c8d0;
@@ -243,7 +242,11 @@ pub fn reaction(e: &mut Engine, this: Ptr, form: u32) -> u32 {
     if form == 0 {
         return 0;
     }
-    let mut node = e.call(REACTION_LIST, &args![this]).u32();
+    let mut node = engine_core::typed_call!(
+        engine_core::typed::shared::FAMILY,
+        0x0071_7e50,
+        engine_core::typed::shared::address_plus_4(e, this)
+    );
     while node != 0 && item(e, node) != 0 {
         let entry = item(e, node);
         if e.mem.u32(entry) == form {
@@ -399,16 +402,19 @@ pub fn location_on_reference(e: &mut Engine, this: Ptr) -> u32 {
         )
     {
         let ceiling =
-            narrow(engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0057_b0a0, crate::cell_refs::reference_streams::tes_object_refr_get_relevant_water_height(e, crate::word_as(this)); registers this).f64() - e.global::<f64>(WATER_MARGIN));
-        let rise =
-            narrow(e.call(ACTOR_HEIGHT, &args![this]).f64() * e.global::<f64>(HEIGHT_FACTOR));
+            narrow((x87_step(engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0057_b0a0, crate::cell_refs::reference_streams::tes_object_refr_get_relevant_water_height(e, crate::word_as(this)); registers this).f64()) - e.global::<f64>(WATER_MARGIN)).value());
+        let rise = narrow(
+            (x87_step(e.call(ACTOR_HEIGHT, &args![this]).f64()) * e.global::<f64>(HEIGHT_FACTOR))
+                .value(),
+        );
         let z = Ptr::<NiPoint3>::new(slot(e));
-        let top = f64::from(e.get(z, NiPoint3::z)) + f64::from(rise);
+        let top = (x87_step(f64::from(e.get(z, NiPoint3::z))) + f64::from(rise)).value();
         if !(f64::from(ceiling) > top) {
             e.set(z, NiPoint3::z, ceiling);
         } else {
             let z = Ptr::<NiPoint3>::new(slot(e));
-            let raised = narrow(f64::from(e.get(z, NiPoint3::z)) + f64::from(rise));
+            let raised =
+                narrow((x87_step(f64::from(e.get(z, NiPoint3::z))) + f64::from(rise)).value());
             e.set(z, NiPoint3::z, raised);
         }
     }

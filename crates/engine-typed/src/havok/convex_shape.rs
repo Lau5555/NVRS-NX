@@ -18,8 +18,6 @@ use engine_core::{args, Engine};
 
 /// `NiGetViewerString` for a text (`00a7d330`) and for a float under a name (`00a7d550`).
 const VIEWER_STRING_FLOAT: u32 = 0x00a7_d550;
-/// The string array's grow (`0096ad30`) and store (`0096ae90`).
-const STRING_ARRAY_SET_SIZE: u32 = 0x0096_ad30;
 /// The vtable the destructor writes, the live-object count it lowers, the global holding the
 /// class text and the float constants of the radius string.
 const CONVEX_SHAPE_VTABLE: u32 = 0x0103_0a24;
@@ -57,7 +55,15 @@ fn add_viewer_string(e: &mut Engine, list: u32, text: u32) {
     let capacity = u32::from(e.mem.u16(list + 8));
     if index >= capacity {
         let grow_by = u32::from(e.mem.u16(list + 0xe));
-        e.call(STRING_ARRAY_SET_SIZE, &args![list, grow_by + index]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(list),
+                crate::word_as(grow_by + index)
+            )
+        );
     }
     e.with_stack(4, |e, value| {
         e.mem.set_u32(value.addr(), text);

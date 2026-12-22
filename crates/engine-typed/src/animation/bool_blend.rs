@@ -9,6 +9,7 @@
 //! +0x24c (its read function +8, position +4) and its output +0x250 (its write function +0xc,
 //! position +4).
 
+use crate::animation::accum_blend::append_viewer_string;
 use engine_core::ptr::Ptr;
 use engine_core::x87::x87_quiet_bits;
 use engine_core::{args, typed_call, Engine};
@@ -39,8 +40,6 @@ const DESTRUCTOR_BODY: u32 = 0x00a3_7170;
 /// `NiGetViewerString` (`00a7d330`) and its byte form (`00a7d410`); the viewer-string array's
 /// grow (`0096ad30`) and store (`0096ae90`).
 const VIEWER_STRING_BYTE: u32 = 0x00a7_d410;
-const STRINGS_GROW: u32 = 0x0096_ad30;
-const STRINGS_SET_AT: u32 = 0x0096_ae90;
 /// The stream's input (+0x24c) and output (+0x250), and their position and function words.
 const STREAM_INPUT: u32 = 0x24c;
 const STREAM_OUTPUT: u32 = 0x250;
@@ -223,18 +222,4 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
             .u32();
         append_viewer_string(e, strings, slot, text);
     });
-}
-
-/// The inline append of a viewer string (`NiTPrimitiveArray<char*>`: size `u16` +0xA, capacity
-/// +0x8, growth step +0xE): `text` goes into the stack word at `slot`; when the size has reached
-/// the capacity the array is resized to the step plus the size (`0096ad30`); then the string is
-/// stored at the old size (`0096ae90`, given `slot`).
-fn append_viewer_string(e: &mut Engine, strings: Ptr, slot: u32, text: u32) {
-    let size = u32::from(e.mem.u16(strings.addr().wrapping_add(0xa)));
-    e.mem.set_u32(slot, text);
-    if size >= u32::from(e.mem.u16(strings.addr().wrapping_add(8))) {
-        let step = u32::from(e.mem.u16(strings.addr().wrapping_add(0xe)));
-        e.call(STRINGS_GROW, &args![strings, step.wrapping_add(size)]);
-    }
-    e.call(STRINGS_SET_AT, &args![strings, size, slot]);
 }

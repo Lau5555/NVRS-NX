@@ -11,13 +11,14 @@ use super::helpers::{
     action_at, cast_if, current_sequence_at, double_constant, finish_save_block, first_controller,
     form_by_id, group_at, held_at_8, idle_in, idle_state, log_written_since, loop_count_at,
     manager_of, manager_set_active, next_group_at, next_loops_at, node_child_at, pointer_get,
-    sequence_map_get, setting_byte, to_float, word_at_14, Animation, SAVE_GAME_OBJECT,
-    SLOT_FORM_TYPE_NAME, SLOT_NODE_AS_NODE, SOURCE_FILE,
+    sequence_map_get, setting_byte, word_at_14, Animation, SAVE_GAME_OBJECT, SLOT_FORM_TYPE_NAME,
+    SLOT_NODE_AS_NODE, SOURCE_FILE,
 };
 use super::FAMILY;
 use crate::multibound;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::{args, typed_call, Engine};
 
 /// The save game's position (`00825c00`, the word at +0x14), writes (`008579b0`,
@@ -38,13 +39,6 @@ const LOG_LOAD_LONG_FORM: u32 = 0x0101_5588;
 const LOG_LOAD_SHORT_FORM: u32 = 0x0101_5500;
 const LOG_LOAD_LONG: u32 = 0x0101_54a0;
 const LOG_LOAD_SHORT: u32 = 0x0101_5440;
-/// The sequence lookup (`0047a520`), save size (`004efb10`), save (`004efb20`), load
-/// (`004efbc0`), base save size (`004efaa0`), save into a load buffer's length
-/// (`004efc90`), load from one (`004efd10`), destruct (`004eeb00`), begin time
-/// (`00759450`), end time (`00508100`) and the animation group's sequence (`0048f7f0`).
-const SEQUENCE_LOOKUP: u32 = 0x0047_a520;
-const FLOAT_AT_10: u32 = 0x0062_1b00;
-const SET_FLOAT_AT_10: u32 = 0x0062_1b20;
 const DOUBLE_THREE_QUARTERS: u32 = 0x0101_de30;
 /// The actor's sub object (+0x88) and its check (slot 0x34), the process test (slot 0x100),
 /// the actor flag slot 0x22c and the form type name (slot 0x130).
@@ -111,7 +105,15 @@ fn saved_sequence(e: &mut Engine, this: Ptr<Animation>, owner: Ptr) -> (u32, u32
         return (0, 0);
     }
     let lookup = typed_call!(FAMILY, 0x0049_9b80, fn_00499b80(e));
-    let sequence = e.call(SEQUENCE_LOOKUP, &args![cast, lookup]).u32();
+    let sequence = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0047_a520,
+        crate::forms::bgsopencloseform::fn_0047a520(
+            e,
+            crate::word_as(cast),
+            crate::word_as(lookup)
+        )
+    );
     (cast, sequence)
 }
 
@@ -450,7 +452,11 @@ pub fn animation_save_game(e: &mut Engine, this: Ptr<Animation>, actor: Ptr) {
             let object = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, sub));
             e.mem.set_f32(value, 0.0);
             if object != 0 {
-                let amount = e.call(FLOAT_AT_10, &args![object]).f32();
+                let amount = engine_core::typed_call!(
+                    crate::havok::FAMILY,
+                    0x0062_1b00,
+                    crate::havok::decal_caster::float_at_10(e, crate::word_as(object))
+                );
                 e.mem.set_f32(value, amount);
             }
             let save = e.global::<u32>(SAVE_GAME_OBJECT);
@@ -722,10 +728,10 @@ pub fn fn_0049a1c0(e: &mut Engine, this: Ptr<Animation>, actor: Ptr) {
                         0x0050_8100,
                         crate::forms::fields::read_f32_at_30(e, crate::word_as(sequence))
                     ));
-                    let fade = to_float(end * double_constant(e, DOUBLE_THREE_QUARTERS));
+                    let fade = (x87_step(end) * double_constant(e, DOUBLE_THREE_QUARTERS)).single();
                     typed_call!(crate::magic::FAMILY, 0x0081_c470, crate::magic::methods::magic_light_fade(e, crate::word_as(object), 1u8, crate::word_as(fade)); words object, 1u32, fade);
                     let amount = e.mem.f32(value);
-                    e.call(SET_FLOAT_AT_10, &args![object, amount]);
+                    engine_core::typed_call!(crate::havok::FAMILY,0x0062_1b20,crate::havok::decal_caster::set_float_at_10(e,crate::word_as(object), crate::word_as(amount)));
                 }
                 found = true;
             }

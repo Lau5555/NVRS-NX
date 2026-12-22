@@ -58,10 +58,7 @@ const RTTI_TES_FORM: u32 = 0x0118_3028;
 const RTTI_TES_OBJECT_REFR: u32 = 0x0118_41cc;
 const RTTI_BHK_RIGID_BODY: u32 = 0x0126_81c0;
 
-const MAP_REMOVE_ALL: u32 = 0x0043_8af0;
-const FLOAT_REMAP: u32 = 0x0064_79a0;
 const THREAT_IN_WINDOW: u32 = 0x009a_4960;
-const THREAT_WEIGHT: u32 = 0x009a_49b0;
 
 image! {
     /// `CombatThreat` (Xbox PDB), 0x30 bytes.
@@ -565,13 +562,17 @@ pub fn threat_score(
     });
     let reach_sq = x87_mul(x87_load32(reach), x87_m32(reach));
     if f64::from(f32::from_bits(dist_sq)) < reach_sq {
-        let weight = e
-            .call(
-                THREAT_WEIGHT,
-                &args![this, other, x87_quiet_bits(fallback.to_bits())],
+        let weight = engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x009a_49b0,
+            crate::ai::run_009a4960::fn_009a49b0(
+                e,
+                crate::word_as(this),
+                crate::word_as(other),
+                crate::word_as(x87_quiet_bits(fallback.to_bits()))
             )
-            .f32()
-            .to_bits();
+        )
+        .to_bits();
         let reach_sq = x87_mul(x87_load32(reach), x87_m32(reach));
         let ratio = x87_div(x87_m32(dist_sq), reach_sq);
         let scaled = x87_mul(x87_m32(weight), x87_sub(1.0, ratio));
@@ -687,9 +688,17 @@ pub fn threat_avoid_node(
         let radius = e.get(this, CombatThreat::radius).to_bits();
         let reach = x87_store32(x87_mul(x87_load32(radius), x87_m32(scale)));
         let weight = x87_quiet_bits(
-            e.call(THREAT_WEIGHT, &args![this, other, 0.0f32])
-                .f32()
-                .to_bits(),
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x009a_49b0,
+                crate::ai::run_009a4960::fn_009a49b0(
+                    e,
+                    crate::word_as(this),
+                    crate::word_as(other),
+                    crate::word_as(0.0f32)
+                )
+            )
+            .to_bits(),
         );
         let length = x87_quiet_bits(
             typed_call!(
@@ -1127,7 +1136,11 @@ pub fn clear_threats(e: &mut Engine, this: Ptr<CombatThreatMap>) {
             );
         }
     });
-    e.call(MAP_REMOVE_ALL, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
 }
 
 // Typed from 009a52f0
@@ -1184,9 +1197,17 @@ pub fn add_threat_from_ref(e: &mut Engine, this: Ptr<CombatThreatMap>, reference
     }
     let floor_q = x87_quiet_bits(setting_bits(e, SETTING_MIN_DAMAGE));
     let radius = x87_quiet_bits(
-        e.call(FLOAT_REMAP, &args![raw_radius, damage, floor_q])
-            .f32()
-            .to_bits(),
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0064_79a0,
+            crate::forms::scales::danger_radius(
+                e,
+                f32::from_bits(raw_radius),
+                f32::from_bits(damage),
+                f32::from_bits(floor_q)
+            )
+        )
+        .to_bits(),
     );
     let min_radius = setting_bits(e, SETTING_MIN_RADIUS);
     if matches!(
@@ -1279,9 +1300,17 @@ pub fn add_threat_from_object(
     );
     let floor_q = x87_quiet_bits(setting_bits(e, SETTING_MIN_DAMAGE));
     let radius = x87_quiet_bits(
-        e.call(FLOAT_REMAP, &args![raw_radius, damage, floor_q])
-            .f32()
-            .to_bits(),
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0064_79a0,
+            crate::forms::scales::danger_radius(
+                e,
+                f32::from_bits(raw_radius),
+                f32::from_bits(damage),
+                f32::from_bits(floor_q)
+            )
+        )
+        .to_bits(),
     );
     typed_call!(
         FAMILY,
@@ -1879,7 +1908,11 @@ pub fn ni_tmap_base_construct(e: &mut Engine, this: Ptr<NiTMap>, hash_size: u32)
 /// `NiTMap` destructor body (`thiscall`): removes all items, then runs [`ni_tmap_base_destruct`].
 pub fn ni_tmap_destruct(e: &mut Engine, this: Ptr<NiTMap>) {
     e.set(this, NiTMap::vtable, VTABLE_NI_TMAP);
-    e.call(MAP_REMOVE_ALL, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     typed_call!(FAMILY, 0x009a_5e50, ni_tmap_base_destruct(e, this));
 }
 
@@ -1887,7 +1920,11 @@ pub fn ni_tmap_destruct(e: &mut Engine, this: Ptr<NiTMap>) {
 /// `NiTMapBase` destructor body (`thiscall`): removes all items and frees `+0x08` (`00aa10f0`).
 pub fn ni_tmap_base_destruct(e: &mut Engine, this: Ptr<NiTMap>) {
     e.set(this, NiTMap::vtable, VTABLE_NI_TMAP_BASE);
-    e.call(MAP_REMOVE_ALL, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     let table = e.get(this, NiTMap::hash_table);
     engine_core::typed_call!(
         crate::dispatch::FAMILY,

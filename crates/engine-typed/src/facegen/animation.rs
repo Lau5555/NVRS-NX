@@ -121,8 +121,6 @@ const NI_ALLOCATE: u32 = 0x00aa_13e0;
 const NI_FREE: u32 = 0x00aa_1460;
 /// `00653dc0` (cdecl `(values, count, flag)`): fills a float array.
 const FILL_VALUES: u32 = 0x0065_3dc0;
-/// The points' equality (`004390c0`) and inequality (`00439090`).
-const POINT_EQUAL: u32 = 0x0043_90c0;
 
 /// The class's vtable, its tag (`pTag`) and the tag's text, the eye-tracking switch, the quaternion
 /// the rotation is compared with, the head-track rest point.
@@ -1379,24 +1377,35 @@ pub fn set_head_track_vector(e: &mut Engine, this: Ptr, x: f32, y: f32, z: f32, 
         e.mem.set_u32(vector.wrapping_add(4), y.to_bits());
         e.mem.set_u32(vector.wrapping_add(8), z.to_bits());
         let current = at(this, HEAD_TRACK_VECTOR);
-        if e.call(POINT_EQUAL, &args![current, HEAD_TRACK_ZERO_POINT])
-            .bool()
-            && typed_call!(
-                crate::cell_refs::FAMILY,
-                0x0043_9090,
-                crate::cell_refs::operations::multi_bound_marker_data_differs(
-                    e,
-                    crate::word_as(vector),
-                    crate::word_as(HEAD_TRACK_ZERO_POINT)
-                )
+        if engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_90c0,
+            crate::cell_refs::multiboundmarkerdata::multi_bound_marker_data_extents_equal(
+                e,
+                crate::word_as(current),
+                crate::word_as(HEAD_TRACK_ZERO_POINT)
             )
-        {
+        ) && typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_9090,
+            crate::cell_refs::operations::multi_bound_marker_data_differs(
+                e,
+                crate::word_as(vector),
+                crate::word_as(HEAD_TRACK_ZERO_POINT)
+            )
+        ) {
             e.mem.set_u32(at(this, TRACKING_STATE), 1);
             e.mem.set_u32(at(this, JUST_ACQUIRED_TIMER), FLOAT_ZERO);
         }
-        if e.call(POINT_EQUAL, &args![vector, HEAD_TRACK_ZERO_POINT])
-            .bool()
-        {
+        if engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_90c0,
+            crate::cell_refs::multiboundmarkerdata::multi_bound_marker_data_extents_equal(
+                e,
+                crate::word_as(vector),
+                crate::word_as(HEAD_TRACK_ZERO_POINT)
+            )
+        ) {
             e.mem.set_u32(at(this, TRACKING_STATE), 0);
         }
     });

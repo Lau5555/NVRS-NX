@@ -18,6 +18,7 @@ use super::FAMILY;
 use engine_core::abi::RetVal;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::x87::{x87_mul_store32, x87_quiet_bits};
 use engine_core::{args, typed_call, Engine};
 
@@ -45,13 +46,10 @@ const NI_POINTER_DTOR: u32 = 0x0045_cec0;
 const GRID_CELL_ARRAY_GET_ATTACHED: u32 = 0x004b_a5a0;
 const WORLD_SPACE_LOAD_CELL: u32 = 0x0058_5b30;
 const DATA_HANDLER_CREATE_CELL: u32 = 0x0046_1c20;
-const HUD_MODE_SET: u32 = 0x0077_1700;
-const SKY_SET: u32 = 0x0063_e010;
 const FORM_SLOT_NAME: u32 = 0x130;
 const VECTOR_SUBTRACT: u32 = 0x0043_9ef0;
 const BS_TEMP_NODE_VTABLE: u32 = 0x0101_7d24;
 const BS_TEMP_NODE_RTTI: u32 = 0x0120_2e00;
-const LIST_COUNT: u32 = 0x005a_e380;
 
 /// Reads `uGridsToLoad`, one call per use as the code does.
 fn grids_to_load(e: &mut Engine) -> u32 {
@@ -349,7 +347,11 @@ pub fn fn_00457d70(e: &mut Engine, this: Ptr<TES>, show: u8, form: Ptr, force_cl
         return false;
     }
     let sky = e.get(this, TES::pSky);
-    e.call(SKY_SET, &args![sky]);
+    typed_call!(
+        crate::sky::FAMILY,
+        0x0063_e010,
+        crate::sky::state::stop_sounds(e, crate::word_as(sky))
+    );
     // `BSAudio::QInstance` takes no argument; the 0x14 is the sound type that
     // `BSAudio::EndAllSoundsOfType` (`00ad8780`) takes.
     let audio = typed_call!(
@@ -459,7 +461,11 @@ fn close_loading_menu(e: &mut Engine) {
         crate::interface::interface_cpp_p2::interface_close_loading_menu(e)
     );
     if typed_call!(FAMILY, 0x0045_8030, fn_00458030(e)) != 0x18 {
-        e.call(HUD_MODE_SET, &args![2u32]);
+        engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0077_1700,
+            crate::interface::hud_main_menu::hud_main_menu_set_menu_mode(e, crate::word_as(2u32))
+        );
     }
 }
 
@@ -1450,7 +1456,12 @@ pub fn fn_00459100(e: &mut Engine, this: Ptr<TES>) -> u16 {
         crate::forms::fields::teslight_member_address_at_9c(e, crate::word_as(this))
     );
     size = size.wrapping_add(4);
-    let count = e.call(LIST_COUNT, &args![list]).u32();
+    let count = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x005a_e380,
+        crate::ai::vats::vats_get_count(e, crate::word_as(list))
+    ))
+    .u32();
     size = (u32::from(size).wrapping_add(count.wrapping_mul(6))) as u16;
     if typed_call!(
         crate::ai::FAMILY,
@@ -1484,14 +1495,12 @@ const RTTI_LOAD_TARGET: u32 = 0x0118_46e8;
 const SCRIPT_CONTEXT: u32 = 0x011d_df38;
 const SETTING_INTERIOR_CELL_BUFFER: u32 = 0x011c_3e38;
 const SETTING_EXTERIOR_CELL_BUFFER: u32 = 0x011c_3c90;
-const DATA_HANDLER_PREPARE_INTERIORS: u32 = 0x0046_19b0;
 const DATA_HANDLER_INTERIOR_AT: u32 = 0x0046_1980;
 const DATA_HANDLER_FIRST_WORLD_SPACE: u32 = 0x0046_0140;
 const PLAYER_CHARACTER: u32 = 0x011d_ea3c;
 const IO_MANAGER: u32 = 0x0120_2d98;
 const CALENDAR_OBJECT: u32 = 0x011d_e7b8;
 const PROCESS_LISTS_OBJECT: u32 = 0x011e_0e80;
-const CENTER_ON_CELL: u32 = 0x0093_db60;
 const LOADING_TEXT_0: u32 = 0x0101_7e5c;
 const LOADING_TEXT_1: u32 = 0x0101_7e24;
 const LOADING_TEXT_2: u32 = 0x0101_7f54;
@@ -1659,7 +1668,12 @@ pub fn tes_save_game(e: &mut Engine, this: Ptr<TES>) {
             0x0050_d100,
             crate::forms::fields::teslight_member_address_at_9c(e, crate::word_as(this))
         );
-        let count = e.call(LIST_COUNT, &args![node]).u32();
+        let count = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x005a_e380,
+            crate::ai::vats::vats_get_count(e, crate::word_as(node))
+        ))
+        .u32();
         e.mem.set_u32(count_cell, count);
         typed_call!(
             crate::forms::FAMILY,
@@ -2203,7 +2217,11 @@ pub fn tes_run_cell_test(e: &mut Engine, this: Ptr<TES>, mode: u32) {
         node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
     }
     let handler: u32 = e.global(DATA_HANDLER);
-    e.call(DATA_HANDLER_PREPARE_INTERIORS, &args![handler]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0046_19b0,
+        crate::forms::data_handler::fn_004619b0(e, crate::word_as(handler))
+    );
     let handler: u32 = e.global(DATA_HANDLER);
     let count = typed_call!(
         crate::forms::FAMILY,
@@ -2276,7 +2294,16 @@ pub fn tes_test_cell(e: &mut Engine, _this: Ptr<TES>, cell: Ptr, mode: u32, star
         crate::game_update::readers::ticks(e)
     );
     let player: u32 = e.global(PLAYER_CHARACTER);
-    e.call(CENTER_ON_CELL, &args![player, 0u32, cell]);
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0093_db60,
+        crate::ai::player_character::player_character_center_on_cell(
+            e,
+            crate::word_as(player),
+            crate::word_as(0u32),
+            crate::word_as(cell)
+        )
+    );
     let io_manager: u32 = e.global(IO_MANAGER);
     engine_core::typed_call!(
         crate::io_tasks::FAMILY,
@@ -2299,7 +2326,8 @@ pub fn tes_test_cell(e: &mut Engine, _this: Ptr<TES>, cell: Ptr, mode: u32, star
     let minutes = rest / 60_000;
     let rest = rest - minutes * 60_000;
     let seconds = rest / 1000;
-    let loading = after.wrapping_sub(before) as f64 / e.mem.f64(MILLISECONDS_PER_SECOND);
+    let loading =
+        (x87_step(after.wrapping_sub(before) as f64) / e.mem.f64(MILLISECONDS_PER_SECOND)).value();
     if typed_call!(
         crate::game_update::FAMILY,
         0x0042_5fd0,
@@ -2346,7 +2374,11 @@ pub fn tes_test_cell(e: &mut Engine, _this: Ptr<TES>, cell: Ptr, mode: u32, star
     );
     if (4..=5).contains(&mode) {
         let save_load: u32 = e.global(SAVE_LOAD_GAME);
-        e.call(0x0086_1f20, &args![save_load, mode]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0086_1f20,
+            crate::forms::save_diagnostics::test_all_cells(e, Ptr::new(save_load), mode)
+        );
     }
 }
 

@@ -14,8 +14,6 @@ use engine_core::{args, entry, typed_call, AbiFn, Engine};
 /// A virtual thunk (`00c89720`, `this`): jumps through vtable slot 0x94; the engine map names
 /// it `bhkCharacterProxy::UnMarkRead`.
 const THUNK_SLOT_94: u32 = 0x00c8_9720;
-/// `004a3f10` (thiscall, one word; unnamed).
-const SET_VALUE: u32 = 0x004a_3f10;
 /// The player pointer (`011dea3c`).
 const PLAYER_POINTER: u32 = 0x011d_ea3c;
 
@@ -69,7 +67,15 @@ fn store_velocity_and_unit_w(e: &mut Engine, this: Ptr, entry: u32, block: u32) 
         0x0080_7080,
         bhk_character_proxy_get_hk_linear_velocity(e, this)
     );
-    e.call(SET_VALUE, &args![entry.wrapping_add(0x10), velocity]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3f10,
+        crate::cell_refs::decal_picks::fn_004a3f10(
+            e,
+            crate::word_as(entry.wrapping_add(0x10)),
+            crate::word_as(velocity)
+        )
+    );
     let vector = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::cell_refs::FAMILY,
         0x0055_32a0,
@@ -83,7 +89,15 @@ fn store_velocity_and_unit_w(e: &mut Engine, this: Ptr, entry: u32, block: u32) 
         )
     ))
     .u32();
-    e.call(SET_VALUE, &args![entry, vector]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3f10,
+        crate::cell_refs::decal_picks::fn_004a3f10(
+            e,
+            crate::word_as(entry),
+            crate::word_as(vector)
+        )
+    );
 }
 
 // Typed from 00806f20

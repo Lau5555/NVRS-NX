@@ -59,6 +59,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 use super::extradatalist::{list_item, list_next};
 use crate::types::NiTMap;
@@ -1208,7 +1209,7 @@ pub fn item_change_get_item_health(e: &mut Engine, this: Ptr<ItemChange>, as_per
             let cap: f32 = e.global(HUNDRED_FLOAT);
             let limited = e.call(FLOAT_MIN, &args![cap, ratio]).f32();
             let hundred: f64 = e.global(HUNDRED_DOUBLE);
-            return (limited as f64 * hundred) as f32;
+            return (x87_step(limited as f64) * hundred).single();
         }
     }
     if as_percent {
@@ -1230,7 +1231,7 @@ pub fn tes_object_weap_get_form_health(e: &mut Engine, this: Ptr, with_mods: u8)
             .call(0x004b_cf60, &args![this, MOD_EFFECT_HEALTH, 0u8])
             .f32();
         let health = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, health_form));
-        let total = health as f64 + bonus as f64;
+        let total = (x87_step(health as f64) + bonus as f64).value();
         float_to_int(e, total)
     } else {
         typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, health_form))
@@ -1466,7 +1467,7 @@ pub fn item_change_get_item_value(e: &mut Engine, this: Ptr<ItemChange>) -> f32 
 pub fn fn_004bd510(e: &mut Engine, value: f32, step: f32) -> f32 {
     let quotient = (value as f64 / step as f64) as f32;
     let whole = float_to_int(e, quotient as f64);
-    let fraction = quotient as f64 - whole as f64;
+    let fraction = (x87_step(quotient as f64) - whole as f64).value();
     let half: f64 = e.global(HALF_DOUBLE);
     // `fcomp`; the carry is only left out when the fraction is below 0.5.
     let carry = if fraction < half { 0 } else { 1 };
@@ -1859,7 +1860,7 @@ pub fn fn_004be060(e: &mut Engine, this: Ptr) -> f32 {
 pub fn fn_004be080(e: &mut Engine, this: Ptr) -> f32 {
     let rating = e.mem.u16(this.addr() + ARMOR_RATING);
     let hundred: f64 = e.global(HUNDRED_DOUBLE);
-    (rating as f64 / hundred) as f32
+    (x87_step(rating as f64) / hundred).single()
 }
 
 // Translated from 004be0b0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2617,7 +2618,7 @@ pub fn fn_004bf4b0(e: &mut Engine, this: Ptr<InventoryChanges>, hot_key: i32) ->
                     let key = e.call(EXTRA_GET_HOT_KEY, &args![extra]).u8() as i8;
                     if key as i32 == hot_key {
                         if iterator != 0 {
-                            oei_fast_inventory_iterator_scalar_deleting_destructor(e, iterator, 1);
+                            e.call(0x004b_f630, &args![iterator, 1u32]);
                         }
                         return item;
                     }
@@ -2630,7 +2631,7 @@ pub fn fn_004bf4b0(e: &mut Engine, this: Ptr<InventoryChanges>, hot_key: i32) ->
             }
         }
         if iterator != 0 {
-            oei_fast_inventory_iterator_scalar_deleting_destructor(e, iterator, 1);
+            e.call(0x004b_f630, &args![iterator, 1u32]);
         }
         0
     })
@@ -2704,7 +2705,7 @@ pub fn fn_004bf660(e: &mut Engine, this: Ptr<InventoryChanges>, low: i32, high: 
         }
     }
     if iterator != 0 {
-        oei_fast_inventory_iterator_scalar_deleting_destructor(e, iterator, 1);
+        e.call(0x004b_f630, &args![iterator, 1u32]);
     }
     array
 }
@@ -3981,10 +3982,12 @@ pub fn fn_004c1c90(
                             .inline_helper()
                             .call(0x004b_cf60, &args![base, MOD_EFFECT_HEALTH, 0u8])
                             .f32();
-                        health = truncate_to_low_word(health as f64 + bonus as f64);
+                        health =
+                            truncate_to_low_word((x87_step(health as f64) + bonus as f64).value());
                     }
-                    let scaled =
-                        truncate_to_low_word(health as f64 * e.global::<f64>(NEAR_FULL_HEALTH));
+                    let scaled = truncate_to_low_word(
+                        (x87_step(health as f64) * e.global::<f64>(NEAR_FULL_HEALTH)).value(),
+                    );
                     health = e
                         .call(UNSIGNED_MINIMUM, &args![scaled, health.wrapping_sub(1)])
                         .u32();
@@ -4018,8 +4021,9 @@ pub fn fn_004c1c90(
                 let base = reference_base_form(e, reference);
                 let health_form = base_health_form(e, base);
                 let health = e.vcall(health_form, 0x10, &args![]).u32();
-                let scaled =
-                    truncate_to_low_word(health as f64 / e.global::<f64>(NEAR_FULL_HEALTH));
+                let scaled = truncate_to_low_word(
+                    (x87_step(health as f64) / e.global::<f64>(NEAR_FULL_HEALTH)).value(),
+                );
                 let health = e
                     .call(UNSIGNED_MINIMUM, &args![scaled, health.wrapping_sub(1)])
                     .u32();
@@ -8465,7 +8469,7 @@ fn run_form_scripts(
 /// popped (the entry's list being cleared and deleted when that empties it).
 fn trim_extra_lists(e: &mut Engine, entry: u32, total: u32) {
     let mut list = e.mem.u32(entry);
-    if list == 0 || list_item(e, list) == 0 {
+    if list == 0 {
         return;
     }
     while total < e.call(LIST_COUNT_NONNULL, &args![list]).u32() {
@@ -10061,7 +10065,7 @@ pub fn fn_004d0900(e: &mut Engine, this: Ptr<InventoryChanges>, with_mods: u8) -
         if !e.vcall(form, FORM_EXCLUDED_SLOT, &args![]).bool() {
             let mut weight;
             if form_type_of(e, form) == FORM_TYPE_WEAPON && entry != 0 {
-                let with_mod = item_change_has_mod_effect_active_ov2(e, Ptr::new(entry), 4);
+                let with_mod = e.call(0x004b_da70, &args![entry, 4u32]).bool();
                 weight = e
                     .inline_helper()
                     .call(0x004b_e380, &args![form, with_mod as u8])
@@ -10081,14 +10085,14 @@ pub fn fn_004d0900(e: &mut Engine, this: Ptr<InventoryChanges>, with_mods: u8) -
             let object = list_item(e, node);
             let count = e.mem.u32(object) as i32;
             if entry == 0 {
-                total = (count as f64 * weight as f64 + total as f64) as f32;
+                total = (x87_step(count as f64) * weight as f64 + total as f64).single();
             } else {
                 let number = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, entry))
                     .into_ret()
                     .i32()
                     .wrapping_add(count);
                 if number != 0 {
-                    total = (number as f64 * weight as f64 + total as f64) as f32;
+                    total = (x87_step(number as f64) * weight as f64 + total as f64).single();
                 }
             }
         }
@@ -10115,7 +10119,7 @@ pub fn fn_004d0900(e: &mut Engine, this: Ptr<InventoryChanges>, with_mods: u8) -
             }
             if form_type_of(e, form) == FORM_TYPE_WEAPON {
                 is_weapon = true;
-                let with_mod = item_change_has_mod_effect_active_ov2(e, Ptr::new(entry), 4);
+                let with_mod = e.call(0x004b_da70, &args![entry, 4u32]).bool();
                 mod_weight = e
                     .inline_helper()
                     .call(0x004b_e380, &args![form, with_mod as u8])
@@ -10173,8 +10177,9 @@ pub fn fn_004d0900(e: &mut Engine, this: Ptr<InventoryChanges>, with_mods: u8) -
                         }
                         cursor = list_next(e, cursor);
                     }
-                    weight = (count.wrapping_sub(modded) as f64 * weight as f64
-                        + modded as f64 * mod_weight as f64) as f32;
+                    weight = (x87_step(count.wrapping_sub(modded) as f64) * weight as f64
+                        + x87_step(modded as f64) * mod_weight as f64)
+                        .single();
                 } else if is_weapon {
                     weight = (count as f64 * weight as f64) as f32;
                 }
@@ -10187,7 +10192,7 @@ pub fn fn_004d0900(e: &mut Engine, this: Ptr<InventoryChanges>, with_mods: u8) -
                     count -= 1;
                 }
                 if count > 0 && !is_weapon {
-                    total = (count as f64 * weight as f64 + total as f64) as f32;
+                    total = (x87_step(count as f64) * weight as f64 + total as f64).single();
                 } else if count != 0 {
                     total = (total as f64 + weight as f64) as f32;
                 }
@@ -10331,7 +10336,7 @@ pub fn fn_004d1180(e: &mut Engine, this: Ptr<InventoryChanges>, actor: u32) -> f
         {
             let mut weight;
             if form_type_of(e, form) == FORM_TYPE_WEAPON {
-                let with_mod = item_change_has_mod_effect_active_ov2(e, Ptr::new(entry), 4);
+                let with_mod = e.call(0x004b_da70, &args![entry, 4u32]).bool();
                 weight = e
                     .inline_helper()
                     .call(0x004b_e380, &args![form, with_mod as u8])
@@ -10366,7 +10371,7 @@ pub fn fn_004d1180(e: &mut Engine, this: Ptr<InventoryChanges>, actor: u32) -> f
                     }
                 }
             }
-            total = (count as f64 * weight as f64 + total as f64) as f32;
+            total = (x87_step(count as f64) * weight as f64 + total as f64).single();
         }
         node = list_next(e, node);
     }
@@ -11957,7 +11962,7 @@ fn for_each_fast_item(
     this: Ptr<InventoryChanges>,
     mut visit: impl FnMut(&mut Engine, u32) -> bool,
 ) {
-    let iterator = inventory_changes_start_oei_fast_inventory_iteration(e, this);
+    let iterator = e.call(START_FAST_ITERATION, &args![this]).u32();
     loop {
         let item = e
             .call(0x004c_a330, &engine_core::args![this, iterator])
@@ -11970,7 +11975,7 @@ fn for_each_fast_item(
         }
     }
     if iterator != 0 {
-        oei_fast_inventory_iterator_scalar_deleting_destructor(e, iterator, 1);
+        e.call(0x004b_f630, &args![iterator, 1u32]);
     }
 }
 

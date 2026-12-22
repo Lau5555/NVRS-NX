@@ -63,6 +63,11 @@ fija sólo queda un 0,76 % del hilo principal en código traducido y
 `render_pass` ocupa un 46 % inclusivo. Para perfilar usar
 `NVSW_PERFIL_HOST=1`, no `perfil.txt`. Detalle en PLAN-HILO-PRINCIPAL.md.
 
+**b209 · Claude · 22/12/2026.** b208 + Phase `06c427623` (284 commits: #69, #103, #109 y el resto de las
+funciones; 47.513 de 47.770 nativas según Phase). Un conflicto (`mem.rs`) y tres adaptaciones. Repone las letras de la Switch en
+los avisos, tapadas por la tabla nativa de Phase desde b194. Sin medir. Análisis en
+[sincronización](upstream-sync.md).
+
 **b199 · Claude · 21/12/2026.** Diagnóstico de pipelines lentos sobre b198.
 Cada creación de wgpu-dk de al menos 50 ms deja `[pipe199]` en `log.txt`
 con SD, naga, turno de UAM, compilación, candados y objeto de deko3d.
@@ -149,6 +154,9 @@ Freebuff (`nv-rs-directo`, bloque 49) son **sólo de lectura**: se copia lo que 
 
 - **Un bloque = un cambio, una medición, un commit.** Lo que no mejora se apaga o se revierte.
   Este archivo guarda lo aprendido (bitácora al final).
+- **Antes de integrar una actualización de Phase, revisar cómo afecta al port** y qué partes conviene
+  actualizar o cambiar para el port (regla de Lauty, 22/12). Recién después, commit y CI. Pasos en
+  [upstream-sync.md](upstream-sync.md), «Revisión antes de integrar».
 - **Una compilación por vez**, siempre por `~/fnv/build-un-solo.sh`, con `systemd-inhibit` en las
   largas y `JOBS=1` (la PC tiene ~7 GB). Antes de compilar, `free -m`: con menos de 2,5 GB
   disponibles, esperar.

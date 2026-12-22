@@ -29,9 +29,6 @@ const TARGET_OBJECT: u32 = 0x1c;
 const ACTIVE_EFFECT_LIST: u32 = 0x20;
 
 const DESTRUCTOR_FLAG_OBJECT: u32 = 0x011c_3f2c;
-/// `TESObjectREFR::CleanUpTraps` (engine map, thiscall).
-/// `00717e50` (thiscall on `011e0e80`): the object whose lists are walked.
-const LISTS_OBJECT: u32 = 0x0071_7e50;
 const LISTS_OWNER: u32 = 0x011e_0e80;
 /// The RTTI type descriptors of `MobileObject` and `MagicProjectile`.
 const MOBILE_OBJECT_TYPE: u32 = 0x0118_4920;
@@ -235,7 +232,11 @@ pub fn non_actor_magic_caster_destroy(e: &mut Engine, this: Ptr) {
 /// (from the index `005de0f0` gives) of the object `00717e50` answers for `011e0e80`; then the
 /// player, when there is one, through `008c4f10`.
 pub fn drop_caster_from_holders(e: &mut Engine, this: Ptr) {
-    let lists = e.call(LISTS_OBJECT, &args![LISTS_OWNER]).u32();
+    let lists = engine_core::typed_call!(
+        engine_core::typed::shared::FAMILY,
+        0x0071_7e50,
+        engine_core::typed::shared::address_plus_4(e, LISTS_OWNER)
+    );
     let mut index = 0u32;
     while index
         < engine_core::typed_call!(

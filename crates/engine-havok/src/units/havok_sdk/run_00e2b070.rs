@@ -22,6 +22,7 @@
 //! arguments, in that order.
 
 use crate::x87::rsqrt_estimate;
+use engine_core::x87::x87_step;
 
 #[allow(unused_imports)]
 use crate::prelude::*;
@@ -733,14 +734,14 @@ pub fn fn_00e2d550(e: &mut Engine, this: Ptr, face: Ptr) -> Ptr {
                 let normal = load_vec(e, current);
                 let crossed = cross(d, normal);
                 let f = sum3(zip_with(crossed, p, |a, b| a * b));
-                let bound = f as f64 * f.abs() as f64;
-                let threshold = (d_squared as f64 * tiny) as f32;
+                let bound = (x87_step(f as f64) * f.abs() as f64).value();
+                let threshold = (x87_step(d_squared as f64) * tiny).single();
                 if threshold as f64 > bound {
                     let neighbour = e.mem.u32(e.mem.u32(slot + 8) + 0xc);
                     let own = e.mem.f32(face.addr() + 0x40);
                     let theirs = e.mem.f32(neighbour + 0x40);
                     let positive = 0.0 < own;
-                    let nearer = own as f64 * nine_tenths > theirs as f64;
+                    let nearer = (x87_step(own as f64) * nine_tenths).value() > theirs as f64;
                     if !positive || !nearer {
                         excluded = e.mem.u32(current + 0x18 + 0x10 * slot_index);
                         done = e.mem.u32(neighbour + 0x44) == 3;
@@ -876,7 +877,7 @@ pub fn fn_00e2db70(
         let half: f64 = e.global(HALF_DOUBLE);
         let mut step = 1.0f32;
         loop {
-            step = (step as f64 * shrink) as f32;
+            step = (x87_step(step as f64) * shrink).single();
             let d = load_vec(e, base + 0x60);
             let abs_x = d[0].abs();
             let abs_y = d[1].abs();
@@ -921,7 +922,7 @@ pub fn fn_00e2db70(
                     &args![shape_a, matrix, base + slot, shape_b, record],
                 );
             }
-            step = (step as f64 * half) as f32;
+            step = (x87_step(step as f64) * half).single();
             // `FCOM`: the loop goes on only while the step is above the limit.
             let limit: f32 = e.global(SMALL_STEP);
             let go_on = step > limit;

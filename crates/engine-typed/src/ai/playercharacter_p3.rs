@@ -16,6 +16,7 @@ use engine_core::abi::RetVal;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::x87::x87_quiet;
+use engine_core::x87::x87_step;
 use engine_core::{args, typed_call, Engine};
 
 image! {
@@ -172,14 +173,6 @@ const PERK_ENTRY_COMPARE: u32 = 0x005e_b550;
 
 const SHOW_MESSAGE: u32 = 0x0070_52f0;
 
-const PICKER_SET_BYTE_10: u32 = 0x0063_2d20;
-
-const PERK_RANK_CHANGED: u32 = 0x005e_b6a0;
-
-const PERK_ENTRY_TYPE: u32 = 0x0062_f2f0;
-
-const NODE_SET_COLLISION_OBJECT: u32 = 0x0062_bc90;
-
 // Typed from 009627f0
 pub fn fn_009627f0(e: &mut Engine, this: Ptr<PlayerCharacter>) {
     e.set(this, PlayerCharacter::bInsufficientChargeMessageShown, 0);
@@ -278,7 +271,7 @@ fn list_remove_item(e: &mut Engine, list: u32, item: u32) {
     });
 }
 
-fn copy_vector(e: &mut Engine, source: u32, destination: u32) {
+pub(crate) fn copy_vector(e: &mut Engine, source: u32, destination: u32) {
     for word in 0..3 {
         let value = e.mem.u32(source + word * 4);
         e.mem.set_u32(destination + word * 4, value);
@@ -364,7 +357,11 @@ pub fn fn_00962950(e: &mut Engine, this: Ptr<PlayerCharacter>, target: u32) -> b
     }
     if e.global::<u32>(PICKER_POINTER) == 0 {
         e.set_global(PICKER_POINTER, PICKER_OBJECT);
-        e.call(PICKER_SET_BYTE_10, &args![PICKER_OBJECT, 0u32]);
+        engine_core::typed_call!(
+            crate::env::FAMILY,
+            0x0063_2d20,
+            crate::env::cast::set_pick_mode(e, crate::word_as(PICKER_OBJECT), crate::word_as(0u32))
+        );
         typed_call!(
             FAMILY,
             0x00962cb0,
@@ -399,7 +396,7 @@ pub fn fn_00962950(e: &mut Engine, this: Ptr<PlayerCharacter>, target: u32) -> b
             super::actor_update::height(e, crate::word_as(player))
         ));
         let scale: f64 = e.global(EYE_HEIGHT_SCALE);
-        let raised = height * scale + f64::from(e.mem.f32(origin + 8));
+        let raised = (x87_step(height) * scale + f64::from(e.mem.f32(origin + 8))).value();
         e.mem.set_f32(origin + 8, to_float(raised));
         typed_call!(
             crate::interface::FAMILY,
@@ -523,7 +520,11 @@ fn attach_blend_collision_object(e: &mut Engine, wobble: u32, copy_from: u32) {
             )
         );
     }
-    e.call(NODE_SET_COLLISION_OBJECT, &args![wobble, object]);
+    engine_core::typed_call!(
+        crate::env::FAMILY,
+        0x0062_bc90,
+        crate::env::collision::set_collision(e, crate::word_as(wobble), crate::word_as(object))
+    );
 }
 
 // Typed from 00962de0
@@ -622,13 +623,14 @@ fn add_gun_wobble(e: &mut Engine, this: Ptr<PlayerCharacter>, frame: u32) {
                 (AIM_GLOBAL_Y, frame + WOBBLE_OFFSET_Y),
             ] {
                 let current = e.global::<f32>(global);
-                let difference = f64::from(current) - f64::from(e.mem.f32(offset));
+                let difference =
+                    (x87_step(f64::from(current)) - f64::from(e.mem.f32(offset))).value();
                 let frame_time = typed_call!(
                     crate::scripts::FAMILY,
                     0x0084_d030,
                     crate::scripts::run::float_at_c(e, crate::word_as(FRAME_TIME_OBJECT))
                 );
-                let weighted = frame_time * difference;
+                let weighted = (x87_step(frame_time) * difference).value();
                 let rate = typed_call!(
                     crate::game_update::FAMILY,
                     0x0040_3e20,
@@ -640,7 +642,7 @@ fn add_gun_wobble(e: &mut Engine, this: Ptr<PlayerCharacter>, frame: u32) {
                 let rate = e.mem.f32(rate);
                 e.set_global(
                     global,
-                    to_float(f64::from(current) - f64::from(rate) * weighted),
+                    (x87_step(f64::from(current)) - x87_step(f64::from(rate)) * weighted).single(),
                 );
             }
             let x = e.global::<f32>(AIM_GLOBAL_X);
@@ -718,7 +720,7 @@ fn add_gun_wobble(e: &mut Engine, this: Ptr<PlayerCharacter>, frame: u32) {
                 0x0084_d030,
                 crate::scripts::run::float_at_c(e, crate::word_as(FRAME_TIME_OBJECT))
             );
-            let step = to_float(frame_time * f64::from(e.mem.f32(rate)));
+            let step = (x87_step(frame_time) * f64::from(e.mem.f32(rate))).single();
             if delta != 0.0 {
                 let magnitude = f64::from(typed_call!(
                     crate::pathing::FAMILY,
@@ -1018,15 +1020,17 @@ pub fn fn_00963790(e: &mut Engine, this: Ptr<PlayerCharacter>, perk: u32, rank: 
         if data != 0 && e.mem.u32(data) == perk {
             let old_rank = e.mem.u8(data + 4);
             if old_rank != rank {
-                e.call(
-                    PERK_RANK_CHANGED,
-                    &args![
-                        perk,
-                        this,
-                        u32::from(old_rank),
-                        u32::from(rank),
-                        u32::from(companion)
-                    ],
+                engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x005e_b6a0,
+                    crate::forms::perk::apply_ranks(
+                        e,
+                        crate::word_as(perk),
+                        crate::word_as(this),
+                        crate::word_as(u32::from(old_rank)),
+                        crate::word_as(u32::from(rank)),
+                        crate::word_as(u32::from(companion))
+                    )
                 );
                 e.mem.set_u8(data + 4, rank);
                 if companion == 0 {
@@ -1061,9 +1065,17 @@ pub fn fn_00963790(e: &mut Engine, this: Ptr<PlayerCharacter>, perk: u32, rank: 
             crate::forms::unplaced_a_005::prepend(e, list, cell);
         }
     });
-    e.call(
-        PERK_RANK_CHANGED,
-        &args![perk, this, 0u32, u32::from(rank), u32::from(companion)],
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x005e_b6a0,
+        crate::forms::perk::apply_ranks(
+            e,
+            crate::word_as(perk),
+            crate::word_as(this),
+            crate::word_as(0u32),
+            crate::word_as(u32::from(rank)),
+            crate::word_as(u32::from(companion))
+        )
     );
     if companion == 0 {
         typed_call!(
@@ -1120,7 +1132,11 @@ fn perk_entry_type(e: &mut Engine, form: Ptr) -> Option<u8> {
     if form.addr() == 0 || e.vcall(form.addr(), 0x10, &args![]).u32() != 2 {
         return None;
     }
-    let kind = e.call(PERK_ENTRY_TYPE, &args![form]).u8();
+    let kind = engine_core::typed_call!(
+        crate::env::FAMILY,
+        0x0062_f2f0,
+        crate::env::water::listener_enabled(e, form)
+    );
     (kind < PERK_ENTRY_LIST_COUNT).then_some(kind)
 }
 
@@ -1319,8 +1335,6 @@ const VATS_TARGET_POINTER: u32 = 0x011f_21cc;
 
 const NOTES_LIST_OFFSET: u32 = 0x5e4;
 
-const LIST_COUNT: u32 = 0x005a_e380;
-
 const IMAGE_SPACE_DOF_TRIGGER: u32 = 0x0052_a150;
 
 const IRON_SIGHTS_ACTIVE: u32 = 0x011f_9423;
@@ -1328,8 +1342,6 @@ const IRON_SIGHTS_ACTIVE: u32 = 0x011f_9423;
 const ANIMATION_HOLDER_GET_GROUP: u32 = 0x0043_01b0;
 
 const LOG_WARNING: u32 = 0x005b_5e40;
-
-const STRING_FORMAT: u32 = 0x0040_6f60;
 
 const SHOW_HUD_MESSAGE: u32 = 0x0070_3c00;
 
@@ -1340,12 +1352,6 @@ const NULL_NOTE_WARNING: u32 = 0x0108_b400;
 const NOTE_ADDED_SOUND: u32 = 0x0108_4dd4;
 
 const TYPE_BGS_TERMINAL: u32 = 0x0118_9ebc;
-
-const TERMINAL_IS_UNLOCKED: u32 = 0x0050_1ae0;
-
-const TERMINAL_IS_LOCKED_OUT: u32 = 0x0050_1990;
-
-const TERMINAL_IS_HACK_ELIGIBLE: u32 = 0x0050_1760;
 
 const ACTOR_VALUE_GET_CLAMPED: u32 = 0x0066_ef50;
 
@@ -1523,8 +1529,12 @@ pub fn fn_00966a40(e: &mut Engine) -> f32 {
 
 // Typed from 00966a50
 pub fn fn_00966a50(e: &mut Engine, this: Ptr<PlayerCharacter>) -> u32 {
-    e.call(LIST_COUNT, &args![this.addr() + NOTES_LIST_OFFSET])
-        .u32()
+    engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x005a_e380,
+        crate::ai::vats::vats_get_count(e, crate::word_as(this.addr() + NOTES_LIST_OFFSET))
+    ))
+    .u32()
 }
 
 // Typed from 00966a70
@@ -1580,7 +1590,7 @@ pub fn player_character_add_note(e: &mut Engine, this: Ptr<PlayerCharacter>, not
                         crate::word_as(NOTE_FORMAT_SETTING)
                     )
                 );
-                e.call(STRING_FORMAT, &args![string, format, name]);
+                engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![string, format, name]); words string, format, name);
                 if show != 0 {
                     let text = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, string));
                     e.call(SHOW_HUD_MESSAGE, &args![text]);
@@ -1673,22 +1683,28 @@ pub fn player_character_get_terminal_access(
         crate::forms::FAMILY,
         0x0050_1870,
         crate::forms::methods::bgs_terminal_is_hacked(e, crate::word_as(terminal))
-    ) || e.call(TERMINAL_IS_UNLOCKED, &args![form, terminal]).bool()
-    {
+    ) || engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0050_1ae0,
+        crate::forms::terminal::is_unlocked(e, crate::word_as(form), crate::word_as(terminal))
+    ) {
         return 1;
     }
-    if e.call(TERMINAL_IS_LOCKED_OUT, &args![terminal]).bool()
-        || engine_core::abi::RetVal::into_ret(typed_call!(
-            crate::forms::FAMILY,
-            0x0050_1a30,
-            crate::forms::components::bgs_terminal_get_raw_difficulty(
-                e,
-                crate::word_as(form),
-                crate::word_as(terminal)
-            )
-        ))
-        .u32()
-            == 5
+    if engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0050_1990,
+        crate::forms::terminal::is_locked_out(e, crate::word_as(terminal))
+    ) || engine_core::abi::RetVal::into_ret(typed_call!(
+        crate::forms::FAMILY,
+        0x0050_1a30,
+        crate::forms::components::bgs_terminal_get_raw_difficulty(
+            e,
+            crate::word_as(form),
+            crate::word_as(terminal)
+        )
+    ))
+    .u32()
+        == 5
     {
         return 2;
     }
@@ -1696,9 +1712,16 @@ pub fn player_character_get_terminal_access(
     let skill = e
         .call(ACTOR_VALUE_GET_CLAMPED, &args![owner, 0x28u32])
         .f32();
-    if e.call(TERMINAL_IS_HACK_ELIGIBLE, &args![form, terminal, skill])
-        .bool()
-    {
+    if engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0050_1760,
+        crate::forms::terminal::is_hack_eligible(
+            e,
+            crate::word_as(form),
+            crate::word_as(terminal),
+            crate::word_as(skill)
+        )
+    ) {
         3
     } else {
         4
@@ -2228,8 +2251,6 @@ const MENU_BUTTON_HOLD_SETTING: u32 = 0x011c_d098;
 
 const MENU_MODE_BUTTON_FIRED: u32 = 0x011e_0d70;
 
-const PIPBOY_SHOW_LIGHT_EFFECT: u32 = 0x007f_a310;
-
 const PLAYER_HAS_CONTROL_BITS: u32 = 0x005a_03f0;
 
 const PIPBOY_LIGHT_ON_SOUND: u32 = 0x0108_b444;
@@ -2244,14 +2265,14 @@ fn approach_image_space(
     limit: f32,
 ) -> f32 {
     let rate = setting_float(e, rate_setting);
-    let per_second = 1.0 / f64::from(rate);
+    let per_second = (x87_step(1.0) / f64::from(rate)).value();
     let frame = engine_core::abi::RetVal::into_ret(typed_call!(
         crate::scripts::FAMILY,
         0x0084_d030,
         crate::scripts::run::float_at_c(e, crate::word_as(FRAME_TIME_OBJECT))
     ))
     .f32();
-    let step = to_float(f64::from(frame) * per_second);
+    let step = (x87_step(f64::from(frame)) * per_second).single();
     let moved = if current < target {
         to_float(f64::from(current) + f64::from(step))
     } else {
@@ -2503,13 +2524,17 @@ fn play_ui_sound(e: &mut Engine, name: u32) {
     });
 }
 
-fn show_pipboy_light_effect(e: &mut Engine, a: u32, b: u32, c: u32) {
+fn show_pipboy_light_effect(e: &mut Engine, third_person: u8, on: u8, store: u8) {
     let pipboy = typed_call!(
         crate::interface::FAMILY,
         0x0070_5990,
         crate::interface::interface_cpp::interface_get_pipboy(e)
     );
-    e.call(PIPBOY_SHOW_LIGHT_EFFECT, &args![pipboy, a, b, c]);
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x007f_a310,
+        crate::interface::pipboy::show_light(e, crate::word_as(pipboy), third_person, on, store)
+    );
 }
 
 fn light_target(e: &mut Engine) -> u32 {
@@ -2701,8 +2726,6 @@ fn copy_words(e: &mut Engine, source: u32, destination: u32, words: u32) {
 
 const ZERO_VECTOR: u32 = 0x011f_426c;
 
-const NODE_GET_POSITION: u32 = 0x0062_bfb0;
-
 const MATRIX_INVERSE: u32 = 0x004b_45b0;
 
 const PROJECTILE_LINE_OF_SIGHT: u32 = 0x009a_6e90;
@@ -2760,11 +2783,11 @@ fn wrap_angle(e: &mut Engine, angle: f32) -> f32 {
     let turn: f64 = e.global(TWO_PI_DOUBLE);
     let mut angle = angle;
     while f64::from(angle) < low {
-        angle = to_float(f64::from(angle) + turn);
+        angle = (x87_step(f64::from(angle)) + turn).single();
     }
     let high: f64 = e.global(PI_DOUBLE);
     while f64::from(angle) > high {
-        angle = to_float(f64::from(angle) - turn);
+        angle = (x87_step(f64::from(angle)) - turn).single();
     }
     angle
 }
@@ -3056,9 +3079,16 @@ fn aim_offsets_in_frame(
                     crate::dispatch::form_words::byte_at_4(e, crate::word_as(actor))
                 )) != 0x3e
             {
-                let point = e
-                    .call(NODE_GET_POSITION, &args![f.at(0xffff_fec8), node])
-                    .u32();
+                let point = engine_core::typed_call!(
+                    crate::env::FAMILY,
+                    0x0062_bfb0,
+                    crate::env::collision::local_point(
+                        e,
+                        crate::word_as(f.at(0xffff_fec8)),
+                        crate::word_as(node)
+                    )
+                )
+                .addr();
                 copy_words(e, point, vec_z, 3);
             }
             if actor != 0
@@ -3149,15 +3179,15 @@ fn aim_offsets_in_frame(
             let upper = setting_float(e, VATS_JITTER_UPPER_SETTING);
             let lower = setting_float(e, VATS_JITTER_LOWER_SETTING);
             let random = typed_call!(crate::forms::FAMILY, 0x0047_6b70, crate::forms::operations::random_float(e, crate::word_as(lower), crate::word_as(upper)); registers lower, upper).f64();
-            let radius = to_float(random * f64::from(radius));
+            let radius = (x87_step(random) * f64::from(radius)).single();
             let length = typed_call!(
                 crate::pathing::FAMILY,
                 0x0045_7990,
                 crate::pathing::point::length(e, crate::word_as(vec_v))
             );
-            let squares = to_float(
-                f64::from(radius) * f64::from(radius) + f64::from(length) * f64::from(length),
-            );
+            let squares = (x87_step(f64::from(radius)) * f64::from(radius)
+                + x87_step(f64::from(length)) * f64::from(length))
+            .single();
             let hypotenuse = typed_call!(
                 crate::pathing::FAMILY,
                 0x0045_79e0,
@@ -3170,9 +3200,11 @@ fn aim_offsets_in_frame(
                 crate::forms::operations::random_float(e, 0.0f32, crate::word_as(tau))
             );
             let cosine = typed_call!(crate::cell_refs::FAMILY, 0x004e_4470, crate::cell_refs::operations::teswater_query_2(e, crate::word_as(angle)); registers angle).f64();
-            jitter_heading = to_float(cosine * (f64::from(radius) / f64::from(hypotenuse)));
+            jitter_heading =
+                (x87_step(cosine) * (x87_step(f64::from(radius)) / f64::from(hypotenuse))).single();
             let sine = typed_call!(crate::cell_refs::FAMILY, 0x004e_44b0, crate::cell_refs::operations::teswater_query_3(e, crate::word_as(angle)); registers angle).f64();
-            jitter_pitch = to_float(sine * (f64::from(radius) / f64::from(hypotenuse)));
+            jitter_pitch =
+                (x87_step(sine) * (x87_step(f64::from(radius)) / f64::from(hypotenuse))).single();
         }
     } else {
         let targeted = typed_call!(FAMILY, 0x00963730, fn_00963730(e, this)).addr();
@@ -3308,7 +3340,7 @@ fn aim_offsets_in_frame(
                 );
                 let reference = aim_pitch(e, actor, vec_v);
                 let current = e.mem.f32(pitch_out);
-                pitch_raw = to_float(-reference - f64::from(current));
+                pitch_raw = (-x87_step(reference) - f64::from(current)).single();
             }
         } else {
             if use_angles {
@@ -3387,7 +3419,7 @@ fn aim_offsets_in_frame(
         setting_float(e, AIM_LIMIT_DEFAULT_SETTING)
     };
     let degrees: f64 = e.global(DEGREES_TO_RADIANS);
-    limit = to_float(f64::from(limit) * degrees);
+    limit = (x87_step(f64::from(limit)) * degrees).single();
     heading_delta = clamp_symmetric(heading_delta, limit);
     pitch_delta = clamp_symmetric(pitch_delta, limit);
     let weapon = current_weapon(e, this);
@@ -3412,7 +3444,7 @@ fn aim_offsets_in_frame(
                 )
             );
             let angle = typed_call!(crate::forms::FAMILY, 0x004b_13c0, crate::forms::operations::get_z_angle_from_vector(e, crate::word_as(column)); registers column).f64();
-            heading_delta = to_float(angle + f64::from(heading_delta));
+            heading_delta = (x87_step(angle) + f64::from(heading_delta)).single();
             let z = e.mem.f32(f.at(0xffff_ff00));
             let arc = f64::from(engine_core::typed_call!(
                 crate::scene::FAMILY,
@@ -3453,9 +3485,9 @@ fn aim_offsets_in_frame(
                     0.0
                 };
                 let spread = setting_float(e, MULTI_PROJECTILE_SPREAD_SETTING);
-                heading_delta = to_float(
-                    f64::from(spread) * f64::from(heading_extra) + f64::from(heading_delta),
-                );
+                heading_delta = (x87_step(f64::from(spread)) * f64::from(heading_extra)
+                    + f64::from(heading_delta))
+                .single();
                 let pitch_extra = if actor != 0 {
                     typed_call!(
                         crate::cell_refs::FAMILY,
@@ -3469,15 +3501,16 @@ fn aim_offsets_in_frame(
                     0.0
                 };
                 let spread = setting_float(e, MULTI_PROJECTILE_SPREAD_SETTING);
-                pitch_delta =
-                    to_float(f64::from(spread) * f64::from(pitch_extra) + f64::from(pitch_delta));
+                pitch_delta = (x87_step(f64::from(spread)) * f64::from(pitch_extra)
+                    + f64::from(pitch_delta))
+                .single();
             }
         }
     }
     if in_vats_target && e.mem.u8(vats_action + 4) == 0 {
         let degrees: f64 = e.global(DEGREES_TO_RADIANS);
         let jitter_limit =
-            to_float(f64::from(setting_float(e, VATS_JITTER_LIMIT_SETTING)) * degrees);
+            (x87_step(f64::from(setting_float(e, VATS_JITTER_LIMIT_SETTING))) * degrees).single();
         jitter_heading = clamp_symmetric(jitter_heading, jitter_limit);
         jitter_pitch = clamp_symmetric(jitter_pitch, jitter_limit);
         heading_delta = to_float(f64::from(heading_delta) + f64::from(jitter_heading));
@@ -3547,7 +3580,7 @@ fn find_clear_shot(e: &mut Engine, f: Frame, actor: u32, vats_action: u32) {
         crate::pathing::point::root(e, crate::word_as(scaled))
     );
     let reach = typed_call!(FAMILY, 0x009669c0, fn_009669c0(e, Ptr::new(actor)));
-    let end = to_float(f64::from(reach) * e.global::<f64>(SCALE_ONE_AND_A_QUARTER));
+    let end = (x87_step(f64::from(reach)) * e.global::<f64>(SCALE_ONE_AND_A_QUARTER)).single();
     let mut found = 0.0f32;
     let mut pass = 1i32;
     while f64::from(found) == 0.0 && pass < 2 {
@@ -3555,7 +3588,8 @@ fn find_clear_shot(e: &mut Engine, f: Frame, actor: u32, vats_action: u32) {
         while f64::from(found) == 0.0 && end >= step {
             let lift: f64 = e.global(AIM_LIFT);
             let z = e.mem.f32(vec_v + 8);
-            e.mem.set_f32(vec_v + 8, to_float(f64::from(z) + lift));
+            e.mem
+                .set_f32(vec_v + 8, (x87_step(f64::from(z)) + lift).single());
             let multiplier = typed_call!(FAMILY, 0x00966a40, fn_00966a40(e));
             let zero = [
                 e.mem.u32(ZERO_VECTOR),
@@ -3605,7 +3639,8 @@ fn find_clear_shot(e: &mut Engine, f: Frame, actor: u32, vats_action: u32) {
                 found = to_float(f64::from(step) / f64::from(reach));
             }
             let fraction: f64 = e.global(STEP_FRACTION);
-            step = to_float((f64::from(end) - f64::from(start)) * fraction + f64::from(step));
+            step = ((x87_step(f64::from(end)) - f64::from(start)) * fraction + f64::from(step))
+                .single();
         }
         pass += 1;
     }

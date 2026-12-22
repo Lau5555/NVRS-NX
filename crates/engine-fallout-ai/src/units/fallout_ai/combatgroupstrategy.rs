@@ -29,6 +29,7 @@
 use crate::prelude::*;
 use crate::units::crt::glue::alloca16_esp;
 use crate::units::fallout_ai::combatgroup::{CombatGroup, CombatGroupData};
+use engine_core::x87::x87_step;
 
 /// Takes a byte count and returns a heap block or null (cdecl; the game's
 /// `new`).
@@ -672,10 +673,10 @@ pub fn combat_group_strategy_flank_execute(
     let limit: f64 = e.global(FLANK_RANGED_SHARE);
     let mut flankers = 0u32;
     if share as f64 > limit {
-        flankers = fistp_truncate_low((share as f64 - limit) * ranged as f64);
+        flankers = fistp_truncate_low(((x87_step(share as f64) - limit) * ranged as f64).value());
     }
     if flankers != 0 {
-        combat_group_data_sort_ranged_members(e, data);
+        e.call(0x0099_0640, &args![data]);
         let mut index = ranged.wrapping_sub(flankers);
         while index < ranged {
             let entry = e.call(0x0099_0aa0, &engine_core::args![data, index]).u32();

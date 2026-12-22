@@ -51,7 +51,11 @@ pub fn playercharacter_start_aim(e: &mut Engine, this: Ptr) {
 pub fn ni_t_map_base_destruct(e: &mut Engine, this: Ptr) {
     const FORM_DATA_MAP_VTABLE: u32 = 0x0107_eba8;
     e.mem.set_u32(this.addr(), FORM_DATA_MAP_VTABLE);
-    e.call(0x0043_8af0, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     engine_core::typed_call!(
         super::FAMILY,
         0x0084_44d0,
@@ -63,7 +67,11 @@ pub fn ni_t_map_base_destruct(e: &mut Engine, this: Ptr) {
 pub fn ni_t_map_base_destruct_2(e: &mut Engine, this: Ptr) {
     const FORMS_MAP_MAP_VTABLE: u32 = 0x0107_ebc8;
     e.mem.set_u32(this.addr(), FORMS_MAP_MAP_VTABLE);
-    e.call(0x0043_8af0, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     engine_core::typed_call!(
         super::FAMILY,
         0x0084_4660,
@@ -791,7 +799,11 @@ pub fn lip_task_cancel(e: &mut Engine, this: Ptr, state: u32, second: u32) {
 pub fn middlehighprocess_invoke_slot(e: &mut Engine, this: Ptr, source: u32) {
     const SLOT: u32 = 0xc;
     let actor = e.vcall(source, SLOT, &args![]).u32();
-    e.call(0x0091_3a20, &args![this, actor]);
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0091_3a20,
+        crate::ai::middle_high_process::fn_00913a20(e, crate::word_as(this), crate::word_as(actor))
+    );
 }
 
 // Typed from 00914b40
@@ -937,7 +949,17 @@ pub fn middle_high_process_set_weapon_drawn(e: &mut Engine, this: Ptr, actor: u3
 pub fn middle_high_process_process_accompany_one_hour(e: &mut Engine, this: Ptr, actor: u32) {
     const ACCOMPANY_SECONDS: u32 = 0x0108_4838;
     let seconds = engine_core::x87::x87_quiet(e.mem.f32(ACCOMPANY_SECONDS));
-    e.call(0x0091_d3c0, &args![this, actor, seconds.to_bits(), 1u8]);
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0091_d3c0,
+        crate::ai::middle_high_process::middle_high_process_process_follow_one_hour(
+            e,
+            crate::word_as(this),
+            crate::word_as(actor),
+            crate::word_as(seconds.to_bits()),
+            crate::word_as(1u8)
+        )
+    );
 }
 
 // Typed from 009185e0
@@ -1011,7 +1033,16 @@ pub fn middle_high_process_set_target(e: &mut Engine, this: Ptr, target: u32) {
                     crate::forms::package::should_reserve_target(e, crate::word_as(package))
                 )
             {
-                let index = e.call(0x0056_82c0, &args![target, 1u32]).u32();
+                let index = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0056_82c0,
+                    crate::cell_refs::object_refr_p2::tes_object_refr_get_first_free_marker_index(
+                        e,
+                        crate::word_as(target),
+                        crate::word_as(1u32)
+                    )
+                ))
+                .u32();
                 e.mem.set_u32(p + FIELD_1A8, index);
                 let index = e.mem.u32(p.wrapping_add(ARGUMENT_2));
                 engine_core::typed_call!(
@@ -1134,7 +1165,16 @@ pub fn middle_high_process_reload_dynamic_idle_on_1st_person(
         e.vcall(p, SLOT, &args![actor, 1u32, reference, marker]);
         let manager = e.mem.u32(IDLE_MANAGER);
         let reference = e.mem.u32(p.wrapping_add(ARGUMENT));
-        let idle = e.call(0x0060_0950, &args![manager, actor, reference]).u32();
+        let idle = engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0060_0950,
+            crate::forms::idle_manager::idle_to_play(
+                e,
+                crate::word_as(manager),
+                crate::word_as(actor),
+                crate::word_as(reference)
+            )
+        );
         let reference = e.mem.u32(p.wrapping_add(ARGUMENT));
         let marker = u32::from(e.mem.u8(p + FIELD_144));
         e.vcall(p, SLOT, &args![actor, ARGUMENT_2, reference, marker]);
@@ -1356,7 +1396,14 @@ pub fn player_character_request_position_player(e: &mut Engine, this: Ptr, reque
         0x0045_1530,
         crate::game_update::frame::tes_running_cell_tests(e, crate::word_as(tes))
     ) {
-        e.call(0x0093_bea0, &args![this]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0093_bea0,
+            crate::ai::player_character::player_character_handle_position_player_request(
+                e,
+                crate::word_as(this)
+            )
+        );
     }
 }
 
@@ -1411,9 +1458,31 @@ pub fn playercharacter_update_game_timer(e: &mut Engine, this: Ptr, mode: i32, f
         }
         let player = e.mem.u32(PLAYER_SINGLETON);
         engine_core::typed_call!(super::FAMILY, 0x0095_f530, playercharacter_invoke_uc_controls_disabled(e, crate::word_as(player), 0u8, crate::word_as(ARGUMENT)); words player, 0u32, ARGUMENT);
-        e.call(0x009c_8950, &args![VATS_OBJECT, 0u32, 1u32]);
-        e.call(0x009c_6ba0, &args![VATS_OBJECT]);
-        e.call(0x009c_6c30, &args![VATS_OBJECT, 0u32, 1u32]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x009c_8950,
+            crate::ai::vats::vats_quit_vats_playback(
+                e,
+                crate::word_as(VATS_OBJECT),
+                crate::word_as(0u32),
+                crate::word_as(1u32)
+            )
+        );
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x009c_6ba0,
+            crate::ai::vats::vats_clear_data(e, crate::word_as(VATS_OBJECT))
+        );
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x009c_6c30,
+            crate::ai::vats::vats_set_mode(
+                e,
+                crate::word_as(VATS_OBJECT),
+                crate::word_as(0u32),
+                crate::word_as(1u32)
+            )
+        );
         e.mem.set_u8(GLOBAL, 1);
     }
     e.mem
@@ -1469,14 +1538,31 @@ pub fn actor_value_owner_query_actor_value_owner_base(
 ) -> f32 {
     const ACTOR_VALUE_OWNER_BASE: u32 = 0xa4;
     let player = Ptr::<()>::new(this.addr().wrapping_sub(ACTOR_VALUE_OWNER_BASE));
-    e.call(0x0094_c3d0, &args![player, 0u32, actor_value]).f32()
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0094_c3d0,
+        crate::ai::player_character::fn_0094c3d0(
+            e,
+            crate::word_as(player),
+            crate::word_as(0u32),
+            crate::word_as(actor_value)
+        )
+    )
 }
 
 // Typed from 0094c680
 pub fn player_character_add_spell(e: &mut Engine, this: Ptr, spell: Ptr) -> u8 {
     let added = engine_core::typed_call!(super::FAMILY, 0x008c_32f0, super::actor_magic::add_spell(e, crate::word_as(this), crate::word_as(spell)); registers this, spell).u8();
     if added != 0 {
-        e.call(0x0094_c6c0, &args![this, spell]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0094_c6c0,
+            crate::ai::player_character_p2::player_character_spell_learned(
+                e,
+                crate::word_as(this),
+                crate::word_as(spell)
+            )
+        );
     }
     added
 }
@@ -1933,7 +2019,15 @@ pub fn combat_action_move_check_identical(
 
 // Typed from 0097bca0
 pub fn combat_action_move_execute(e: &mut Engine, _this: Ptr, controller: u32, word: u32) {
-    e.call(0x0097_bed0, &args![controller, word]);
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0097_bed0,
+        crate::ai::combat_action_move::combat_action_move_start_movement_procedure(
+            e,
+            crate::word_as(controller),
+            crate::word_as(word)
+        )
+    );
 }
 
 // Typed from 0097bfe0
@@ -2655,7 +2749,11 @@ pub fn ni_t_map_base_construct(e: &mut Engine, this: Ptr, hash_size: u32) -> Ptr
 pub fn ni_t_map_base_destruct_3(e: &mut Engine, this: Ptr) {
     const NI_TMAP_VTABLE: u32 = 0x0108_d104;
     e.mem.set_u32(this.addr(), NI_TMAP_VTABLE);
-    e.call(0x0043_8af0, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     engine_core::typed_call!(
         super::FAMILY,
         0x0098_3880,
@@ -2682,11 +2780,7 @@ pub fn combat_dialogue_manager_start_dialogue(
         0x0097_ae90,
         super::fields::combatactions_read_u32_at_bc(e, crate::word_as(controller))
     );
-    e.call(
-        0x0098_39b0,
-        &args![this, actor, word, dialogue_type, subtype, flag, controller],
-    )
-    .bool()
+    engine_core::typed_call!(super::FAMILY,0x0098_39b0,super::dialogue::start_line(e,crate::word_as(this),crate::word_as(actor),crate::word_as(word),crate::word_as(dialogue_type),crate::word_as(subtype),crate::word_as(flag),crate::word_as(controller)); words this, actor, word, dialogue_type, subtype, flag, controller)
 }
 
 // Typed from 009865b0
@@ -3022,7 +3116,17 @@ pub fn update_offset(e: &mut Engine, this: Ptr, capacity: u32, old_capacity: u32
     } else {
         let buffer = e.vcall(at, SLOT, &args![capacity]).u32();
         let old = e.mem.u32(at + FIELD_4);
-        e.call(0x0098_f960, &args![this, buffer, old, old_capacity]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0098_f960,
+            crate::ai::run_0098f840::fn_0098f960(
+                e,
+                crate::word_as(this),
+                crate::word_as(buffer),
+                crate::word_as(old),
+                crate::word_as(old_capacity)
+            )
+        );
         engine_core::typed_call!(
             crate::pathing::FAMILY,
             0x006a_8500,
@@ -3240,7 +3344,11 @@ pub fn combat_group_strategy_ambush_can_execute(
 // Typed from 00990ff0
 pub fn destruct(e: &mut Engine) {
     const COMBAT_MANAGER: u32 = 0x011f_1958;
-    e.call(0x0097_aa40, &args![]);
+    engine_core::typed_call!(
+        super::FAMILY,
+        0x0097_aa40,
+        super::combat_actions::release_actions(e)
+    );
     engine_core::typed_call!(
         crate::ai::FAMILY,
         0x0098_4a90,
@@ -3310,7 +3418,11 @@ pub fn combat_timer_construct(e: &mut Engine, this: Ptr) -> Ptr {
             engine_core::Ptr::new(0)
         )
     );
-    e.call(0x0099_11c0, &args![this]);
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0099_11c0,
+        crate::ai::run_00990f20::fn_009911c0(e, crate::word_as(this))
+    );
     this
 }
 
@@ -3430,7 +3542,11 @@ pub fn ni_t_array_construct(e: &mut Engine, this: Ptr, max_size: u16, grow_by: u
 pub fn combatmanager_destruct(e: &mut Engine, this: Ptr) {
     const ACTOR_MAP_VTABLE: u32 = 0x0108_db2c;
     e.mem.set_u32(this.addr(), ACTOR_MAP_VTABLE);
-    e.call(0x0043_8af0, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     engine_core::typed_call!(
         super::FAMILY,
         0x0099_3bc0,
@@ -3441,7 +3557,11 @@ pub fn combatmanager_destruct(e: &mut Engine, this: Ptr) {
 // Typed from 009950a0
 pub fn query(e: &mut Engine, _this: Ptr, node: u32) -> u32 {
     let node = e.mem.u32(node);
-    e.call(0x0099_4a90, &args![Ptr::<()>::new(node)]).u32()
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0099_4a90,
+        crate::ai::run_009948f0::fn_00994a90(e, crate::word_as(Ptr::<()>::new(node)))
+    )
 }
 
 // Typed from 009959f0
@@ -3690,7 +3810,11 @@ pub fn combat_state_pre_activate_reference(e: &mut Engine, this: Ptr, reference:
             crate::ai::combat_decisions::current_process_package(e, crate::word_as(controller))
         );
     }
-    e.call(0x0099_a420, &args![this, reference, 1u8]);
+    engine_core::typed_call!(
+        super::FAMILY,
+        0x0099_a420,
+        super::combat_decisions::forget_reference(e, crate::word_as(this), reference, 1)
+    );
 }
 
 // Typed from 0099aa10
@@ -3705,7 +3829,15 @@ pub fn combatstate_invoke_controller_group(e: &mut Engine, this: Ptr, reference:
             0x004f_b070,
             crate::forms::bgs_explosion::word_at_80(e, crate::word_as(controller))
         );
-        e.call(0x0098_bd70, &args![group, reference]);
+        engine_core::typed_call!(
+            super::FAMILY,
+            0x0098_bd70,
+            super::group::visit_search_locations(
+                e,
+                crate::word_as(group),
+                crate::word_as(reference)
+            )
+        );
     }
     if e.mem.u32(this.byte_add(P_COMBAT_LOCATION).addr()) != 0 {
         let location = e.mem.u32(this.byte_add(P_COMBAT_LOCATION).addr());
@@ -4015,9 +4147,17 @@ pub fn hit_data_initialize_hit_data(e: &mut Engine, hit: Ptr, command: Ptr) {
     );
     let item = e.vcall(process, SLOT_2, &args![]).u32();
     let player = e.mem.u32(PLAYER);
-    e.call(
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
         0x009b_5170,
-        &args![hit, player, character, item, u32::from(melee)],
+        crate::ai::hitdata::hit_data_initialize_hit_data_ov3(
+            e,
+            crate::word_as(hit),
+            crate::word_as(player),
+            crate::word_as(character),
+            crate::word_as(item),
+            crate::word_as(u32::from(melee))
+        )
     );
 }
 
@@ -4033,14 +4173,30 @@ pub fn hit_data_initialize_hit_data_ov2(
 ) {
     const MASK: u32 = 0xff;
     if projectile != 0 {
-        e.call(
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
             0x009b_5650,
-            &args![hit, aggressor, target, item, projectile],
+            crate::ai::hitdata::hit_data_initialize_hit_data_ov4(
+                e,
+                crate::word_as(hit),
+                crate::word_as(aggressor),
+                crate::word_as(target),
+                crate::word_as(item),
+                crate::word_as(projectile)
+            )
         );
     } else {
-        e.call(
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
             0x009b_5170,
-            &args![hit, aggressor, target, item, power_attack & MASK],
+            crate::ai::hitdata::hit_data_initialize_hit_data_ov3(
+                e,
+                crate::word_as(hit),
+                crate::word_as(aggressor),
+                crate::word_as(target),
+                crate::word_as(item),
+                crate::word_as(power_attack & MASK)
+            )
         );
     }
 }
@@ -4224,7 +4380,11 @@ pub fn muzzleflash_call_member_projectile_light(e: &mut Engine, this: Ptr) {
         0x004f_d3a0,
         crate::forms::fields::read_u32_at_74(e, crate::word_as(projectile))
     );
-    let light = e.call(0x0050_d810, &args![form, 0u32, node, 1u32]).u32();
+    let light = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0050_d810,
+        crate::forms::lights::generate(e, Ptr::new(form), 0u32, node, true)
+    );
     engine_core::typed_call!(
         crate::scene::FAMILY,
         0x0066_b0d0,
@@ -4285,7 +4445,16 @@ pub fn vats_quit_vats_playback_ov2(e: &mut Engine, this: Ptr, weapon: u32, extra
         this.byte_add(P_UN_EQUIP_EXTRA).addr(),
         (Ptr::<()>::new(extra)).addr(),
     );
-    e.call(0x009c_8950, &args![this, 1u8, 1u8]);
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x009c_8950,
+        crate::ai::vats::vats_quit_vats_playback(
+            e,
+            crate::word_as(this),
+            crate::word_as(1u8),
+            crate::word_as(1u8)
+        )
+    );
 }
 
 // Typed from 009ca5f0
@@ -4425,7 +4594,16 @@ pub fn handle_attack(e: &mut Engine, this: Ptr) {
         return;
     }
     let animation = e.vcall(attacker, SLOT, &args![]).u32();
-    if e.call(0x0070_f490, &args![animation, ARGUMENT]).u32() == LIMIT {
+    if engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0070_f490,
+        crate::interface::interface_manager::fn_0070f490(
+            e,
+            crate::word_as(animation),
+            crate::word_as(ARGUMENT)
+        )
+    ) == LIMIT
+    {
         engine_core::typed_call!(
             super::FAMILY,
             0x009c_f6d0,
@@ -4435,7 +4613,11 @@ pub fn handle_attack(e: &mut Engine, this: Ptr) {
                 crate::word_as(ARGUMENT_2)
             )
         );
-        e.call(0x009c_c510, &args![this]);
+        engine_core::typed_call!(
+            super::FAMILY,
+            0x009c_c510,
+            super::melee::decide_combat(e, this)
+        );
     }
     let controller = (Ptr::<()>::new(e.mem.u32(this.byte_add(P_COMBAT_CONTROLLER).addr()))).addr();
     let weapon = engine_core::typed_call!(
@@ -4540,7 +4722,11 @@ pub fn combatprocedureattackmelee_invoke_set_move_mode(e: &mut Engine, this: Ptr
             crate::word_as(three)
         )
     );
-    e.call(0x009c_e1d0, &args![this]);
+    engine_core::typed_call!(
+        super::FAMILY,
+        0x009c_e1d0,
+        super::melee::update_advance(e, this)
+    );
 }
 
 // Typed from 009cf660
@@ -5358,7 +5544,17 @@ pub fn spectatorpackage_update_move_count(e: &mut Engine, this: Ptr, start: u32,
     let gap = start
         .wrapping_mul(THREAT_SIZE)
         .wrapping_add(e.mem.u32(base + ARRAY_BUFFER));
-    e.call(0x009f_8fa0, &args![this, gap, source, moved]);
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x009f_8fa0,
+        crate::ai::run_009f8fa0::fn_009f8fa0(
+            e,
+            crate::word_as(this),
+            crate::word_as(gap),
+            crate::word_as(source),
+            crate::word_as(moved)
+        )
+    );
     let size = e.mem.u32(base + ARRAY_SIZE);
     e.mem.set_u32(base + ARRAY_SIZE, size.wrapping_sub(count));
 }

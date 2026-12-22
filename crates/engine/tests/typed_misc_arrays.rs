@@ -215,6 +215,7 @@ fn misc_arrays_array_operations() {
     .goes_by_address(&[
         0x004b_0460,
         0x0060_bef0,
+        0x0063_1820,
         0x0063_3c90,
         0x006e_5cc0,
         0x00ec_658f,
@@ -269,7 +270,13 @@ fn misc_arrays_array_operations() {
         misc_arrays::arrays::fn_00869870(Ptr<NiTArray>, u32, Ptr)
     ))
     .family(&misc_arrays::MISC_ARRAYS)
-    .goes_by_address(&[0x004b_0460, 0x0063_3c90, 0x006e_5cc0, 0x00ec_658f])
+    .goes_by_address(&[
+        0x004b_0460,
+        0x0063_1820,
+        0x0063_3c90,
+        0x006e_5cc0,
+        0x00ec_658f,
+    ])
     .inputs(&[Input::Of(&[0, 1, 3]), Input::Of(&[0, 1])])
     .setup(|e, c| {
         world(e);
@@ -380,6 +387,7 @@ fn misc_arrays_array_classes() {
         misc_arrays::arrays::fn_00869e90(Ptr<NiTArray>, u32, u32) -> Ptr<NiTArray>
     ))
     .with_array_constructor()
+    .goes_by_address(&[0x005e_0ba0])
     .run()
     .assert_same();
     // The five vtable constructors.
@@ -397,6 +405,7 @@ fn misc_arrays_array_classes() {
         .assert_same();
     Diff::new(entry!(0x00869db0, misc_arrays::arrays::fn_00869db0(Ptr, u32, u32) -> Ptr))
         .with_array_constructor()
+        .goes_by_address(&[0x005e_0ba0])
         .run()
         .assert_same();
     Diff::new(entry!(0x00869f00, misc_arrays::arrays::fn_00869f00(Ptr, u32, u32) -> Ptr))

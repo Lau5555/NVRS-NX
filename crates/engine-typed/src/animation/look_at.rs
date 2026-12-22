@@ -9,6 +9,7 @@
 //! x87 helpers ([`engine_core::x87`]): they round as the running thread's control word does
 //! (24-bit on main, 53-bit on the other threads), which is exactly the exe's arithmetic.
 
+use crate::animation::geom_morpher::add_viewer_string;
 use engine_core::ptr::Ptr;
 use engine_core::x87::{
     x87_add, x87_load32, x87_m32, x87_mul, x87_quiet, x87_quiet_bits, x87_store32, x87_sub,
@@ -92,8 +93,6 @@ const BINARY_STREAM_WRITE: u32 = 0xc;
 /// Viewer strings: `NiGetViewerString` (`00a7d330`) and its pointer form (`00a7d5a0`), cdecl;
 /// the array's resize (`0096ad30`) and `SetAt` (`0096ae90`); the label `"m_pkLookAt"`.
 const NI_GET_VIEWER_STRING_POINTER: u32 = 0x00a7_d5a0;
-const VIEWER_STRINGS_GROW: u32 = 0x0096_ad30;
-const VIEWER_STRINGS_SET_AT: u32 = 0x0096_ae90;
 const TEXT_LOOK_AT: u32 = 0x0109_8c04;
 /// `00aa13e0` (cdecl, one word): allocates from the Ni allocator; `00a5b690` (cdecl): the
 /// fixed-string handle for a C string.
@@ -109,7 +108,6 @@ const INTERLOCKED_DECREMENT: u32 = 0x00fd_f1c4;
 const MATRIX_TIMES_POINT: u32 = 0x004b_4500;
 const POINT_UNITIZE: u32 = 0x004a_0c10;
 const MATRIX_TRANSPOSE_TIMES: u32 = 0x00a5_88a0;
-const MATRIX_MAKE_Z_ROTATION: u32 = 0x004a_0c90;
 const MATRIX_TIMES_MATRIX: u32 = 0x0043_f8d0;
 const QUATERNION_FROM_ROTATION: u32 = 0x00a6_df40;
 /// Virtual slots: `DeleteThis` (`0x04`), `IsEqual` (`0x5c`), `RegisterStreamables` (`0x54`),
@@ -801,7 +799,15 @@ pub fn update(e: &mut Engine, this: Ptr, time: f32, target: u32, out: Ptr) -> bo
                     return false;
                 }
                 let angle = negated(e.mem.u32(scale_word));
-                e.call(MATRIX_MAKE_Z_ROTATION, &args![product, angle]);
+                engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x004a_0c90,
+                    crate::cell_refs::bgsdecalmanager::fn_004a0c90(
+                        e,
+                        crate::word_as(product),
+                        crate::word_as(angle)
+                    )
+                );
                 let result = e
                     .call(MATRIX_TIMES_MATRIX, &args![rotation, rolled, product])
                     .u32();
@@ -1063,18 +1069,6 @@ pub fn save_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
         let interpolator = e.mem.u32(slot);
         e.vcall(stream, SLOT_SAVE_LINK_ID, &args![interpolator]);
     }
-}
-
-/// The viewer-string array append the compiler inlined with the string in the stack word
-/// `slot`: grows the array (16-bit size +0xA, capacity +8, grow-by +0xE) when full, then
-/// `SetAt` at the old size with the slot's address.
-fn add_viewer_string(e: &mut Engine, strings: u32, slot: u32) {
-    let size = u32::from(e.mem.u16(strings.wrapping_add(0xa)));
-    if size >= u32::from(e.mem.u16(strings.wrapping_add(8))) {
-        let step = u32::from(e.mem.u16(strings.wrapping_add(0xe)));
-        e.call(VIEWER_STRINGS_GROW, &args![strings, step + size]);
-    }
-    e.call(VIEWER_STRINGS_SET_AT, &args![strings, size, slot]);
 }
 
 // Typed from 00a4c780

@@ -174,7 +174,7 @@ fn bs_simple_array_tes_object_weap_set_size_paths() {
         0x006f_2290,
         process_tasks::bs_simple_array_tes_object_weap_set_size(Ptr, u32, u8)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[
             &[
@@ -240,7 +240,7 @@ fn animation_task_data_handle_mob_message_paths() {
         process_tasks::animation_task_data_handle_mob_message(Ptr, Ptr)
     ))
     .family_with_doubles(&engine_typed::forms::FORMS)
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[
             &[
@@ -335,7 +335,7 @@ fn detection_state_load_game_paths() {
 
 #[test]
 fn high_process_get_line_sighton_actor_paths() {
-    Diff::new(entry!(0x008f_6930, process_tasks::high_process_get_line_sighton_actor(Ptr, u32, u32, u32, u8) -> u8)).family(&AI).with_paths(&[&[Arguments(&[At(0), Sample(1), Sample(2), Sample(3), Bits(1)]), Region(0,4), Slot(0,0x504, &[Zero])], &[Arguments(&[At(0), Sample(1), Sample(2), Sample(3), Bits(1)]), Region(0,4), Region(5,0x1d), Slot(0,0x504, &[At(5)])], &[Arguments(&[At(0), Sample(1), Sample(2), Sample(3), Zero]), Region(0,4), Region(5,0x1f), Slot(0,0x504, &[At(5)])]], false).run().assert_same();
+    Diff::new(entry!(0x008f_6930, process_tasks::high_process_get_line_sighton_actor(Ptr, u32, u32, u32, u8) -> u8)).family_with_doubles(&AI).with_paths(&[&[Arguments(&[At(0), Sample(1), Sample(2), Sample(3), Bits(1)]), Region(0,4), Slot(0,0x504, &[Zero])], &[Arguments(&[At(0), Sample(1), Sample(2), Sample(3), Bits(1)]), Region(0,4), Region(5,0x1d), Slot(0,0x504, &[At(5)])], &[Arguments(&[At(0), Sample(1), Sample(2), Sample(3), Zero]), Region(0,4), Region(5,0x1f), Slot(0,0x504, &[At(5)])]], false).run().assert_same();
 }
 
 #[test]
@@ -344,7 +344,7 @@ fn high_process_set_last_seen_location_paths() {
         0x008f_6ea0,
         process_tasks::high_process_set_last_seen_location(Ptr)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[
             &[
@@ -759,7 +759,7 @@ fn high_process_process_sand_box_dialogue_paths() {
 #[test]
 fn lip_task_run_paths() {
     Diff::new(entry!(0x0090_5c50, process_tasks::lip_task_run(Ptr)))
-        .family(&AI)
+        .family_with_doubles(&AI)
         .family(&LEAVES)
         .with_paths(
             &[
@@ -852,7 +852,8 @@ fn lip_sync_background_manager_cancel_lip_file_paths() {
         0x0090_6050,
         process_tasks::lip_sync_background_manager_cancel_lip_file(Ptr, u32)
     ))
-    .family(&AI)
+    .goes_by_address(&[0x0044_ac40])
+    .family_with_doubles(&AI)
     .family(&LEAVES)
     .with_paths(
         &[
@@ -886,7 +887,7 @@ fn queued_item_save_game_paths() {
         0x0091_3d60,
         process_tasks::queued_item_save_game(Ptr, u32)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[
             &[
@@ -996,7 +997,7 @@ fn middle_high_process_store_bone_pointers_paths() {
         0x0091_e830,
         process_tasks::middle_high_process_store_bone_pointers(Ptr, u32, u32)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[
             &[
@@ -1153,7 +1154,7 @@ fn middle_high_process_get_furniture_marker_id_paths() {
     Diff::new(
         entry!(0x0092_1080, process_tasks::middle_high_process_get_furniture_marker_id(Ptr) -> u32),
     )
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[
             &[
@@ -1194,7 +1195,7 @@ fn middle_high_process_load_dynamic_idle_paths() {
     Diff::new(
         entry!(0x0092_1120, process_tasks::middle_high_process_load_dynamic_idle(Ptr, u32) -> bool),
     )
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[
             &[
@@ -1445,7 +1446,7 @@ fn playercharacter_initialize_globals_paths() {
         0x0095_e900,
         process_tasks::playercharacter_initialize_globals()
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .family(&LEAVES)
     .with_paths(
         &[
@@ -1552,7 +1553,7 @@ fn playercharacter_invoke_sound_handle_is_valid_paths() {
 #[test]
 fn query_level_begin_paths() {
     Diff::new(entry!(0x0096_bc50, process_tasks::query_level_begin(Ptr) -> u32))
-        .family(&AI)
+        .family_with_doubles(&AI)
         .with_paths(
             &[
                 &[
@@ -1876,7 +1877,7 @@ fn update_allocator_deallocate_paths() {
 #[test]
 fn initialize_count_paths() {
     Diff::new(entry!(0x0087_d600, process_tasks::initialize_count(Ptr, Ptr) -> Ptr))
-        .family(&AI)
+        .family_with_doubles(&AI)
         .with_paths(
             &[&[Arguments(&[At(0), At(1)]), Region(0, 0x16c), Region(1, 0xc)]],
             false,
@@ -1891,7 +1892,7 @@ fn ailineartaskthreadmanager_release_paths() {
         0x008c_74b0,
         process_tasks::ailineartaskthreadmanager_release(Ptr)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[&[
             Arguments(&[At(0)]),
@@ -1907,7 +1908,7 @@ fn ailineartaskthreadmanager_release_paths() {
 #[test]
 fn bs_linear_task_thread_construct_paths() {
     Diff::new(entry!(0x008c_76a0, process_tasks::bs_linear_task_thread_construct(Ptr) -> Ptr))
-        .family(&AI)
+        .family_with_doubles(&AI)
         .with_paths(
             &[&[
                 Arguments(&[At(0)]),
@@ -1924,7 +1925,7 @@ fn bs_linear_task_thread_construct_paths() {
 #[test]
 fn ni_pointer_destruct_paths() {
     Diff::new(entry!(0x008d_6af0, process_tasks::ni_pointer_destruct(Ptr)))
-        .family(&AI)
+        .family_with_doubles(&AI)
         .with_paths(
             &[&[
                 Arguments(&[At(0)]),
@@ -2013,7 +2014,7 @@ fn high_process_set_sound_handle_paths() {
         0x008d_8ea0,
         process_tasks::high_process_set_sound_handle(Ptr, u32, u32, u32, u32)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[&[
             Arguments(&[Sample(0), Sample(1), Sample(2), Sample(3), Sample(4)]),
@@ -2030,7 +2031,7 @@ fn high_process_set_sound_handle_paths() {
 fn highprocess_construct_paths() {
     Diff::new(entry!(0x008e_5100, process_tasks::highprocess_construct(Ptr, Ptr) -> Ptr))
         .family_with_doubles(&engine_typed::forms::FORMS)
-        .family(&AI)
+        .family_with_doubles(&AI)
         .family(&LEAVES)
         .with_paths(
             &[&[
@@ -2072,7 +2073,7 @@ fn high_process_add_talkedto_actor_paths() {
         process_tasks::high_process_add_talkedto_actor(Ptr, Ptr)
     ))
     .family_with_doubles(&engine_typed::forms::FORMS)
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[&[
             Arguments(&[At(0), Sample(1)]),
@@ -2088,7 +2089,7 @@ fn high_process_add_talkedto_actor_paths() {
 #[test]
 fn start_combat_states_construct_paths() {
     Diff::new(entry!(0x008f_6120, process_tasks::start_combat_states_construct(Ptr) -> Ptr))
-        .family(&AI)
+        .family_with_doubles(&AI)
         .with_paths(&[&[Arguments(&[At(0)]), Region(0, 0x14)]], false)
         .run()
         .assert_same();
@@ -2097,7 +2098,7 @@ fn start_combat_states_construct_paths() {
 #[test]
 fn detection_event_construct_paths() {
     Diff::new(entry!(0x008f_db10, process_tasks::detection_event_construct(Ptr) -> Ptr))
-        .family(&AI)
+        .family_with_doubles(&AI)
         .family(&LEAVES)
         .with_paths(
             &[&[
@@ -2158,7 +2159,7 @@ fn bs_simple_array_pathing_avoid_node_add_paths() {
 #[test]
 fn lock_free_map_update_lock_paths() {
     Diff::new(entry!(0x0090_6320, process_tasks::lock_free_map_update_lock(u32, u32, u32) -> u8))
-        .family(&AI)
+        .family_with_doubles(&AI)
         .with_paths(
             &[&[
                 Arguments(&[Sample(0), Sample(1), Sample(2)]),
@@ -2202,7 +2203,7 @@ fn middlehighprocess_initialize_offset_paths() {
         0x0092_1e00,
         process_tasks::middlehighprocess_initialize_offset(u32)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[&[
             Arguments(&[At(0)]),
@@ -2223,7 +2224,7 @@ fn middlehighprocess_set_offset_paths() {
         0x0092_2650,
         process_tasks::middlehighprocess_set_offset(u32, u32, u32)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[&[Arguments(&[At(0), Bits(4), Sample(2)]), Region(0, 0x90)]],
         false,
@@ -2235,7 +2236,7 @@ fn middlehighprocess_set_offset_paths() {
 #[test]
 fn playercharacter_initialize_step_paths() {
     Diff::new(entry!(0x0094_df30, process_tasks::playercharacter_initialize_step(Ptr, Ptr) -> Ptr))
-        .family(&AI)
+        .family_with_doubles(&AI)
         .with_paths(
             &[&[Arguments(&[At(0), At(1)]), Region(0, 0x7ac), Region(1, 0xc)]],
             false,
@@ -2247,7 +2248,7 @@ fn playercharacter_initialize_step_paths() {
 #[test]
 fn combatactions_get_offset_paths() {
     Diff::new(entry!(0x0097_be80, process_tasks::combatactions_get_offset(Ptr, u32) -> u32))
-        .family(&AI)
+        .family_with_doubles(&AI)
         .family(&LEAVES)
         .with_paths(
             &[&[Arguments(&[At(0), At(1)]), Region(0, 0x20), Region(1, 0xc)]],
@@ -2260,7 +2261,7 @@ fn combatactions_get_offset_paths() {
 #[test]
 fn get_count_paths() {
     Diff::new(entry!(0x0097_ee60, process_tasks::get_count(Ptr, Ptr) -> u32))
-        .family(&AI)
+        .family_with_doubles(&AI)
         .with_paths(
             &[&[Arguments(&[At(0), At(1)]), Region(1, 0x10), Region(0, 0x10)]],
             false,
@@ -2275,7 +2276,7 @@ fn update_frame_bytes_paths() {
         0x0097_f240,
         process_tasks::update_frame_bytes(Ptr, f32)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[&[
             Arguments(&[At(0), Sample(1)]),
@@ -2291,7 +2292,7 @@ fn update_frame_bytes_paths() {
 #[test]
 fn clear_offset_paths() {
     Diff::new(entry!(0x0098_2b50, process_tasks::clear_offset(Ptr)))
-        .family(&AI)
+        .family_with_doubles(&AI)
         .with_paths(&[&[Arguments(&[At(0)]), Region(0, 6)]], false)
         .run()
         .assert_same();
@@ -2353,7 +2354,7 @@ fn bs_simple_array_set_reserved_size_paths() {
         0x0084_b5c0,
         process_tasks::bs_simple_array_set_reserved_size(Ptr, u32)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[
             &[
@@ -2475,7 +2476,7 @@ fn ai_task_queue_enqueue_paths() {
         0x008c_9a80,
         process_tasks::ai_task_queue_enqueue(Ptr, u32)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[
             &[
@@ -2508,7 +2509,7 @@ fn ai_task_thread_manager_release_semaphores_paths() {
         0x008c_9f70,
         process_tasks::ai_task_thread_manager_release_semaphores(Ptr)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[
             &[
@@ -2541,7 +2542,7 @@ fn ai_task_thread_manager_wake_threads_paths() {
         0x008c_9fd0,
         process_tasks::ai_task_thread_manager_wake_threads(Ptr)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[
             &[
@@ -2628,7 +2629,7 @@ fn mobile_message_queue_do_try_pop_paths() {
 #[test]
 fn init_camera_shake_paths() {
     Diff::new(entry!(0x008d_1820, process_tasks::init_camera_shake()))
-        .family(&AI)
+        .family_with_doubles(&AI)
         .with_paths(
             &[
                 &[
@@ -2688,7 +2689,7 @@ fn highprocess_clear_paths() {
         0x008d_a1a0,
         process_tasks::highprocess_clear(Ptr, Ptr)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[
             &[
@@ -2743,7 +2744,7 @@ fn highprocess_test_reference_flag_4000_paths() {
         entry!(0x008e_3ea0, process_tasks::highprocess_test_reference_flag_4000(Ptr) -> bool),
     )
     .family_with_doubles(&engine_typed::forms::FORMS)
-    .family(&AI)
+    .family_with_doubles(&AI)
     .family(&LEAVES)
     .with_paths(
         &[
@@ -2840,7 +2841,7 @@ fn high_process_stop_sound_handle_paths() {
         0x008f_f1b0,
         process_tasks::high_process_stop_sound_handle(Ptr, u32)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[
             &[
@@ -3069,6 +3070,7 @@ fn ni_pointer_update_iterator_at_end_paths() {
         0x0090_5e50,
         process_tasks::ni_pointer_update_iterator_at_end(Ptr)
     ))
+    .goes_by_address(&[0x0044_ac40])
     .family(&LEAVES)
     .with_paths(
         &[
@@ -3115,7 +3117,7 @@ fn middle_high_process_set_furniture_paths() {
         0x0091_5e50,
         process_tasks::middle_high_process_set_furniture(Ptr, u32, u8, u32)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[
             &[Arguments(&[At(0), Zero, Sample(2), Zero]), Region(0, 0x145)],
@@ -3152,7 +3154,7 @@ fn middlehighprocess_invoke_controller_get_proxy_paths() {
         0x0092_6980,
         process_tasks::middlehighprocess_invoke_controller_get_proxy(u32, u32)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .family(&LEAVES)
     .with_paths(
         &[
@@ -3296,13 +3298,13 @@ fn modifier_list_load_game_ov2_paths() {
 
 #[test]
 fn playercharacter_address_of_b_ai_controlled_from_pos_paths() {
-    Diff::new(entry!(0x0093_a740, process_tasks::playercharacter_address_of_b_ai_controlled_from_pos(Ptr) -> bool)).family(&AI).with_paths(&[&[Arguments(&[At(0)]), Region(0,0x79a), Set8(Member(0,0x799),Bits(1))], &[Arguments(&[At(0)]), Region(0,0x79c), Set8(Member(0,0x799),Zero), Set8(Member(0,0x798),Zero), Set8(Member(0,0x79a),Zero)]], false).run().assert_same();
+    Diff::new(entry!(0x0093_a740, process_tasks::playercharacter_address_of_b_ai_controlled_from_pos(Ptr) -> bool)).family_with_doubles(&AI).with_paths(&[&[Arguments(&[At(0)]), Region(0,0x79a), Set8(Member(0,0x799),Bits(1))], &[Arguments(&[At(0)]), Region(0,0x79c), Set8(Member(0,0x799),Zero), Set8(Member(0,0x798),Zero), Set8(Member(0,0x79a),Zero)]], false).run().assert_same();
 }
 
 #[test]
 fn build_inv_string_callback_paths() {
     Diff::new(entry!(0x0094_ec90, process_tasks::build_inv_string_callback(Ptr, Ptr) -> bool))
-        .family(&AI)
+        .family_with_doubles(&AI)
         .family(&LEAVES)
         .with_paths(
             &[
@@ -3341,7 +3343,7 @@ fn player_character_stop_vanity_mode_paths() {
         0x0095_00a0,
         process_tasks::player_character_stop_vanity_mode(Ptr)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[
             &[
@@ -3477,7 +3479,7 @@ fn player_character_build_path_to_target_paths() {
         0x0095_2d60,
         process_tasks::player_character_build_path_to_target(Ptr, u32, u32, u32)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[
             &[Arguments(&[Sample(0), Zero, Sample(2), Sample(3)])],
@@ -3646,7 +3648,7 @@ fn player_character_death_menu_paths() {
         0x0096_1d50,
         process_tasks::player_character_death_menu()
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[
             &[
@@ -3680,7 +3682,7 @@ fn player_character_reset_magic_cast_sound_paths() {
         0x0096_1f90,
         process_tasks::player_character_reset_magic_cast_sound(Ptr)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[
             &[
@@ -3708,7 +3710,7 @@ fn playercharacter_invoke_smart_pointer_assign_paths() {
         0x0096_2490,
         process_tasks::playercharacter_invoke_smart_pointer_assign(Ptr, u32, u8)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[
             &[
@@ -4038,7 +4040,40 @@ fn combatcovermap_test_array_at_2_paths() {
 
 #[test]
 fn combatcovermap_test_lock_for_read_paths() {
-    Diff::new(entry!(0x0098_35d0, process_tasks::combatcovermap_test_lock_for_read(Ptr, u32, u32, u32, f32, u32, u8, u8) -> bool)).family(&AI).with_paths(&[&[Arguments(&[Sample(0), Sample(1), Sample(2), Sample(3), Sample(4), Sample(5), Sample(6), Sample(7)]), Answer(0x00aa_5ff0, &[Sample(8)]), Answer(0x0085_3130, &[Bits(1)]), Region(9, 4), Set32(Member(9, 0), Sample(3)), Answer(0x0044_ddc0, &[Bits(1)]), Answer(0x0084_4160, &[At(9)]), Answer(0x00aa_62c0, &[Sample(12)])], &[Arguments(&[Sample(0), Sample(1), Sample(2), Sample(3), Sample(4), Sample(5), Sample(6), Sample(7)]), Answer(0x00aa_5ff0, &[Sample(8)]), Answer(0x0085_3130, &[Zero]), Answer(0x0098_27c0, &[Sample(11)]), Answer(0x00aa_62c0, &[Sample(12)])], &[Arguments(&[Sample(0), Sample(1), Sample(2), Sample(3), Sample(4), Sample(5), Sample(6), Sample(7)]), Answer(0x00aa_5ff0, &[Sample(8)]), Answer(0x0085_3130, &[Bits(1)]), Answer(0x0044_ddc0, &[Zero]), Answer(0x0098_27c0, &[Sample(11)]), Answer(0x00aa_62c0, &[Sample(12)])]], true).run().assert_same();
+    Diff::new(entry!(0x0098_35d0, process_tasks::combatcovermap_test_lock_for_read(Ptr, u32, u32, u32, f32, u32, u8, u8) -> bool))
+    .family_with_doubles(&AI)
+    .family(&LEAVES)
+    .family(&engine_typed::main_unit::MAIN)
+    .family(&engine_typed::pathing::PATHING)
+    .family(&engine_typed::facegen::FACEGEN)
+    .inputs(&[Input::Of(&[0,1,2])])
+    .setup(|e,c|{
+       let map=e.mem.alloc(0x30);
+       let node=e.mem.alloc(0x50);
+       let search=e.mem.alloc(8);
+       let location=e.mem.alloc(0x20);
+       let data=e.mem.alloc(8);
+       let case=c.word(0);
+       e.map(0x0101_6000,0x1000);
+       e.mem.set_f64(0x0101_6ff0,1.5);
+       e.mem.set_u32(location+4,data);
+       e.mem.set_u32(location+8,u32::from(case==1));
+       e.mem.set_u32(data,42);
+       e.mem.set_u8(location+0x14,1);
+       e.mem.set_u8(location+0x15,6);
+       e.mem.set_u8(search+2,2);
+       e.register_double(0x0085_3130,move|e,a|{
+           if case!=0{e.mem.set_u32(a[2],location);}
+           Ret{eax:u32::from(case!=0),..Ret::default()}
+       });
+       for addr in [0x00aa_5ff0,0x00aa_62c0,0x0098_2630]{
+           e.register_double(addr,|_,_|Ret::default());
+       }
+       vec![map,99,node,42,1.0f32.to_bits(),search,0,0]
+    })
+    .goes_by_address(&[0x0085_3130])
+    .goes_by_address(&[0x00aa_5ff0, 0x00aa_62c0])
+.run().assert_same();
 }
 
 #[test]
@@ -4077,7 +4112,7 @@ fn combatgroup_update_record_paths() {
         0x0098_5930,
         process_tasks::combatgroup_update_record(Ptr, u32, u32)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[
             &[
@@ -4105,7 +4140,7 @@ fn ai_task_manager_release_semaphore_paths() {
         0x008c_a2e0,
         process_tasks::ai_task_manager_release_semaphore(Ptr, u32)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[&[
             Arguments(&[At(0), Bits(4)]),
@@ -4124,7 +4159,7 @@ fn ai_task_manager_signal_semaphore_paths() {
         0x008c_a330,
         process_tasks::ai_task_manager_signal_semaphore(Ptr, u32)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[&[
             Arguments(&[At(0), Bits(4)]),
@@ -4139,7 +4174,7 @@ fn ai_task_manager_signal_semaphore_paths() {
 
 #[test]
 fn high_process_get_current_head_track_target_ov2_paths() {
-    Diff::new(entry!(0x0090_1640, process_tasks::high_process_get_current_head_track_target_ov2(Ptr, u32) -> u32)).family(&AI).with_paths(&[&[Arguments(&[At(0), Bits(4)]), Region(0,0x40c)]], false).run().assert_same();
+    Diff::new(entry!(0x0090_1640, process_tasks::high_process_get_current_head_track_target_ov2(Ptr, u32) -> u32)).family_with_doubles(&AI).with_paths(&[&[Arguments(&[At(0), Bits(4)]), Region(0,0x40c)]], false).run().assert_same();
 }
 
 #[test]
@@ -4148,7 +4183,7 @@ fn invoke_buffer_write_paths() {
         0x0098_2c20,
         process_tasks::invoke_buffer_write(Ptr, u32)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[&[
             Arguments(&[Sample(0), Sample(1)]),
@@ -4176,7 +4211,7 @@ fn invoke_buffer_read_paths() {
         0x0098_2ca0,
         process_tasks::invoke_buffer_read(Ptr, u32)
     ))
-    .family(&AI)
+    .family_with_doubles(&AI)
     .with_paths(
         &[&[
             Arguments(&[Sample(0), Sample(1)]),

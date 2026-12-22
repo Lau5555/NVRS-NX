@@ -14,6 +14,7 @@ use crate::native::to_float;
 use engine_core::ptr::Ptr;
 use engine_core::sse;
 use engine_core::x87::x87_quiet;
+use engine_core::x87::x87_step;
 use engine_core::{args, typed_call, Engine};
 
 /// The name `calcStatistics` gives the collector (`"hkBvTreeAgent3"`).
@@ -227,17 +228,23 @@ pub fn calc_aabb_and_query_tree(
         let (lower, upper, extents, motion) = if sweeping {
             let radius = x87_quiet(e.mem.f32(b_state + 0x9c));
             let mass = e.mem.f32(b_state + 0xa0);
-            let own_term = to_float(f64::from(radius) * f64::from(radius) * f64::from(mass));
+            let own_term =
+                (x87_step(f64::from(radius)) * f64::from(radius) * f64::from(mass)).single();
             let other_radius = x87_quiet(e.mem.f32(a_state + 0x9c));
             let other_mass = e.mem.f32(a_state + 0xa0);
-            let combined =
-                to_float((f64::from(other_radius) + f64::from(radius)) * f64::from(other_mass));
-            let margin = f64::from(x87_quiet(e.mem.f32(input_address + 8))) * half;
-            let tolerance = to_float((f64::from(combined) + f64::from(own_term)) + margin);
+            let combined = ((x87_step(f64::from(other_radius)) + f64::from(radius))
+                * f64::from(other_mass))
+            .single();
+            let margin =
+                (x87_step(f64::from(x87_quiet(e.mem.f32(input_address + 8)))) * half).value();
+            let tolerance =
+                ((x87_step(f64::from(combined)) + f64::from(own_term)) + margin).single();
             e.vcall(shape_a, 0x1c, &args![transform, tolerance, bounds]);
-            let margin = f64::from(x87_quiet(e.mem.f32(input_address + 8))) * half;
-            let growth =
-                to_float((margin + f64::from(e.mem.f32(a_state + 0xa0))) + f64::from(own_term));
+            let margin =
+                (x87_step(f64::from(x87_quiet(e.mem.f32(input_address + 8)))) * half).value();
+            let growth = ((x87_step(margin) + f64::from(e.mem.f32(a_state + 0xa0)))
+                + f64::from(own_term))
+            .single();
             let difference = sub(load(e, a_state + 0x50), load(e, b_state + 0x30));
             let local = rows_times(difference, rows[0], rows[1], rows[2]);
             let box_lower = load(e, bounds);
@@ -268,7 +275,8 @@ pub fn calc_aabb_and_query_tree(
             sdk::store4(e, bounds + 0x10, upper);
             (lower, upper, box_extents, total)
         } else {
-            let margin = f64::from(x87_quiet(e.mem.f32(input_address + 8))) * half;
+            let margin =
+                (x87_step(f64::from(x87_quiet(e.mem.f32(input_address + 8)))) * half).value();
             e.vcall(shape_a, 0x1c, &args![transform, to_float(margin), bounds]);
             let lower = load(e, bounds);
             let upper = load(e, bounds + 0x10);
@@ -282,7 +290,8 @@ pub fn calc_aabb_and_query_tree(
             if inside {
                 return -1;
             }
-            let margin = to_float(f64::from(x87_quiet(e.mem.f32(input_address + 8))) * half);
+            let margin =
+                (x87_step(f64::from(x87_quiet(e.mem.f32(input_address + 8)))) * half).single();
             let growth_factor = x87_quiet(e.global::<f32>(GROWTH_FACTOR));
             let sweep_factor = x87_quiet(e.global::<f32>(SWEEP_FACTOR));
             let margin_vector = [margin; 4];

@@ -154,9 +154,6 @@ pub fn bhk_action_remove(e: &mut Engine, this: Ptr) -> u8 {
     e.mem.set_u32(word, saved);
     removed
 }
-
-/// `NiGetViewerString` and the two array helpers of the viewer-string array.
-const STRINGS_GROW: u32 = 0x0096_ad30;
 /// The word the `bhkAction` class passes to `NiGetViewerString`.
 const ACTION_CLASS_NAME_POINTER: u32 = 0x0126_8158;
 
@@ -176,7 +173,15 @@ pub fn bhk_action_get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     let size = u32::from(e.mem.u16(strings.addr() + 0xa));
     if size >= u32::from(e.mem.u16(strings.addr() + 8)) {
         let step = u32::from(e.mem.u16(strings.addr() + 0xe));
-        e.call(STRINGS_GROW, &args![strings, step + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step + size)
+            )
+        );
     }
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), text);
@@ -524,7 +529,15 @@ pub fn bhk_binary_action_get_viewer_strings(e: &mut Engine, this: Ptr, strings: 
     let capacity = u32::from(e.mem.u16(strings.addr() + 8));
     if size >= capacity {
         let step = u32::from(e.mem.u16(strings.addr() + 0xe));
-        e.call(STRINGS_GROW, &args![strings, step + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step + size)
+            )
+        );
     }
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), text);
@@ -829,7 +842,15 @@ pub fn bhk_angular_dashpot_action_get_viewer_strings(e: &mut Engine, this: Ptr, 
     let capacity = u32::from(e.mem.u16(strings.addr() + 8));
     if size >= capacity {
         let step = u32::from(e.mem.u16(strings.addr() + 0xe));
-        e.call(STRINGS_GROW, &args![strings, step + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step + size)
+            )
+        );
     }
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), text);

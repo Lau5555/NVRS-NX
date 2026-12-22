@@ -66,9 +66,6 @@ const STREAM_VERSION: u32 = 0xd8;
 const STREAM_INPUT: u32 = 0x24c;
 const BINARY_STREAM_POSITION: u32 = 0x4;
 const BINARY_STREAM_READ: u32 = 0x8;
-/// The viewer-string array's resize (`0096ad30`) and `SetAt` (`0096ae90`), thiscall; the
-/// old link table uses them on its arrays.
-const ARRAY_GROW: u32 = 0x0096_ad30;
 const ARRAY_SET_AT: u32 = 0x0096_ae90;
 
 /// The inline `NiPointer` release: `InterlockedDecrement` of the count at +4 and, when it
@@ -550,7 +547,15 @@ fn append(e: &mut Engine, array: u32, slot: u32) {
     let size = u32::from(e.mem.u16(array.wrapping_add(0xa)));
     if size >= u32::from(e.mem.u16(array.wrapping_add(8))) {
         let step = u32::from(e.mem.u16(array.wrapping_add(0xe)));
-        e.call(ARRAY_GROW, &args![array, step.wrapping_add(size)]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(array),
+                crate::word_as(step.wrapping_add(size))
+            )
+        );
     }
     e.call(ARRAY_SET_AT, &args![array, size, slot]);
 }
@@ -562,7 +567,15 @@ fn set_at_grow(e: &mut Engine, array: u32, value: u32) {
     let index = u32::from(e.mem.u16(array.wrapping_add(0xa)));
     if index >= u32::from(e.mem.u16(array.wrapping_add(8))) {
         let step = u32::from(e.mem.u16(array.wrapping_add(0xe)));
-        e.call(ARRAY_GROW, &args![array, step.wrapping_add(index)]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(array),
+                crate::word_as(step.wrapping_add(index))
+            )
+        );
     }
     let used = array.wrapping_add(0xc);
     if index >= u32::from(e.mem.u16(array.wrapping_add(0xa))) {

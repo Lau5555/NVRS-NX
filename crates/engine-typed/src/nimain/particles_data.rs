@@ -135,9 +135,6 @@ fn load_elements(
 
 /// `NiParticlesData`'s vtable (its RTTI names `NiParticlesData`).
 const NI_PARTICLES_DATA_VTABLE: u32 = 0x010a_05e4;
-/// `0096ad30` (`thiscall`, new capacity) and `0096ae90` (`thiscall`, index, pointer to the
-/// element): the viewer-string array's set-size and set-at.
-const ARRAY_SET_SIZE: u32 = 0x0096_ad30;
 /// The field names the viewer strings use.
 const NAME_RADII: u32 = 0x010a_0724;
 const NAME_ACTIVE: u32 = 0x010a_0718;
@@ -370,7 +367,15 @@ pub(crate) fn append_viewer_string(e: &mut Engine, strings: Ptr, slot: u32) {
     let capacity = u32::from(e.mem.u16(strings.addr() + 8));
     if count >= capacity {
         let grow_by = u32::from(e.mem.u16(strings.addr() + 0xe));
-        e.call(ARRAY_SET_SIZE, &args![strings, grow_by + count]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(grow_by + count)
+            )
+        );
     }
     engine_core::typed_call!(
         crate::process::FAMILY,

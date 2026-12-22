@@ -1208,6 +1208,13 @@ pub struct Mem {
     check: Option<Box<BlockCheck>>,
     /// The block check looks at every store ([`Mem::enable_block_check`] with `store`).
     check_store: bool,
+    /// The loads and stores this memory still makes ([`Mem::limit_work`]); `None` for any number.
+    #[cfg(any(test, feature = "test-support"))]
+    work_left: Option<Box<std::sync::atomic::AtomicU64>>,
+    /// The pages written since [`Mem::take_changed`] was last asked; `None` until
+    /// [`Mem::note_changes`].
+    #[cfg(any(test, feature = "test-support"))]
+    changed: Option<Box<Changed>>,
     /// A store diagnostic or the store track is on (the one test every store makes).
     store_diag: bool,
     /// A store diagnostic is on: the write watch, the block check's store mode, the touch census or
@@ -1258,6 +1265,44 @@ pub struct Mem {
     view_frame: (u32, u32),
     view_path: Vec<u32>,
     view_thread: u32,
+}
+
+/// The pages written since they were last asked for ([`Mem::take_changed`]): a mark per page of the
+/// guest space, and the marked ones.
+#[cfg(any(test, feature = "test-support"))]
+struct Changed {
+    marks: Box<[std::cell::Cell<u64>]>,
+    pages: std::cell::RefCell<Vec<u32>>,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl Changed {
+    fn new() -> Changed {
+        Changed {
+            marks: vec![std::cell::Cell::new(0); PAGES.div_ceil(64)].into(),
+            pages: std::cell::RefCell::new(Vec::new()),
+        }
+    }
+
+    /// `[a, a + len)` was written (`len` at least 1).
+    fn note(&self, a: u32, len: u32) {
+        let last = (u64::from(a) + u64::from(len) - 1) >> PAGE_BITS;
+        for p in (a >> PAGE_BITS) as usize..=(last as usize).min(PAGES - 1) {
+            let (mark, bit) = (&self.marks[p / 64], 1u64 << (p % 64));
+            if mark.get() & bit == 0 {
+                mark.set(mark.get() | bit);
+                self.pages.borrow_mut().push((p << PAGE_BITS) as u32);
+            }
+        }
+    }
+
+    fn take(&self) -> Vec<u32> {
+        let pages = self.pages.take();
+        for page in &pages {
+            self.marks[(page >> PAGE_BITS) as usize / 64].set(0);
+        }
+        pages
+    }
 }
 
 /// A number for a table of mapped pages ([`Mem::mapping`]) that no other has had in the process,
@@ -1857,6 +1902,10 @@ impl Mem {
             watch: None,
             check: None,
             check_store: false,
+            #[cfg(any(test, feature = "test-support"))]
+            work_left: None,
+            #[cfg(any(test, feature = "test-support"))]
+            changed: None,
             store_diag: false,
             other_diag: false,
             track: None,
@@ -1907,6 +1956,10 @@ impl Mem {
             watch: None,
             check: None,
             check_store: false,
+            #[cfg(any(test, feature = "test-support"))]
+            work_left: None,
+            #[cfg(any(test, feature = "test-support"))]
+            changed: None,
             store_diag: false,
             other_diag: false,
             track: None,
@@ -2034,6 +2087,30 @@ impl Mem {
         Some(t)
     }
 
+    /// From here on this memory notes the pages it writes ([`Mem::take_changed`]).
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn note_changes(&mut self) {
+        self.changed = Some(Box::new(Changed::new()));
+        self.store_diag = true;
+    }
+
+    /// The pages written since [`Mem::note_changes`] or the last call of this, in no order: every write
+    /// but the zeroing of a page mapped again, which draws a new [`Mem::mapping_number`]. `None` when they
+    /// aren't noted, or the memory is shared, so that another view may have written.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn take_changed(&self) -> Option<Vec<u32>> {
+        if self.is_shared() {
+            return None;
+        }
+        self.changed.as_ref().map(|c| c.take())
+    }
+
+    /// The number of the table of mapped pages as it stands: another one after every change of it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn mapping_number(&self) -> u64 {
+        self.mapping
+    }
+
     /// The store track, when it is on ([`Mem::enable_track`]).
     pub fn track(&self) -> Option<&std::sync::Arc<track::Track>> {
         self.track.as_ref()
@@ -2093,6 +2170,10 @@ impl Mem {
         if self.store_diag {
             if let Some(t) = self.track.as_deref() {
                 t.note_atomic(a);
+            }
+            #[cfg(any(test, feature = "test-support"))]
+            if let Some(c) = &self.changed {
+                c.note(a, 4);
             }
         }
         // SAFETY: four bytes of one mapped page (4-aligned), and the guest space's host block is
@@ -2518,6 +2599,10 @@ impl Mem {
             if let Some(t) = self.track.as_deref() {
                 t.note(addr, len);
             }
+            #[cfg(any(test, feature = "test-support"))]
+            if let Some(c) = &self.changed {
+                c.note(addr, len);
+            }
             if self.store_log.is_some() {
                 self.log_written(addr, len);
             }
@@ -2555,6 +2640,10 @@ impl Mem {
     pub fn store_log_end(&mut self) -> Vec<(u32, Vec<u8>)> {
         let log = self.store_log.take();
         self.store_diag = self.other_diag || self.track.is_some();
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            self.store_diag |= self.changed.is_some();
+        }
         log.map_or_else(Vec::new, |l| {
             l.into_inner()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -2967,6 +3056,16 @@ impl Mem {
         self.bytes(page, PAGE as u32)
     }
 
+    /// Whether the mapped page at `page` holds `bytes`, compared where it lies.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn page_is(&self, page: u32, bytes: &[u8]) -> bool {
+        assert!(self.is_mapped(page) && page & (PAGE as u32 - 1) == 0);
+        let at = self.host_page((page >> PAGE_BITS) as usize).cast_const();
+        // SAFETY: the page is mapped and changes its state only through `&mut self`; nothing stores
+        // while the slice lives, which is this comparison.
+        unsafe { std::slice::from_raw_parts(at, PAGE) == bytes }
+    }
+
     /// Page `p`'s byte in the table of mapped pages ([`MAPPED`], [`KEPT`] or [`UNMAPPED`]; `p`
     /// an address shifted down by [`PAGE_BITS`], so below [`PAGES`]).
     #[inline(always)]
@@ -3330,6 +3429,10 @@ impl Mem {
     #[inline(always)]
     fn load<const N: usize>(&self, a: u32) -> [u8; N] {
         debug_assert!(N <= 8);
+        #[cfg(any(test, feature = "test-support"))]
+        if self.work_left.is_some() {
+            self.count_work();
+        }
         #[cfg(target_os = "horizon")]
         let (base, unchecked) = self.space.window();
         #[cfg(target_os = "horizon")]
@@ -3384,6 +3487,22 @@ impl Mem {
             return unsafe { std::ptr::read_unaligned(p.cast::<[u8; N]>()) };
         }
         self.load_slow(a)
+    }
+
+    /// From here on this memory makes `accesses` loads and stores and stops the run at the next one, so
+    /// that a loop over made-up memory ends (`tests/explore`). It also stops at a block over 1 MB.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn limit_work(&mut self, accesses: u64) {
+        self.work_left = Some(Box::new(std::sync::atomic::AtomicU64::new(accesses)));
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    #[cold]
+    fn count_work(&self) {
+        let Some(left) = &self.work_left else { return };
+        let before = left.load(std::sync::atomic::Ordering::Relaxed);
+        assert!(before > 0, "work limit reached");
+        left.store(before - 1, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The word at `a` when [`Mem::u32`] reads it without [`Mem::read`] (its page and the next
@@ -3447,6 +3566,10 @@ impl Mem {
     /// Writes the `N` bytes `b` at `a`, as [`Mem::load`] reads them.
     #[inline(always)]
     fn store<const N: usize>(&self, a: u32, b: [u8; N]) {
+        #[cfg(any(test, feature = "test-support"))]
+        if self.work_left.is_some() {
+            self.count_work();
+        }
         // One test for both diagnostics (the write watch, the block check's store mode), so a
         // normal run pays a single predictable branch per store.
         if self.store_diag {
@@ -3519,6 +3642,10 @@ impl Mem {
         }
         if let Some(t) = self.track.as_deref() {
             t.note(a, N as u32);
+        }
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(c) = &self.changed {
+            c.note(a, N as u32);
         }
         if let Some(log) = self.store_log.as_deref() {
             lock(log).note(a, &b);
@@ -3715,6 +3842,11 @@ impl Mem {
     /// freed small block never comes back for another pool's request (a 12-byte object's block
     /// not for a 16-byte one), unless the quick stacks, over their bound, moved it on.
     pub fn alloc(&mut self, size: u32) -> u32 {
+        #[cfg(any(test, feature = "test-support"))]
+        assert!(
+            self.work_left.is_none() || size <= 1 << 20,
+            "a block over the work limit's size"
+        );
         let timer = crate::hitch::heap_timer();
         let addr = self.alloc_untimed(size);
         crate::hitch::heap_timer_end(timer);

@@ -15,6 +15,7 @@ use super::hkpsphereshape::{
 };
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 /// The memory router (`00c85750`): its first word is a stack-like cursor the agent bumps by
 /// 0x4000 bytes for its hit buffer.
@@ -190,17 +191,23 @@ pub fn hk_bv_tree_agent3_calc_aabb_and_query_tree(
         let (lower, upper, extents, motion) = if sweeping {
             let radius = x87_quiet(e.mem.f32(b_state + 0x9c));
             let mass = e.mem.f32(b_state + 0xa0);
-            let own_term = (f64::from(radius) * f64::from(radius) * f64::from(mass)) as f32;
+            let own_term =
+                (x87_step(f64::from(radius)) * f64::from(radius) * f64::from(mass)).single();
             let other_radius = x87_quiet(e.mem.f32(a_state + 0x9c));
             let other_mass = e.mem.f32(a_state + 0xa0);
-            let combined =
-                ((f64::from(other_radius) + f64::from(radius)) * f64::from(other_mass)) as f32;
-            let margin = f64::from(x87_quiet(e.mem.f32(input_address + 8))) * half;
-            let tolerance = ((f64::from(combined) + f64::from(own_term)) + margin) as f32;
+            let combined = ((x87_step(f64::from(other_radius)) + f64::from(radius))
+                * f64::from(other_mass))
+            .single();
+            let margin =
+                (x87_step(f64::from(x87_quiet(e.mem.f32(input_address + 8)))) * half).value();
+            let tolerance =
+                ((x87_step(f64::from(combined)) + f64::from(own_term)) + margin).single();
             e.vcall(shape_a, 0x1c, &args![transform, tolerance, bounds]);
-            let margin = f64::from(x87_quiet(e.mem.f32(input_address + 8))) * half;
-            let growth =
-                ((margin + f64::from(e.mem.f32(a_state + 0xa0))) + f64::from(own_term)) as f32;
+            let margin =
+                (x87_step(f64::from(x87_quiet(e.mem.f32(input_address + 8)))) * half).value();
+            let growth = ((x87_step(margin) + f64::from(e.mem.f32(a_state + 0xa0)))
+                + f64::from(own_term))
+            .single();
             let difference = sub(load_vec(e, a_state + 0x50), load_vec(e, b_state + 0x30));
             let local = rows_times(difference, rows[0], rows[1], rows[2]);
             let box_lower = load_vec(e, bounds);
@@ -230,7 +237,8 @@ pub fn hk_bv_tree_agent3_calc_aabb_and_query_tree(
             store_vec(e, bounds + 0x10, upper);
             (lower, upper, box_extents, total)
         } else {
-            let margin = f64::from(x87_quiet(e.mem.f32(input_address + 8))) * half;
+            let margin =
+                (x87_step(f64::from(x87_quiet(e.mem.f32(input_address + 8)))) * half).value();
             e.vcall(shape_a, 0x1c, &args![transform, margin as f32, bounds]);
             let lower = load_vec(e, bounds);
             let upper = load_vec(e, bounds + 0x10);
@@ -244,7 +252,8 @@ pub fn hk_bv_tree_agent3_calc_aabb_and_query_tree(
             if inside {
                 return -1;
             }
-            let margin = (f64::from(x87_quiet(e.mem.f32(input_address + 8))) * half) as f32;
+            let margin =
+                (x87_step(f64::from(x87_quiet(e.mem.f32(input_address + 8)))) * half).single();
             let growth_factor = x87_quiet(e.global::<f32>(GROWTH_FACTOR));
             let sweep_factor = x87_quiet(e.global::<f32>(SWEEP_FACTOR));
             let margin_vector = [margin; 4];

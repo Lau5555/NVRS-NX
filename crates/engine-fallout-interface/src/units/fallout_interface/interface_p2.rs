@@ -20,6 +20,7 @@
 use super::interface::*;
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 /// `004b7210`: the interface manager object.
 const GET_MANAGER: u32 = 0x004b_7210;
@@ -626,7 +627,7 @@ pub fn fn_007066d0(e: &mut Engine, stream: u32) {
         e.mem.set_u8(first_byte, byte);
         let byte = e.call(INVENTORY_BYTE_GET, &[]).u8();
         e.mem.set_u8(second_byte, byte);
-        let byte = fn_00706830(e);
+        let byte = e.call(0x0070_6830, &[]).u8();
         e.mem.set_u8(third_byte, byte);
         for (data, size) in [
             (trait_value, 4u32),
@@ -645,7 +646,9 @@ pub fn fn_007066d0(e: &mut Engine, stream: u32) {
 
         e.call(MEMSET, &args![text, 0u32, STATE_STRING_SIZE]);
         let current = manager(e);
-        let size = fn_00706810(e, current + MANAGER_SUBOBJECT);
+        let size = e
+            .call(0x0070_6810, &args![current + MANAGER_SUBOBJECT])
+            .i32();
         e.mem.set_i32(length, size);
         let current = manager(e);
         e.call(
@@ -1904,7 +1907,7 @@ pub fn interface_is_current_rendered_menu_topmost(e: &mut Engine) -> bool {
 // Translated from 00707b40 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Returns [`fn_00707b50`].
 pub fn fn_00707b40(e: &mut Engine) -> u8 {
-    fn_00707b50(e)
+    e.call(0x0070_7b50, &[]).u8()
 }
 
 // Translated from 00707b50 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2185,8 +2188,9 @@ fn populate_item_stats(e: &mut Engine, frame: u32, item: u32, display: u32) {
     match kind {
         0x18 | 0x1a => {
             tile_set_int(e, cells[4], 0x100a, 0);
-            let condition = (e.call(ITEM_GET_HEALTH, &args![item, 1u32]).f32() as f64
-                / e.global::<f64>(PERCENT_DIVISOR)) as f32;
+            let condition = (x87_step(e.call(ITEM_GET_HEALTH, &args![item, 1u32]).f32() as f64)
+                / e.global::<f64>(PERCENT_DIVISOR))
+            .single();
             flags = 0x3c;
             copy_text(e, armor_text, 0x80, DASHES);
             let form = item_form(e, item);
@@ -2288,8 +2292,9 @@ fn populate_item_stats(e: &mut Engine, frame: u32, item: u32, display: u32) {
                 e.call(HANDLE_ENTRY_POINT, &args![0x49u32, player, entry_out]);
                 weight = (weight as f64 * e.mem.f32(entry_out) as f64) as f32;
             }
-            let condition = (e.call(ITEM_GET_HEALTH, &args![item, 1u32]).f32() as f64
-                / e.global::<f64>(PERCENT_DIVISOR)) as f32;
+            let condition = (x87_step(e.call(ITEM_GET_HEALTH, &args![item, 1u32]).f32() as f64)
+                / e.global::<f64>(PERCENT_DIVISOR))
+            .single();
             let mut field_19c = e.call(WEAPON_FIELD_19C, &args![weapon]).u32() as i32;
             let player = e.global::<u32>(PLAYER);
             let actor_values = if player != 0 { player + 0xa4 } else { 0 };
@@ -2532,8 +2537,8 @@ fn populate_item_stats(e: &mut Engine, frame: u32, item: u32, display: u32) {
             let text = setting_text(e, SETTING_MODS_TITLE);
             tile_set_text(e, cells[7], title_trait, text);
             titled = true;
-            height_a = (height_a as f64 + e.global::<f64>(MOD_ROW_HEIGHT)) as f32;
-            height_b = (height_b as f64 + e.global::<f64>(MOD_ROW_HEIGHT)) as f32;
+            height_a = (x87_step(height_a as f64) + e.global::<f64>(MOD_ROW_HEIGHT)).single();
+            height_b = (x87_step(height_b as f64) + e.global::<f64>(MOD_ROW_HEIGHT)).single();
             let mod_item = e.call(ITEM_FORM_GET_MOD, &args![mod_form, 1u32]).u32();
             if mod_item != 0 {
                 let name = e.call(GET_NAME, &args![mod_item + 0x30]).u32();
@@ -2558,7 +2563,7 @@ fn populate_item_stats(e: &mut Engine, frame: u32, item: u32, display: u32) {
                 tile_set_text(e, cells[8], title_trait, text);
                 titled = true;
             }
-            height_b = (height_b as f64 + e.global::<f64>(MOD_ROW_HEIGHT)) as f32;
+            height_b = (x87_step(height_b as f64) + e.global::<f64>(MOD_ROW_HEIGHT)).single();
         }
         if slots & 4 != 0 {
             let mod_item = e.call(ITEM_FORM_GET_MOD, &args![mod_form, 4u32]).u32();
@@ -2644,7 +2649,8 @@ fn populate_item_stats(e: &mut Engine, frame: u32, item: u32, display: u32) {
 
     // The heights of the cells below.
     let extent = tile_float(e, display, TRAIT_0FB0);
-    let mut base = ((extent as f64 / e.global::<f64>(TWO)) - e.global::<f64>(TWENTY)) as f32;
+    let mut base =
+        ((x87_step(extent as f64) / e.global::<f64>(TWO)) - e.global::<f64>(TWENTY)).single();
     if flags & 0x10 != 0 || flags & 0x20 != 0 {
         base += base;
     }

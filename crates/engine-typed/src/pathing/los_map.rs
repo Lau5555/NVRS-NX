@@ -42,7 +42,6 @@ const NI_T_MAP_VTABLE: u32 = 0x0106_cf68;
 const NI_T_MAP_BASE_VTABLE: u32 = 0x0106_cf88;
 
 const MEMSET: u32 = 0x0040_3d30;
-const REMOVE_ALL: u32 = 0x0043_8af0;
 const OPERATOR_DELETE: u32 = 0x0040_1030;
 
 /// An `NiNode`'s children array (+0x9C).
@@ -95,7 +94,11 @@ pub fn ni_t_map_scalar_deleting_dtor(e: &mut Engine, this: Ptr, flags: u32) -> P
 /// `0106cf68`, removes every item (`00438af0`), then the base destructor (`006e21b0`).
 pub fn ni_t_map_dtor(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), NI_T_MAP_VTABLE);
-    e.call(REMOVE_ALL, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     typed_call!(FAMILY, 0x006e_21b0, ni_t_map_base_dtor(e, this));
 }
 
@@ -104,7 +107,11 @@ pub fn ni_t_map_dtor(e: &mut Engine, this: Ptr) {
 /// item (`00438af0`), then frees the bucket table at `+8` (`00aa10f0`).
 pub fn ni_t_map_base_dtor(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), NI_T_MAP_BASE_VTABLE);
-    e.call(REMOVE_ALL, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     let table = e.mem.u32(this.addr() + 8);
     engine_core::typed_call!(
         crate::dispatch::FAMILY,
@@ -196,9 +203,6 @@ const NI_POINTER_RELEASE: u32 = 0x0045_cec0;
 /// The null `NiPointer` constructor (`0042fb00`) and its destructor (`0042fa40`).
 const NI_POINTER_CONSTRUCT: u32 = 0x0042_fb00;
 const NI_POINTER_DESTRUCT: u32 = 0x0042_fa40;
-/// `NiMaterialProperty::NiMaterialProperty` (engine map), 0x4C bytes.
-/// `004bc450` (`thiscall`, `RET 4`): the material's colour from an `NiColor`.
-const MATERIAL_SET_COLOR: u32 = 0x004b_c450;
 /// `0068c9f0` (`thiscall`, `RET 4`): the material's alpha.
 /// `00414430` (`thiscall`, `RET 0x10`): an `NiColorA` from four floats.
 const COLOR_A_CONSTRUCT: u32 = 0x0041_4430;
@@ -207,8 +211,6 @@ const COLOR_A_CONSTRUCT: u32 = 0x0041_4430;
 const VECTOR_CONSTRUCTOR_ITERATOR: u32 = 0x0040_1050;
 /// `006815c0`: the `NiPoint3` constructor the iterator runs.
 const POINT_CONSTRUCT: u32 = 0x0068_15c0;
-/// `004bc1f0` (`thiscall`, `RET 0xC`): an object's translation from x, y, z.
-const SET_TRANSLATE_XYZ: u32 = 0x004b_c1f0;
 /// `00440460` (`thiscall`, `RET 4`): an object's translation from a point.
 const SET_TRANSLATE: u32 = 0x0044_0460;
 /// `NiAVObject::UpdateProperties` (engine map), `thiscall`.
@@ -541,7 +543,11 @@ fn geometry<R: Real>(e: &mut Engine, this: Ptr<LosMap>) -> u32 {
         leaf::point3_new(e, local(0xd0), one, one, one)
     );
     let target = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, material));
-    e.call(MATERIAL_SET_COLOR, &args![target, color]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004b_c450,
+        crate::forms::run_004bc3d0::fn_004bc450(e, crate::word_as(target), crate::word_as(color))
+    );
     let alpha = pushed_float(e, ALPHA);
     let target = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, material));
     typed_call!(
@@ -711,7 +717,17 @@ fn geometry<R: Real>(e: &mut Engine, this: Ptr<LosMap>) -> u32 {
             let height = circle_height::<R>(e.mem.u32(this.addr() + 0x44), k, step);
             let x = pushed_float(e, this.addr() + 0x3c);
             let y = pushed_float(e, this.addr() + 0x40);
-            e.call(SET_TRANSLATE_XYZ, &args![circle, x, y, height]);
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x004b_c1f0,
+                crate::forms::run_004baf10::fn_004bc1f0(
+                    e,
+                    crate::word_as(circle),
+                    crate::word_as(x),
+                    crate::word_as(y),
+                    crate::word_as(height)
+                )
+            );
             e.vcall(circles, ATTACH_CHILD_SLOT, &args![circle, 1u32]);
         }
         let size = pushed_float(e, MARKER_SIZE);

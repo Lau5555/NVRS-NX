@@ -43,8 +43,6 @@ const ZERO: u32 = 0x0101_1d78;
 const THREE: u32 = 0x0101_7718;
 const ONE_HALF: u32 = 0x0101_6248;
 const SIGNS: u32 = 0x010c_44d0;
-
-const TELEPORT_NOTICE: u32 = 0x0056_10f0;
 const GUARD_PREPARE: u32 = 0x0040_fbf0;
 
 /// The body's slots: `GetPosition` and `GetRotation` (`_ov2`), `SetPosRot`, the local and world
@@ -303,7 +301,15 @@ pub fn apply_hard_keyframe(e: &mut Engine, this: Ptr, position: Ptr, rotation: P
             if !guard.is_null() {
                 e.call(GUARD_PREPARE, &args![guard, 0u32]);
             }
-            e.call(TELEPORT_NOTICE, &args![me, position]);
+            engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0056_10f0,
+                crate::cell_refs::object_refr::fn_005610f0(
+                    e,
+                    crate::word_as(me),
+                    crate::word_as(position)
+                )
+            );
             if !guard.is_null() {
                 let g = guard.addr();
                 let count = e.mem.u32(g.wrapping_add(4)).wrapping_sub(1);

@@ -97,8 +97,6 @@ const FLAGS_WITHOUT_ITEM: u32 = 0x0018_0000;
 const FLAG_PAIR_HIGH: u32 = 0x0200_0000;
 const FLAG_PAIR_LOW: u32 = 0x0400_0000;
 
-const TEXTURE_LOAD: u32 = 0x0048_e3d0;
-const MODEL_LOAD: u32 = 0x0048_92d0;
 /// `__RTDynamicCast(object, vfdelta, source, target, isReference)` and the type descriptors of
 /// `TESForm`, `EffectSetting`, `TESObjectLIGH`, `TESSound` and `TESEffectShader`.
 const RT_DYNAMIC_CAST: u32 = 0x00ec_43fb;
@@ -109,7 +107,6 @@ const RTTI_SOUND: u32 = 0x0118_32fc;
 const RTTI_EFFECT_SHADER: u32 = 0x0118_3918;
 /// The formatted warning (`cdecl`, variadic; an extender may replace it).
 const WARNING: u32 = 0x005b_5e40;
-const LIST_COUNT: u32 = 0x005a_e380;
 /// Whether any bit of `mask` is set in `data.iFlags` (+0x58): `0058cba0(effect, mask)`.
 pub(super) const TEST_DATA_FLAGS: u32 = 0x0058_cba0;
 const COMPARE_NO_CASE: u32 = 0x0040_4dc0;
@@ -412,7 +409,12 @@ fn load_counter_effect(e: &mut Engine, this: Ptr<EffectSetting>, file: Ptr) {
         }
         let list = this.byte_add(COUNTER_EFFECTS);
         crate::forms::unplaced_a_005::prepend(e, list, effect_at);
-        let count = e.call(LIST_COUNT, &args![list]).u16();
+        let count = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x005a_e380,
+            crate::ai::vats::vats_get_count(e, crate::word_as(list))
+        ))
+        .u16();
         e.set(
             this,
             EffectSetting::iNumCounterEffects,
@@ -510,10 +512,26 @@ pub fn load(e: &mut Engine, this: Ptr<EffectSetting>, file: Ptr) -> bool {
                 e.vcall(this.addr(), SLOT_LOAD_BOUNDS, &args![file]);
             }
             SIG_ICON => {
-                e.call(TEXTURE_LOAD, &args![component(this, ICON), file]);
+                engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0048_e3d0,
+                    crate::forms::record_loaders::load_texture(
+                        e,
+                        crate::word_as(component(this, ICON)),
+                        crate::word_as(file)
+                    )
+                );
             }
             SIG_MODL | SIG_MODT => {
-                e.call(MODEL_LOAD, &args![component(this, MODEL), file]);
+                engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0048_92d0,
+                    crate::forms::models::load_model(
+                        e,
+                        crate::word_as(component(this, MODEL)),
+                        crate::word_as(file)
+                    )
+                );
             }
             SIG_FULL => {
                 typed_call!(

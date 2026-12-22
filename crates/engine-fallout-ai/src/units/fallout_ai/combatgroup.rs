@@ -27,6 +27,7 @@
 use crate::prelude::*;
 use crate::types::BSSimpleArray;
 use crate::units::crt::glue::alloca16_esp;
+use engine_core::x87::x87_step;
 
 /// Global holding the `CombatManager*` singleton.
 const COMBAT_MANAGER: u32 = 0x011f_1958;
@@ -1056,10 +1057,10 @@ pub fn fn_00985b40(e: &mut Engine, this: Ptr<CombatSearchLocation>, location: Pt
     let cap: f32 = e.global(0x0108_d5a0);
     let distance = e.call(0x0040_ebd0, &args![distance, cap]).f32();
     let divisor: f64 = e.global(0x0108_d598);
-    let mut score = (remaining as f64 - distance as f64 / divisor) as f32;
+    let mut score = (x87_step(remaining as f64) - x87_step(distance as f64) / divisor).single();
     if e.get(this, CombatSearchLocation::iTargetID) != 0 {
         let bonus: f64 = e.global(0x0102_0758);
-        score = (score as f64 + bonus) as f32;
+        score = (x87_step(score as f64) + bonus).single();
     }
     score
 }
@@ -2236,7 +2237,10 @@ pub fn combat_group_merge_group(
             .call(MEMBER_AT, &args![other_members, index])
             .ptr::<CombatMember>();
         let actor = e.get(member, CombatMember::pActor);
-        if combat_group_add_member(e, this, actor) {
+        if e.inline_helper()
+            .call(0x0098_67d0, &args![this, actor])
+            .bool()
+        {
             e.vcall(actor.addr(), 0x3fc, &args![this]);
             let mine: Ptr = e.call(0x0098_65f0, &engine_core::args![this, actor]).ptr();
             if !mine.is_null() {
@@ -2524,10 +2528,10 @@ pub fn fn_009892a0(
         e.call(POINT_SCALE_DOWN, &args![added, middle, two]);
         e.call(POINT_SUBTRACT, &args![point, offset, middle]);
         let length = e.call(POINT_LENGTH_SQUARED, &args![offset]).f32();
-        let mut limit = (radius as f64 * radius as f64 + length as f64) as f32;
+        let mut limit = (x87_step(radius as f64) * radius as f64 + length as f64).single();
         let setting_a = float_setting(e, 0x011c_f380);
         let setting_b = float_setting(e, 0x011c_f380);
-        limit = (setting_a as f64 * setting_b as f64 * limit as f64) as f32;
+        limit = (x87_step(setting_a as f64) * setting_b as f64 * limit as f64).single();
         let mut array = array;
         let count = e.call(TARGET_COUNT, &args![this]).u32();
         for index in 0..count {
@@ -2572,13 +2576,13 @@ pub fn fn_00989490(
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, centre));
         let mut radius: f32 = e.global(SPHERE_MINIMUM_RADIUS);
         let squared = e.call(0x0098_9eb0, &args![this, centre]).f32();
-        if squared as f64 > radius as f64 * radius as f64 {
+        if squared as f64 > (x87_step(radius as f64) * radius as f64).value() {
             radius = e.call(SQUARE_ROOT, &args![squared]).f32();
         }
         let array = avoid_array_or_new(e, array);
         let setting = float_setting(e, 0x011c_fcf8);
         let factor: f64 = e.global(FOUR_DOUBLE);
-        let second = (setting as f64 * factor) as f32;
+        let second = (x87_step(setting as f64) * factor).single();
         add_avoid_node(e, array, centre, radius, second);
         array
     })
@@ -3154,7 +3158,7 @@ pub fn fn_0098a4d0(e: &mut Engine, this: Ptr<CombatGroup>) -> f32 {
         let owner = actor + 0xa4;
         let value = e.vcall(owner, 0x0c, &args![0x10u32]).f32();
         let divisor = e.vcall(owner, 0x00, &args![0x10u32]).i32();
-        sum = (value as f64 / divisor as f64 + sum as f64) as f32;
+        sum = (x87_step(value as f64) / divisor as f64 + sum as f64).single();
     }
     (sum as f64 / count as f64) as f32
 }
@@ -3483,9 +3487,9 @@ pub fn fn_0098adb0(e: &mut Engine, this: Ptr, value: f32) {
 /// newest time stamps in locals it never uses.
 pub fn fn_0098add0(e: &mut Engine, this: Ptr<CombatGroup>) {
     let targets = e.call(TARGET_COUNT, &args![this]).u32();
-    fn_0098c0d0(e, this);
+    e.inline_helper().call(0x0098_c0d0, &args![this]);
     e.call(0x0098_b100, &args![this]);
-    combat_group_build_search_teleport_door_array(e, this);
+    e.inline_helper().call(0x0098_b8c0, &args![this]);
     e.set(this, CombatGroup::iSearchCount, 1);
     let half: f32 = e.global(HALF_FLOAT);
     e.call(
@@ -3560,7 +3564,7 @@ pub fn fn_0098add0(e: &mut Engine, this: Ptr<CombatGroup>) {
 /// changed by more than 128 either way, or the center moved by more than
 /// 64 (squared distance above 4096).
 pub fn combat_group_update_search_area(e: &mut Engine, this: Ptr<CombatGroup>) -> bool {
-    fn_0098c0d0(e, this);
+    e.inline_helper().call(0x0098_c0d0, &args![this]);
     e.with_stack(0x10, |e, old_centre| {
         copy_location(e, old_centre, this.byte_add(CombatGroup::SEARCH_CENTER));
         let old_radius = e.get(this, CombatGroup::fSearchRadius);
@@ -3569,7 +3573,9 @@ pub fn combat_group_update_search_area(e: &mut Engine, this: Ptr<CombatGroup>) -
         let margin: f64 = e.global(SEARCH_AREA_MARGIN);
         let old = old_radius as f64;
         let mut moved = false;
-        if old > new_radius + margin || old < new_radius - margin {
+        if old > (x87_step(new_radius) + margin).value()
+            || old < (x87_step(new_radius) - margin).value()
+        {
             moved = true;
         } else {
             let squared = e
@@ -3584,7 +3590,7 @@ pub fn combat_group_update_search_area(e: &mut Engine, this: Ptr<CombatGroup>) -
             }
         }
         if moved {
-            combat_group_build_search_teleport_door_array(e, this);
+            e.inline_helper().call(0x0098_b8c0, &args![this]);
         }
         moved
     })
@@ -3696,7 +3702,7 @@ fn centre_from_locations(e: &mut Engine, this: Ptr<CombatGroup>, locations: u32,
         e.inline_helper()
             .call(0x0098_b070, &args![this, best, radii, radii.byte_add(4)]);
         let larger = e.mem.f32(radii.addr() + 4);
-        let larger_squared = larger as f64 * larger as f64;
+        let larger_squared = (x87_step(larger as f64) * larger as f64).value();
         for index in 0..locations {
             let location = e
                 .call(SEARCH_LOCATION_AT, &args![this, index])
@@ -3722,7 +3728,7 @@ fn centre_from_locations(e: &mut Engine, this: Ptr<CombatGroup>, locations: u32,
     copy_point(e, focal_field, point);
     let mut farthest = 0.0f32;
     let larger = e.mem.f32(radii.addr() + 4);
-    let larger_squared = larger as f64 * larger as f64;
+    let larger_squared = (x87_step(larger as f64) * larger as f64).value();
     for index in 0..locations {
         let location = e
             .call(SEARCH_LOCATION_AT, &args![this, index])
@@ -3790,7 +3796,7 @@ fn centre_from_members(e: &mut Engine, this: Ptr<CombatGroup>, radii: Ptr) {
                 &args![this, best_location, radii, radii.byte_add(4)],
             );
             let larger = e.mem.f32(radii.addr() + 4);
-            let larger_squared = larger as f64 * larger as f64;
+            let larger_squared = (x87_step(larger as f64) * larger as f64).value();
             for index in 0..members {
                 let actor = e.call(MEMBER_ACTOR_AT, &args![this, index]).u32();
                 e.call(GET_WORLD_LOCATION, &args![actor, location]);
@@ -3813,7 +3819,7 @@ fn centre_from_members(e: &mut Engine, this: Ptr<CombatGroup>, radii: Ptr) {
         copy_point(e, focal_field, point);
         let mut farthest = 0.0f32;
         let larger = e.mem.f32(radii.addr() + 4);
-        let larger_squared = larger as f64 * larger as f64;
+        let larger_squared = (x87_step(larger as f64) * larger as f64).value();
         for index in 0..members {
             let actor = e.call(MEMBER_ACTOR_AT, &args![this, index]).u32();
             e.call(GET_WORLD_LOCATION, &args![actor, location]);
@@ -3844,13 +3850,13 @@ fn centre_from_members(e: &mut Engine, this: Ptr<CombatGroup>, radii: Ptr) {
 fn finish_radius(e: &mut Engine, this: Ptr<CombatGroup>, farthest: f32, radii: Ptr) {
     let smaller = e.mem.f32(radii.addr());
     let larger = e.mem.f32(radii.addr() + 4);
-    if farthest as f64 > larger as f64 * larger as f64 {
+    if farthest as f64 > (x87_step(larger as f64) * larger as f64).value() {
         e.set(this, CombatGroup::fSearchRadius, larger);
         return;
     }
     let root = e.call(SQUARE_ROOT, &args![farthest]).f64();
     let padding = float_setting(e, 0x011c_e7b0);
-    let radius = (padding as f64 + root) as f32;
+    let radius = (x87_step(padding as f64) + root).single();
     e.set(this, CombatGroup::fSearchRadius, radius);
     let radius = e.get(this, CombatGroup::fSearchRadius);
     let limited = e.call(FLOAT_MIN, &args![radius, larger]).f32();
@@ -3886,7 +3892,7 @@ pub fn combat_group_build_search_teleport_door_array(e: &mut Engine, this: Ptr<C
         e.call(COLLECT_TELEPORT_DOORS, &args![space, point, radius, array]);
         let members = e.call(MEMBER_COUNT, &args![this]).u32();
         let larger = e.mem.f32(second.addr());
-        let larger_squared = larger as f64 * larger as f64;
+        let larger_squared = (x87_step(larger as f64) * larger as f64).value();
         for index in 0..members {
             let actor = e.call(MEMBER_ACTOR_AT, &args![this, index]).u32();
             e.call(GET_WORLD_LOCATION, &args![actor, location]);
@@ -4033,10 +4039,10 @@ pub fn combat_group_find_search_location(
                     .bool()
                 {
                     let five: f64 = e.global(FIVE_DOUBLE);
-                    bonus = (bonus as f64 + five) as f32;
+                    bonus = (x87_step(bonus as f64) + five).single();
                 }
             }
-            if minimum as f64 > score as f64 + bonus as f64 {
+            if minimum as f64 > (x87_step(score as f64) + bonus as f64).value() {
                 continue;
             }
             // The game adds `bonus` to this and stores it in a local it never reads.
@@ -4115,7 +4121,8 @@ pub fn fn_0098bd70(e: &mut Engine, this: Ptr<CombatGroup>, position: Ptr) {
             let remaining = e.inline_helper().call(0x0098_5bb0, &args![entry]).f32();
             if remaining as f64 > thirty {
                 let score = e.get(entry, CombatSearchLocation::fScore);
-                let lowered = (score as f64 - (remaining as f64 - thirty)) as f32;
+                let lowered =
+                    (x87_step(score as f64) - (x87_step(remaining as f64) - thirty)).single();
                 e.set(entry, CombatSearchLocation::fScore, lowered);
             }
             let target_id = e.get(entry, CombatSearchLocation::iTargetID);
@@ -4174,7 +4181,8 @@ pub fn fn_0098bd70(e: &mut Engine, this: Ptr<CombatGroup>, position: Ptr) {
                 }
                 let stamp_at = target.byte_add(stamp);
                 let stamp_value = e.call(TIME_STAMP_VALUE, &args![stamp_at]).f64();
-                let moved = (stamp_value - (excess_value as f64 - thirty)) as f32;
+                let moved =
+                    (x87_step(stamp_value) - (x87_step(excess_value as f64) - thirty)).single();
                 e.with_stack(4, |e, scratch| {
                     e.call(TIME_STAMP_SET, &args![scratch, moved]);
                     let bits = e.mem.u32(scratch.addr());
@@ -4239,24 +4247,28 @@ pub fn fn_0098c060(
             &args![target.byte_add(CombatTarget::fLastDetectedTimeStamp.off)],
         )
         .f64();
-    let remaining = seventy - age;
+    let remaining = (x87_step(seventy) - age).value();
     let setting = float_setting(e, 0x011c_e528);
-    e.mem
-        .set_f32(out_detected.addr(), (setting as f64 + remaining) as f32);
+    e.mem.set_f32(
+        out_detected.addr(),
+        (x87_step(setting as f64) + remaining).single(),
+    );
     let age = e
         .call(
             TIME_STAMP_AGE,
             &args![target.byte_add(CombatTarget::fLastNoticedTimeStamp.off)],
         )
         .f64();
-    e.mem.set_f32(out_noticed.addr(), (thirty - age) as f32);
+    e.mem
+        .set_f32(out_noticed.addr(), (x87_step(thirty) - age).single());
     let age = e
         .call(
             TIME_STAMP_AGE,
             &args![target.byte_add(CombatTarget::fLastAttackedMemberTimeStamp.off)],
         )
         .f64();
-    e.mem.set_f32(out_attacked.addr(), (seventy - age) as f32);
+    e.mem
+        .set_f32(out_attacked.addr(), (x87_step(seventy) - age).single());
 }
 
 // Translated from 0098c0d0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4807,7 +4819,7 @@ pub fn fn_0098cd50(
             let mut squared = e.call(POINT_LENGTH_SQUARED, &args![difference]).f32();
             if other == preferred.addr() {
                 let divisor: f64 = e.global(TWO_AND_QUARTER_DOUBLE);
-                squared = (squared as f64 / divisor) as f32;
+                squared = (x87_step(squared as f64) / divisor).single();
             }
             if best > squared {
                 best = squared;
@@ -4907,7 +4919,10 @@ pub fn fn_0098d030(e: &mut Engine, this: Ptr<CombatGroup>) {
         let target = e
             .call(0x0098_71c0, &args![this, index])
             .ptr::<CombatTarget>();
-        if fn_00987220(e, this, target) {
+        if e.inline_helper()
+            .call(0x0098_7220, &args![this, target])
+            .bool()
+        {
             if targets == 1 {
                 let radius: f32 = e.global(ONE_MILLION_FLOAT);
                 let actor = e.get(target, CombatTarget::pActor);
@@ -5032,7 +5047,7 @@ pub fn fn_0098d2c0(e: &mut Engine, this: Ptr<CombatGroup>) {
     let delay: f32 = e.global(CLUSTER_DELAY);
     e.call(TIMER_START, &args![timer, delay]);
     let radius: f32 = e.global(CLUSTER_RADIUS);
-    let radius_squared = radius as f64 * radius as f64;
+    let radius_squared = (x87_step(radius as f64) * radius as f64).value();
     let four: f64 = e.global(FOUR_DOUBLE);
     let clusters = this.byte_add(CombatGroup::CLUSTER_ARRAY);
     let members = e.call(MEMBER_COUNT, &args![this]).i32();
@@ -5079,7 +5094,7 @@ pub fn fn_0098d2c0(e: &mut Engine, this: Ptr<CombatGroup>) {
                 let squared = e
                     .call(DISTANCE_SQUARED, &args![cluster, record(index).byte_add(4)])
                     .f64();
-                if radius_squared * four < squared {
+                if (x87_step(radius_squared) * four).value() < squared {
                     let count = e.mem.u32(cluster + 0x10);
                     e.mem.set_u32(cluster + 0x10, count.wrapping_sub(1));
                     set_cluster(e, index, 0);

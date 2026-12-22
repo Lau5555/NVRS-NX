@@ -7,6 +7,7 @@ use crate::units::havok_sdk::hkpsphereshape::{
     copy_vec, inverse_length, load_bits, load_vec, maxps, minps, profile_record, rcp_estimate,
     shufps, store_vec, sum3, unpckhps, zip_with, Vec4, PROFILE_END, SIGN_MASK, ZERO_F32,
 };
+use engine_core::x87::x87_step;
 
 /// The memory router (`0x00c8_5750`): its field `+0x10` is the allocator the block is freed through.
 const MEMORY_ROUTER: u32 = 0x00c8_5750;
@@ -474,9 +475,9 @@ pub fn hkgp_convex_hull_get_sphericity(e: &mut Engine, this: Ptr<HkgpConvexHull>
     let exponent: f64 = e.global(SPHERICITY_EXPONENT);
     let power = e.call(POW, &args![fld(volume), exponent]).f64() as f32;
     let factor: f64 = e.global(SPHERICITY_FACTOR);
-    let numerator = fld(power) * factor;
+    let numerator = (x87_step(fld(power)) * factor).value();
     let area = e.inline_helper().call(0x00d7_5390, &args![this]).f32();
-    x87_quiet((numerator / fld(area)) as f32)
+    x87_quiet((x87_step(numerator) / fld(area)).single())
 }
 
 // Translated from 00d75490 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -714,13 +715,13 @@ pub fn fn_00d75920(
         let extent = sub(high, low);
         let squares = mul(extent, extent);
         let length = sum3(squares).sqrt();
-        let step = ((fld(margin) * half_double) * fld(length)) as f32;
+        let step = ((x87_step(fld(margin)) * half_double) * fld(length)).single();
         let spread = [step, step, step, e.mem.f32(ZERO_F32)];
         low = sub(low, spread);
         high = add(spread, high);
     }
     if scale != 1.0 {
-        let half_scale = (half_double * fld(scale)) as f32;
+        let half_scale = (x87_step(half_double) * fld(scale)).single();
         let extent = sub(high, low);
         let reach = mul(splat(half_scale), extent);
         let centre = mul(splat(e.mem.f32(HALF_FLOAT)), add(high, low));
@@ -2262,7 +2263,7 @@ pub fn fn_00d78b90(
             return best;
         }
         let volume = e.inline_helper().call(0x00d7_52e0, &args![candidate]).f32();
-        let change = ((fld(volume) - fld(reference)) / fld(reference)) as f32;
+        let change = ((x87_step(fld(volume)) - fld(reference)) / fld(reference)).single();
         let magnitude = f32::from_bits(change.to_bits() & 0x7fff_ffff);
         let discarded;
         if fld(tolerance) > fld(magnitude) {
@@ -2537,7 +2538,7 @@ pub fn fn_00d790d0(
             e.call(0x00d7_62f0, &engine_core::args![Ptr::<()>::new(piece)]);
             let (answer, first, second) = e.with_stack(0x10, |e, plane| {
                 e.with_stack(0x8, |e, halves| {
-                    fn_00d756a0(e, Ptr::new(piece), plane);
+                    e.call(0x00d7_56a0, &args![piece, plane]);
                     let answer = e
                         .call(
                             0x00d7_90a0,
@@ -3042,7 +3043,7 @@ const REFERENCE_SCALE_DOUBLE: u32 = 0x0101_db80;
 /// by `00c90940`). The temporary arrays are released through the allocator.
 pub fn fn_00d79ab0(e: &mut Engine, hull: Ptr<HkgpConvexHull>, points: Ptr, out: Ptr, radius: f32) {
     let margin: f64 = e.global(WIDTH_MARGIN_DOUBLE);
-    let sum = (fld(radius) + fld(radius) + margin) as f32;
+    let sum = (x87_step(fld(radius)) + fld(radius) + margin).single();
     let width = if fld(sum) < margin {
         x87_quiet(e.global::<f32>(WIDTH_MINIMUM_FLOAT))
     } else {
@@ -3050,7 +3051,7 @@ pub fn fn_00d79ab0(e: &mut Engine, hull: Ptr<HkgpConvexHull>, points: Ptr, out: 
     };
     let squared = (fld(width) * fld(width)) as f32;
     let half_double: f64 = e.global(HALF_DOUBLE);
-    let extent = ((-fld(width)) * half_double) as f32;
+    let extent = ((-x87_step(fld(width))) * half_double).single();
     let half_float = e.mem.f32(HALF_FLOAT);
     e.with_stack(0x20, |e, block| {
         let centres = block.addr();
@@ -3114,7 +3115,7 @@ pub fn fn_00d79ab0(e: &mut Engine, hull: Ptr<HkgpConvexHull>, points: Ptr, out: 
                                 let count = e.mem.i32(candidates + 4);
                                 if count > 1 {
                                     let data = e.mem.u32(candidates);
-                                    fn_00d7aaf0(e, data, 0, count - 1, centre_block);
+                                    e.call(0x00d7_aaf0, &args![data, 0, count - 1, centre_block]);
                                 }
                                 let implementation = e.mem.u32(piece + 8);
                                 e.mem.set_u8(implementation + 9, 0);
@@ -3180,8 +3181,9 @@ pub fn fn_00d79ab0(e: &mut Engine, hull: Ptr<HkgpConvexHull>, points: Ptr, out: 
                                                     .u32();
                                                 reference = x87_quiet(e.mem.f32(found));
                                             }
-                                            let scaled = fld(reference)
-                                                * e.global::<f64>(REFERENCE_SCALE_DOUBLE);
+                                            let scaled = (x87_step(fld(reference))
+                                                * e.global::<f64>(REFERENCE_SCALE_DOUBLE))
+                                            .value();
                                             if scaled < fld(distance) {
                                                 walk = e.mem.i32(candidates + 4);
                                             }
@@ -3461,7 +3463,7 @@ pub fn fn_00d7a420(e: &mut Engine, data: u32, low: i32, high: i32, centre: Ptr) 
             }
         }
         if low < right {
-            fn_00d7a420(e, data, low, right, centre);
+            e.call(0x00d7_a420, &args![data, low, right, centre]);
         }
         if left >= high {
             return;
@@ -3497,8 +3499,8 @@ pub fn hk_pseudo_random_generator_get_random_vector11(e: &mut Engine, this: Ptr,
         if (state as i32) < 0 {
             value += fld(e.global::<f32>(RANDOM_UNSIGNED_FIX));
         }
-        let unit = (value * scale) as f32;
-        let drawn = (fld(unit) * two - 1.0) as f32;
+        let unit = (x87_step(value) * scale).single();
+        let drawn = (x87_step(fld(unit)) * two - 1.0).single();
         e.mem.set_f32(out.addr() + 4 * lane, drawn);
     }
 }
@@ -3564,8 +3566,10 @@ pub fn fn_00d7a5a0(
         if mask == 3 {
             return false;
         }
-        if fld(distances[1]) * fld(distances[0]) < 0.0 {
-            let parameter = (fld(distances[0]) / (fld(distances[0]) - fld(distances[1]))) as f32;
+        if (x87_step(fld(distances[1])) * fld(distances[0])).value() < 0.0 {
+            let parameter = (x87_step(fld(distances[0]))
+                / (x87_step(fld(distances[0])) - fld(distances[1])))
+            .single();
             if fld(distances[0]) < 0.0 {
                 e.mem.set_f32(t_in.addr(), parameter);
             } else {
@@ -3736,7 +3740,7 @@ pub fn fn_00d7aaf0(e: &mut Engine, data: u32, low: i32, high: i32, centre: Ptr) 
             }
         }
         if low < right {
-            fn_00d7aaf0(e, data, low, right, centre);
+            e.call(0x00d7_aaf0, &args![data, low, right, centre]);
         }
         if left >= high {
             return;
@@ -3981,7 +3985,7 @@ pub fn fn_00d7af90(e: &mut Engine, data: u32, low: i32, high: i32, extra: u32) {
             }
         }
         if low < right {
-            fn_00d7af90(e, data, low, right, extra);
+            e.call(0x00d7_af90, &args![data, low, right, extra]);
         }
         if left >= high {
             return;
@@ -4009,10 +4013,11 @@ pub fn fn_00d7b160(e: &mut Engine, data: u32, low: i32, high: i32, extra: u32) {
         let mut left = low;
         let mut right = high;
         loop {
-            while (fld(e.mem.f32(record(left) + 8)) - pivot) * minus_one > 0.0 {
+            while ((x87_step(fld(e.mem.f32(record(left) + 8))) - pivot) * minus_one).value() > 0.0 {
                 left += 1;
             }
-            while (pivot - fld(e.mem.f32(record(right) + 8))) * minus_one > 0.0 {
+            while ((x87_step(pivot) - fld(e.mem.f32(record(right) + 8))) * minus_one).value() > 0.0
+            {
                 right -= 1;
             }
             if right < left {
@@ -4033,7 +4038,7 @@ pub fn fn_00d7b160(e: &mut Engine, data: u32, low: i32, high: i32, extra: u32) {
             }
         }
         if low < right {
-            fn_00d7b160(e, data, low, right, extra);
+            e.call(0x00d7_b160, &args![data, low, right, extra]);
         }
         if left >= high {
             return;
@@ -4056,10 +4061,10 @@ pub fn fn_00d7b270(e: &mut Engine, data: u32, low: i32, high: i32, extra: u32) {
         let mut left = low;
         let mut right = high;
         loop {
-            while fld(e.mem.f32(record(left) + 4)) - pivot > 0.0 {
+            while (x87_step(fld(e.mem.f32(record(left) + 4))) - pivot).value() > 0.0 {
                 left += 1;
             }
-            while pivot - fld(e.mem.f32(record(right) + 4)) > 0.0 {
+            while (x87_step(pivot) - fld(e.mem.f32(record(right) + 4))).value() > 0.0 {
                 right -= 1;
             }
             if right < left {
@@ -4080,7 +4085,7 @@ pub fn fn_00d7b270(e: &mut Engine, data: u32, low: i32, high: i32, extra: u32) {
             }
         }
         if low < right {
-            fn_00d7b270(e, data, low, right, extra);
+            e.call(0x00d7_b270, &args![data, low, right, extra]);
         }
         if left >= high {
             return;
@@ -4125,7 +4130,7 @@ fn grid_coordinate(e: &mut Engine, limits: &GridLimits, value: f32) -> i32 {
     } else {
         (x87_quiet(e.mem.f32(HALF_FLOAT)), m)
     };
-    let sum = fld(rounding) + fld(base);
+    let sum = (x87_step(fld(rounding)) + fld(base)).value();
     e.call(FTOL, &args![sum]).i32()
 }
 
@@ -4608,7 +4613,7 @@ fn list_link_front(e: &mut Engine, list: u32, item: u32) {
 pub fn fn_00d7ef20(e: &mut Engine, this: Ptr, vertex: Ptr) -> u32 {
     let list = this.addr();
     let item = list_take_item(e, list, 0x800, 0x804, |e, pool| {
-        hk_geometry_processing_pool_allocator_vertex_allocate_new_pool(e, Ptr::new(pool))
+        e.call(0x00d7_c2a0, &args![pool]).u32()
     });
     let source = vertex.addr();
     for word in 0..10u32 {
@@ -4631,7 +4636,7 @@ pub fn fn_00d7ef20(e: &mut Engine, this: Ptr, vertex: Ptr) -> u32 {
 pub fn fn_00d7efc0(e: &mut Engine, this: Ptr, triangle: Ptr) -> u32 {
     let list = this.addr();
     let item = list_take_item(e, list, 0x900, 0x904, |e, pool| {
-        hk_geometry_processing_pool_allocator_triangle_allocate_new_pool(e, Ptr::new(pool))
+        e.call(0x00d7_c340, &args![pool]).u32()
     });
     let source = triangle.addr();
     for word in 0..16u32 {
@@ -4832,7 +4837,7 @@ pub fn hkgp_convex_hull_impl_clear_horizon(
             }
             let count = e.mem.u32(list + 0x10);
             e.mem.set_u32(list + 0x10, count.wrapping_sub(1));
-            hk_geometry_processing_pool_allocator_vertex_release(e, Ptr::new(list), vertex);
+            e.call(0x00d7_adb0, &args![list, vertex]);
         }
         at += 4;
     }
@@ -4851,7 +4856,7 @@ pub fn hkgp_convex_hull_impl_clear_horizon(
         e.mem.set_u32(list + 0x10, count.wrapping_sub(1));
         e.mem.set_u32(list + 0xc, next);
     }
-    fn_00d7aea0(e, Ptr::new(list), triangle);
+    e.call(0x00d7_aea0, &args![list, triangle]);
 }
 
 /// The length of the vector from `from` to `to` as the exe computes it: the difference
@@ -5151,67 +5156,68 @@ fn mass_properties_solid(e: &mut Engine, implementation: u32, frame: u32) {
         let (bx, by, bz) = (fld(b[0]), fld(b[1]), fld(b[2]));
         let (cx, cy, cz) = (fld(c[0]), fld(c[1]), fld(c[2]));
         let d = fld(determinant);
-        let twice = |value: f64| value + value;
+        let twice = |value: f64| (x87_step(value) + value).value();
         // 00d7b8b4: the sum kept at `frame + 0x80`.
         let t = cx * bx + bx * ax;
-        let t = t + cx * ax;
-        let t = ax * ax + t;
-        let t = t + bx * bx;
-        let t = t + cx * cx;
-        first_moments[0] = (d * t + fld(first_moments[0])) as f32;
+        let t = (x87_step(t) + x87_step(cx) * ax).value();
+        let t = (x87_step(ax) * ax + t).value();
+        let t = (x87_step(t) + x87_step(bx) * bx).value();
+        let t = (x87_step(t) + x87_step(cx) * cx).value();
+        first_moments[0] = (x87_step(d) * t + fld(first_moments[0])).single();
         // 00d7b90c: the sum at `frame + 0x90`.
         let t = cz * by + bz * ay;
-        let t = t + az * cy;
-        let t = t + cz * ay;
-        let t = t + az * by;
-        let t = t + cy * bz;
-        let t = t + twice(az * ay);
-        let t = t + twice(by * bz);
-        let t = t + twice(cy * cz);
-        second_moments[0] = (t * d + fld(second_moments[0])) as f32;
+        let t = (x87_step(t) + x87_step(az) * cy).value();
+        let t = (x87_step(t) + x87_step(cz) * ay).value();
+        let t = (x87_step(t) + x87_step(az) * by).value();
+        let t = (x87_step(t) + x87_step(cy) * bz).value();
+        let t = (x87_step(t) + twice(az * ay)).value();
+        let t = (x87_step(t) + twice(by * bz)).value();
+        let t = (x87_step(t) + twice(cy * cz)).value();
+        second_moments[0] = (x87_step(t) * d + fld(second_moments[0])).single();
         // 00d7b980: the sum at `frame + 0x84`.
         let t = ay * by + cy * by;
-        let t = t + cy * ay;
-        let t = t + ay * ay;
-        let t = t + by * by;
-        let t = t + cy * cy;
-        first_moments[1] = (t * d + fld(first_moments[1])) as f32;
+        let t = (x87_step(t) + x87_step(cy) * ay).value();
+        let t = (x87_step(t) + x87_step(ay) * ay).value();
+        let t = (x87_step(t) + x87_step(by) * by).value();
+        let t = (x87_step(t) + x87_step(cy) * cy).value();
+        first_moments[1] = (x87_step(t) * d + fld(first_moments[1])).single();
         // 00d7b9de: the sum at `frame + 0x94`.
         let t = az * bx + bz * cx;
-        let t = t + cz * ax;
-        let t = t + az * cx;
-        let t = t + bz * ax;
-        let t = t + cz * bx;
-        let t = t + twice(az * ax);
-        let t = t + twice(bz * bx);
-        let t = t + twice(cz * cx);
-        second_moments[1] = (t * d + fld(second_moments[1])) as f32;
+        let t = (x87_step(t) + x87_step(cz) * ax).value();
+        let t = (x87_step(t) + x87_step(az) * cx).value();
+        let t = (x87_step(t) + x87_step(bz) * ax).value();
+        let t = (x87_step(t) + x87_step(cz) * bx).value();
+        let t = (x87_step(t) + twice(az * ax)).value();
+        let t = (x87_step(t) + twice(bz * bx)).value();
+        let t = (x87_step(t) + twice(cz * cx)).value();
+        second_moments[1] = (x87_step(t) * d + fld(second_moments[1])).single();
         // 00d7ba36: the sum at `frame + 0x88`.
         let t = bz * cz + az * bz;
-        let t = t + cz * az;
-        let t = t + az * az;
-        let t = t + bz * bz;
-        let t = t + cz * cz;
-        first_moments[2] = (t * d + fld(first_moments[2])) as f32;
+        let t = (x87_step(t) + x87_step(cz) * az).value();
+        let t = (x87_step(t) + x87_step(az) * az).value();
+        let t = (x87_step(t) + x87_step(bz) * bz).value();
+        let t = (x87_step(t) + x87_step(cz) * cz).value();
+        first_moments[2] = (x87_step(t) * d + fld(first_moments[2])).single();
         // 00d7ba9e: the sum at `frame + 0x98`.
         let t = cy * bx + by * ax;
-        let t = t + ay * cx;
-        let t = t + cy * ax;
-        let t = t + ay * bx;
-        let t = t + by * cx;
-        let t = two * (ax * ay) + t;
-        let t = two * (bx * by) + t;
-        let t = t + two * (cx * cy);
-        second_moments[2] = (t * d + fld(second_moments[2])) as f32;
+        let t = (x87_step(t) + x87_step(ay) * cx).value();
+        let t = (x87_step(t) + x87_step(cy) * ax).value();
+        let t = (x87_step(t) + x87_step(ay) * bx).value();
+        let t = (x87_step(t) + x87_step(by) * cx).value();
+        let t = (x87_step(two) * (x87_step(ax) * ay) + t).value();
+        let t = (x87_step(two) * (x87_step(bx) * by) + t).value();
+        let t = (x87_step(t) + x87_step(two) * (x87_step(cx) * cy)).value();
+        second_moments[2] = (x87_step(t) * d + fld(second_moments[2])).single();
         triangle = e.mem.u32(triangle);
     }
     let volume_sum = fld(total_volume);
-    let reciprocal = (1.0 / (e.global::<f64>(REFERENCE_SCALE_DOUBLE) * volume_sum)) as f32;
-    let half_area = fld(total_area) * e.global::<f64>(HALF_DOUBLE);
+    let reciprocal =
+        (x87_step(1.0) / (x87_step(e.global::<f64>(REFERENCE_SCALE_DOUBLE)) * volume_sum)).single();
+    let half_area = (x87_step(fld(total_area)) * e.global::<f64>(HALF_DOUBLE)).value();
     let new_centre = add(mul(splat(reciprocal), centre_sum), centroid);
     e.mem.set_f32(implementation + 0x1a4, half_area as f32);
     store_vec(e, implementation + 0x150, new_centre);
-    let volume = (volume_sum / e.global::<f64>(VOLUME_DIVISOR)) as f32;
+    let volume = (x87_step(volume_sum) / e.global::<f64>(VOLUME_DIVISOR)).single();
     e.mem.set_f32(implementation + 0x1a0, volume);
     if !(fld(volume) > f64::from(e.mem.f32(PLANE_EPSILON))) {
         e.call(
@@ -5227,8 +5233,9 @@ fn mass_properties_solid(e: &mut Engine, implementation: u32, frame: u32) {
         return;
     }
     let delta = sub(new_centre, centroid);
-    let tenth = (1.0 / (volume_sum * e.global::<f64>(MOMENT_TEN))) as f32;
-    let twentieth = (1.0 / (volume_sum * e.global::<f64>(MOMENT_TWENTY))) as f32;
+    let tenth = (x87_step(1.0) / (x87_step(volume_sum) * e.global::<f64>(MOMENT_TEN))).single();
+    let twentieth =
+        (x87_step(1.0) / (x87_step(volume_sum) * e.global::<f64>(MOMENT_TWENTY))).single();
     let first = mul(splat(tenth), first_moments);
     let (m88, m84, m80) = (fld(first[2]), fld(first[1]), fld(first[0]));
     let second = mul(splat(twentieth), second_moments);
@@ -5345,12 +5352,12 @@ fn mass_properties_polygon(e: &mut Engine, implementation: u32) {
                 let area = fld(sum3(mul(cross, normal))).abs() as f32;
                 let both = add(second, first);
                 total = x87_quiet((fld(area) + fld(total)) as f32);
-                let weight = (fld(area) * third) as f32;
+                let weight = (x87_step(fld(area)) * third).single();
                 sum = add(mul(splat(weight), both), sum);
             }
         }
         e.mem.set_u8(implementation + 0x1b4, 1);
-        let half = fld(total) * e.global::<f64>(HALF_DOUBLE);
+        let half = (x87_step(fld(total)) * e.global::<f64>(HALF_DOUBLE)).value();
         e.mem.set_f32(implementation + 0x1a4, half as f32);
         e.mem.set_u32(implementation + 0x170, 0x3f80_0000);
         let reciprocal = (1.0 / fld(total)) as f32;
@@ -5820,10 +5827,14 @@ pub fn fn_00d7f090(
                                     extent_one = width_one;
                                     axis_two = load_vec(e, second_axis);
                                     extent_two = width_two;
-                                    let sum = fld(e.mem.f32(high_one)) + fld(e.mem.f32(low_one));
-                                    centre_one = (half * sum) as f32;
-                                    let sum = fld(e.mem.f32(high_two)) + fld(e.mem.f32(low_two));
-                                    centre_two = (half * sum) as f32;
+                                    let sum = (x87_step(fld(e.mem.f32(high_one)))
+                                        + fld(e.mem.f32(low_one)))
+                                    .value();
+                                    centre_one = (x87_step(half) * sum).single();
+                                    let sum = (x87_step(fld(e.mem.f32(high_two)))
+                                        + fld(e.mem.f32(low_two)))
+                                    .value();
+                                    centre_two = (x87_step(half) * sum).single();
                                 }
                             }
                         }
@@ -5878,10 +5889,12 @@ pub fn fn_00d7f090(
                         extent_one = width_plane;
                         axis_two = load_vec(e, first_axis);
                         extent_two = width_across;
-                        let sum = fld(e.mem.f32(high_two)) + fld(e.mem.f32(low_two));
-                        centre_one = (half * sum) as f32;
-                        let sum = fld(e.mem.f32(high_one)) + fld(e.mem.f32(low_one));
-                        centre_two = (half * sum) as f32;
+                        let sum =
+                            (x87_step(fld(e.mem.f32(high_two))) + fld(e.mem.f32(low_two))).value();
+                        centre_one = (x87_step(half) * sum).single();
+                        let sum =
+                            (x87_step(fld(e.mem.f32(high_one))) + fld(e.mem.f32(low_one))).value();
+                        centre_two = (x87_step(half) * sum).single();
                     }
                 }
                 index += 1;
@@ -5889,8 +5902,8 @@ pub fn fn_00d7f090(
         }
     });
     let half: f64 = e.global(HALF_DOUBLE);
-    let half_one = (half * fld(extent_one)) as f32;
-    let half_two = (half * fld(extent_two)) as f32;
+    let half_one = (x87_step(half) * fld(extent_one)).single();
+    let half_two = (x87_step(half) * fld(extent_two)).single();
     let direction_vector = load_vec(e, direction.addr());
     let frame = frame_out.addr();
     let offset = add(
@@ -5977,7 +5990,9 @@ pub fn hkgp_convex_hull_impl_get_oriented_rectangle(
                         ],
                     )
                     .f32();
-                let volume = ((fld(e.mem.f32(high)) - fld(e.mem.f32(low))) * fld(product)) as f32;
+                let volume = ((x87_step(fld(e.mem.f32(high))) - fld(e.mem.f32(low)))
+                    * fld(product))
+                .single();
                 if fld(volume) < fld(best_volume) {
                     best_width = width;
                     copy_vec(e, sizes, size_out.addr());
@@ -5992,7 +6007,7 @@ pub fn hkgp_convex_hull_impl_get_oriented_rectangle(
         }
     });
     let half: f64 = e.global(HALF_DOUBLE);
-    let third = (fld(e.mem.f32(size_out.addr() + 8)) * half) as f32;
+    let third = (x87_step(fld(e.mem.f32(size_out.addr() + 8))) * half).single();
     e.mem.set_f32(size_out.addr() + 8, third);
     let negated = -x87_quiet(e.mem.f32(size_out.addr() + 8));
     let axis = load_vec(e, frame_out.addr() + 0x20);
@@ -6053,7 +6068,7 @@ pub fn hkgp_convex_hull_expand_by_planar_margin(
     margin: f32,
 ) -> bool {
     let implementation = e.get(this, HkgpConvexHull::implementation).addr();
-    let half = (fld(margin) * e.global::<f64>(HALF_DOUBLE)) as f32;
+    let half = (x87_step(fld(margin)) * e.global::<f64>(HALF_DOUBLE)).single();
     let mass_valid = e.mem.u8(implementation + 0x1b4);
     let indices_valid = e.mem.u8(implementation + 0x1b5);
     let dimensions = e.call(0x00d7_4e10, &engine_core::args![this]).i32();
@@ -6089,7 +6104,11 @@ pub fn hkgp_convex_hull_expand_by_planar_margin(
                 let adjust = |e: &mut Engine, offset: u32, plus: bool| {
                     let at = e.mem.u32(array) + offset;
                     let value = fld(e.mem.f32(at));
-                    let value = if plus { value + half } else { value - half };
+                    let value = if plus {
+                        (x87_step(value) + half).value()
+                    } else {
+                        (x87_step(value) - half).value()
+                    };
                     e.mem.set_f32(at, value as f32);
                 };
                 adjust(e, 0, true);
@@ -6335,7 +6354,7 @@ pub fn hkgp_convex_hull_impl_ensure_containment(
             let plane_w = fld(e.mem.f32(plane + 0xc));
             let dot = sum3(mul(load_vec(e, zero_vector), load_vec(e, plane)));
             let offset = (-(plane_w + fld(dot))) as f32;
-            let squared = fld(offset) * fld(offset);
+            let squared = (x87_step(fld(offset)) * fld(offset)).value();
             if !(squared > e.global::<f64>(CONTAINMENT_OFFSET_LIMIT)) {
                 break;
             }
@@ -6344,7 +6363,7 @@ pub fn hkgp_convex_hull_impl_ensure_containment(
                 let value = e.mem.u32(matrix + 4 * word);
                 e.mem.set_u32(saved + 4 * word, value);
             }
-            let scale = ((fld(offset) + fld(distance)) / fld(offset)) as f32;
+            let scale = ((x87_step(fld(offset)) + fld(distance)) / fld(offset)).single();
             e.inline_helper().call(
                 0x00d7_4c70,
                 &args![Ptr::<()>::new(plane), scale, Ptr::<()>::new(matrix)],
@@ -6578,7 +6597,10 @@ pub fn hkgp_convex_hull_impl_build_indices(e: &mut Engine, this: Ptr<HkgpConvexH
             let size = e.mem.i32(triangles + 4);
             if size > 1 {
                 let data = e.mem.u32(triangles);
-                fn_00d7b270(e, data, 0, size - 1, last_bits & 0xffff_ff00);
+                e.call(
+                    0x00d7_b270,
+                    &args![data, 0, size - 1, last_bits & 0xffff_ff00],
+                );
             }
             let count = e.mem.i32(implementation + 0x40);
             let router = e.call(MEMORY_ROUTER, &args![]).u32();
@@ -6857,7 +6879,7 @@ pub fn hkgp_convex_hull_impl_generate_indexed_faces(
             let size = e.mem.i32(list + 4);
             if size > 1 {
                 let data = e.mem.u32(list);
-                fn_00d7a420(e, data, 0, size - 1, Ptr::new(0));
+                e.call(0x00d7_a420, &args![data, 0, size - 1, 0]);
             }
             let mut index = 0i32;
             while index < size {
@@ -7531,10 +7553,10 @@ fn build_domain_grid(e: &mut Engine, implementation: u32, points: u32, count: i3
                 Some(0x00d8_17a8),
             );
         }
-        if fld(high[lane]) - fld(low[lane]) < minimum_width {
-            let middle = ((fld(high[lane]) + fld(low[lane])) * half) as f32;
+        if (x87_step(fld(high[lane])) - fld(low[lane])).value() < minimum_width {
+            let middle = ((x87_step(fld(high[lane])) + fld(low[lane])) * half).single();
             let lowest = x87_quiet(low[lane]);
-            let below = (fld(middle) - minimum_width) as f32;
+            let below = (x87_step(fld(middle)) - minimum_width).single();
             let new_low = if fld(below) > fld(lowest) {
                 lowest
             } else {
@@ -7542,7 +7564,7 @@ fn build_domain_grid(e: &mut Engine, implementation: u32, points: u32, count: i3
             };
             low[lane] = x87_quiet(new_low);
             let highest = x87_quiet(high[lane]);
-            let above = (fld(middle) + minimum_width) as f32;
+            let above = (x87_step(fld(middle)) + minimum_width).single();
             let new_high = if fld(above) < fld(highest) {
                 highest
             } else {
@@ -7660,7 +7682,7 @@ fn build_planar_hull(e: &mut Engine, implementation: u32, count: i32) -> bool {
     let item_count = e.mem.i32(implementation + 0x4c);
     if item_count > 1 {
         let data = e.mem.u32(implementation + 0x48);
-        fn_00d7af90(e, data, 0, item_count - 1, 0);
+        e.call(0x00d7_af90, &args![data, 0, item_count - 1, 0]);
     }
     e.with_stack(0x10, |e, hull| {
         let hull = hull.addr();
@@ -7848,7 +7870,7 @@ pub fn hkgp_convex_hull_impl_build(
             if item_count > 1 {
                 let data = e.mem.u32(implementation + 0x48);
                 let extra = ((count as u32) << 6) & 0xffff_ff00;
-                fn_00d7af90(e, data, 0, item_count - 1, extra);
+                e.call(0x00d7_af90, &args![data, 0, item_count - 1, extra]);
             }
         }
         let template = e.mem.alloc(0x40);
@@ -8177,7 +8199,7 @@ pub fn hkgp_convex_hull_impl_decimate_vertices(
             let size = e.mem.i32(weights + 4);
             if size > 1 {
                 let data = e.mem.u32(weights);
-                fn_00d7b160(e, data, 0, size - 1, 0);
+                e.call(0x00d7_b160, &args![data, 0, size - 1, 0]);
             }
             let removals = e.mem.i32(implementation + 0x28).wrapping_sub(target);
             let mut taken = 0i32;
@@ -8207,11 +8229,7 @@ pub fn hkgp_convex_hull_impl_decimate_vertices(
                 }
                 let remaining = e.mem.u32(implementation + 0x28).wrapping_sub(1);
                 e.mem.set_u32(implementation + 0x28, remaining);
-                hk_geometry_processing_pool_allocator_vertex_release(
-                    e,
-                    Ptr::new(implementation + 0x18),
-                    vertex,
-                );
+                e.call(0x00d7_adb0, &args![implementation + 0x18, vertex]);
             }
             let status = e.with_stack(0x10, |e, positions| {
                 let positions = positions.addr();
@@ -8394,10 +8412,10 @@ fn split_polygon(
                 let current = load_vec(e, vertex + 0x10);
                 let current_distance = e.mem.f32(vertex + 0x2c);
                 let previous_distance = e.mem.f32(previous + 0x2c);
-                if fld(current_distance) * fld(previous_distance) < 0.0 {
-                    let t = (fld(previous_distance)
-                        / (fld(previous_distance) - fld(current_distance)))
-                        as f32;
+                if (x87_step(fld(current_distance)) * fld(previous_distance)).value() < 0.0 {
+                    let t = (x87_step(fld(previous_distance))
+                        / (x87_step(fld(previous_distance)) - fld(current_distance)))
+                    .single();
                     let before = load_vec(e, previous + 0x10);
                     let point = add(mul(sub(ones, splat(t)), before), mul(current, splat(t)));
                     array_push_vector(e, first, point, 0x10);
@@ -8509,7 +8527,8 @@ fn split_solid(
                     e.mem.set_u32(positive_side + 8, 0x8000_0000);
                 };
                 if !split {
-                    let middle = (fld(low) + fld(high)) * e.global::<f64>(HALF_DOUBLE);
+                    let middle =
+                        ((x87_step(fld(low)) + fld(high)) * e.global::<f64>(HALF_DOUBLE)).value();
                     release_both(e);
                     return if middle >= 0.0 { 1 } else { 2 };
                 }
@@ -8543,10 +8562,10 @@ fn split_solid(
                         let next = (9u32 >> ((corner * 2) & 0x1f)) & 3;
                         let end = e.mem.u32(triangle + 8 + 4 * next);
                         let end_distance = e.mem.f32(end + 0x2c);
-                        if fld(end_distance) * fld(start_distance) < 0.0 {
-                            let t = (fld(start_distance)
-                                / (fld(start_distance) - fld(end_distance)))
-                                as f32;
+                        if (x87_step(fld(end_distance)) * fld(start_distance)).value() < 0.0 {
+                            let t = (x87_step(fld(start_distance))
+                                / (x87_step(fld(start_distance)) - fld(end_distance)))
+                            .single();
                             let from = load_vec(e, start + 0x10);
                             let to = load_vec(e, end + 0x10);
                             let point = add(mul(sub(ones, splat(t)), from), mul(to, splat(t)));

@@ -14,10 +14,6 @@ use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::x87::x87_store32;
 use engine_core::{args, entry, typed_call, AbiFn, Engine};
-
-/// `0055d520` (thiscall on the actor, no stack words; unnamed, the reference unit): its
-/// name.
-const ACTOR_NAME: u32 = 0x0055_d520;
 /// `00703c00` (cdecl, variable arguments, a format first; unnamed, the interface unit).
 const MESSAGE: u32 = 0x0070_3c00;
 /// `"%s's %s takes %0.2f disintegrate weapon damage!"` (`0107a058`).
@@ -100,7 +96,11 @@ pub fn disintegrate_weapon_effect_start(e: &mut Engine, this: Ptr) {
             0x004b_e2d0,
             crate::forms::operations::item_change_get_full_name(e, crate::word_as(weapon))
         );
-        let actor_name = e.call(ACTOR_NAME, &args![actor]).u32();
+        let actor_name = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_d520,
+            crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(actor))
+        );
         e.call(
             MESSAGE,
             &args![WEAPON_DAMAGE_FORMAT, actor_name, item_name, magnitude],

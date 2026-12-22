@@ -41,7 +41,6 @@ const SLOT_RELEASE: u32 = 4;
 const SLOT_INIT: u32 = 0;
 const TESFORM_TYPE: u32 = 0x0118_3028;
 const CARAVAN_DECK_TYPE: u32 = 0x0118_643c;
-const LIST_COUNT: u32 = 0x005a_e380;
 
 // Typed from 0059a370
 /// `TESCaravanCard`'s constructor: the base and member constructors by address, the vtables, the
@@ -302,9 +301,19 @@ pub fn deck_differs(e: &mut Engine, this: Ptr, form: u32) -> bool {
         return true;
     }
     let own_list = crate::forms::unplaced_a_005::read_word_24(e, this);
-    let own_count = e.call(LIST_COUNT, &args![own_list]).u32();
+    let own_count = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x005a_e380,
+        crate::ai::vats::vats_get_count(e, crate::word_as(own_list))
+    ))
+    .u32();
     let other_list = crate::forms::unplaced_a_005::read_word_24(e, other);
-    let other_count = e.call(LIST_COUNT, &args![other_list]).u32();
+    let other_count = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x005a_e380,
+        crate::ai::vats::vats_get_count(e, crate::word_as(other_list))
+    ))
+    .u32();
     if own_count != other_count {
         return true;
     }

@@ -10,30 +10,25 @@ use crate::culling::layout::NiPoint3;
 use crate::native::{float_precision, to_float, Real};
 use engine_core::ptr::{Field, Ptr};
 use engine_core::typed::leaf;
-use engine_core::{args, typed_call, Engine};
-
-/// The 2D point helpers: `004e8880` subtracts (`thiscall`: out, other), `00532fd0` scales
-/// (`cdecl`: out, scale, vector), `004dfe30` adds (`thiscall`: out, other). No typed family
-/// holds them, so they stay calls by address.
-/// `004390c0`: whether two points are equal (`thiscall`, one word).
-const POINT_EQUALS: u32 = 0x0043_90c0;
+use engine_core::x87::x87_step;
+use engine_core::{typed_call, Engine};
 
 /// `FLD p; FMUL q; FCOMP 0.0; TEST AH,0x41; JNZ`: whether the product of two floats is above
 /// zero (false for a NaN). As the side tests, the product of two floats is exact in a `double`,
 /// so the test takes it there on every thread.
 #[inline(always)]
 fn product_above_zero(p: f32, q: f32) -> bool {
-    f64::from(p) * f64::from(q) > 0.0
+    (x87_step(f64::from(p)) * f64::from(q)).value() > 0.0
 }
 
 /// `a / (a - b)`, stored to a float: in `f32` on the main thread, in `f64` on the others
 /// ([`Real`]).
 #[inline(always)]
-fn crossing_fraction(a: f32, b: f32) -> f32 {
+pub(super) fn crossing_fraction(a: f32, b: f32) -> f32 {
     if float_precision() {
         a / (a - b)
     } else {
-        to_float(f64::from(a) / (f64::from(a) - f64::from(b)))
+        (x87_step(f64::from(a)) / (x87_step(f64::from(a)) - f64::from(b))).single()
     }
 }
 
@@ -231,7 +226,15 @@ pub fn segment_line(
     c: Ptr<NiPoint3>,
     d: Ptr<NiPoint3>,
 ) -> Ptr<NiPoint3> {
-    if e.call(POINT_EQUALS, &args![a, b]).bool() {
+    if engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_90c0,
+        crate::cell_refs::multiboundmarkerdata::multi_bound_marker_data_extents_equal(
+            e,
+            crate::word_as(a),
+            crate::word_as(b)
+        )
+    ) {
         copy_point(e, a, result);
         return result;
     }
@@ -512,7 +515,7 @@ pub fn segment_circle_intersection(
         if float_precision() {
             radius * radius > distance
         } else {
-            f64::from(radius) * f64::from(radius) > f64::from(distance)
+            (x87_step(f64::from(radius)) * f64::from(radius)).value() > f64::from(distance)
         }
     })
 }

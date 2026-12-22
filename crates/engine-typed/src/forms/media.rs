@@ -22,6 +22,7 @@ use super::actor_base_data::node_item as list_item;
 use super::{tesform, FAMILY};
 use crate::{crt, pathing, scene};
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::x87::{
     x87_add, x87_load32, x87_m32, x87_mul, x87_quiet, x87_quiet_bits, x87_store32, x87_sub,
 };
@@ -57,7 +58,7 @@ const NEXT_TRACK_TIME: u32 = 0x011d_d37c;
 const MEDIA_SET_TIME: u32 = 0x011c_a9fc;
 
 /// The high byte of the x87 status word after `FCOM st0, operand`.
-fn fcom(st0: f64, operand: f64) -> u8 {
+pub(crate) fn fcom(st0: f64, operand: f64) -> u8 {
     if st0.is_nan() || operand.is_nan() {
         0x45
     } else if st0 < operand {
@@ -211,7 +212,11 @@ pub fn controller_update(e: &mut Engine, this: Ptr, flag: u8) -> u8 {
         0x0045_3a70,
         crate::game_update::readers::audio(e)
     );
-    let now = e.call(0x0063_d040, &args![audio]).u32();
+    let now = engine_core::typed_call!(
+        crate::sky::FAMILY,
+        0x0063_d040,
+        crate::sky::state::word_at_14(e, crate::word_as(audio))
+    );
     if e.mem.u8(base + 0x34) == 0 {
         drop_current(e, this);
     }
@@ -400,8 +405,9 @@ pub fn controller_update(e: &mut Engine, this: Ptr, flag: u8) -> u8 {
         e.mem.set_u8(base + 0x34, busy);
     }
     if e.mem.u8(base + 0x34) != 0 {
-        let delay = f64::from(e.mem.f32(base + 0x7c)) * e.global::<f64>(THOUSAND);
-        let until = f64::from(now) + delay;
+        let delay =
+            (x87_step(f64::from(e.mem.f32(base + 0x7c))) * e.global::<f64>(THOUSAND)).value();
+        let until = (x87_step(f64::from(now)) + delay).value();
         e.mem.set_u32(base + 0x24, fistp_truncate_low(until));
     }
     if e.mem.u8(base + 0x34) == 0
@@ -466,7 +472,7 @@ pub fn media_matches(e: &mut Engine, this: Ptr) -> bool {
             0x0059_5f50,
             level_1(e, Ptr::new(target))
         ));
-        let low = (second + first) / two;
+        let low = ((x87_step(second) + first) / two).value();
         let value = f64::from(typed_call!(
             crate::ai::FAMILY,
             0x0096_6a20,
@@ -490,14 +496,14 @@ pub fn media_matches(e: &mut Engine, this: Ptr) -> bool {
             0x0059_6030,
             level_3(e, Ptr::new(target))
         ));
-        let high = (fourth + third) / two;
+        let high = ((x87_step(fourth) + third) / two).value();
         fcom(high, value) & 0x01 == 0
     } else {
         if target == 0 {
             return true;
         }
         let scale = e.global::<f64>(SCALE);
-        let low = f64::from(e.mem.u32(this.addr() + 0x80)) * scale;
+        let low = (x87_step(f64::from(e.mem.u32(this.addr() + 0x80))) * scale).value();
         let value = f64::from(typed_call!(
             crate::ai::FAMILY,
             0x0096_6a20,
@@ -511,7 +517,7 @@ pub fn media_matches(e: &mut Engine, this: Ptr) -> bool {
             0x0096_6a20,
             crate::ai::playercharacter_p3::fn_00966a20(e, crate::word_as(target))
         ));
-        let high = f64::from(e.mem.u32(this.addr() + 0x84)) * scale;
+        let high = (x87_step(f64::from(e.mem.u32(this.addr() + 0x84))) * scale).value();
         fcom(high, value) & 0x01 == 0
     }
 }
@@ -535,7 +541,7 @@ fn cached_level(e: &mut Engine, this: Ptr, dirty: u32, index: i32, cache: u32) -
             0x0059_5f10,
             byte_at_50(e, Ptr::new(source), index)
         );
-        let level = f64::from(level) / e.global::<f64>(DIVISOR);
+        let level = (x87_step(f64::from(level)) / e.global::<f64>(DIVISOR)).value();
         e.set_global(cache, crate::native::to_float(level));
         let flags = e.mem.u32(base + 0x118);
         e.mem.set_u32(base + 0x118, flags & !dirty);
@@ -2292,8 +2298,6 @@ const SAVED_LISTS: [(u32, u32); 6] = [
 const FILE_CHUNK_SIZE: u32 = 0x25c;
 const FILE_SWAPPED: u32 = 0x299;
 const BIG_ENDIAN: u32 = 0x011c_54ba;
-/// The list count (`005ae380`).
-const LIST_COUNT: u32 = 0x005a_e380;
 
 // Typed from 00596790
 /// `MediaLocationController`'s record writer: `StartForm`, `TESFullName::Save` on +0x18, then
@@ -2476,8 +2480,18 @@ pub fn controller_differs(e: &mut Engine, this: Ptr, form: u32) -> bool {
         if list_item(e, other + offset) == 0 || list_item(e, base + offset) == 0 {
             return true;
         }
-        let theirs = e.call(LIST_COUNT, &args![other + offset]).u32();
-        let mine = e.call(LIST_COUNT, &args![base + offset]).u32();
+        let theirs = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x005a_e380,
+            crate::ai::vats::vats_get_count(e, crate::word_as(other + offset))
+        ))
+        .u32();
+        let mine = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x005a_e380,
+            crate::ai::vats::vats_get_count(e, crate::word_as(base + offset))
+        ))
+        .u32();
         if theirs != mine {
             return true;
         }

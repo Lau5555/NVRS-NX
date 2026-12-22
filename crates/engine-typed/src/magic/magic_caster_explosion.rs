@@ -43,24 +43,11 @@ const EFFECT_LIST_IS_HOSTILE: u32 = 0x0040_5d80;
 const FOUR: u32 = 0x0101_e570;
 const ADJUST_HEALTH_MODIFIER: u32 = 0x0088_08a0;
 
-/// `006310c0` (`thiscall`): a body's position; `00458620` (`cdecl`): a point copy;
-/// `NiPoint3::UnitizeGetLength` (`00457910`, `ST0`); `004a51b0` (`RET 4`): a component's
-/// address; `0045bb20` (`RET 8`): a scaled point into an out point; `004b4ea0` (`ST0`): the
-/// body's mass; `005dbf20` (`RET 4`) and `00627920` (`RET 4`): the impulse scaled by it;
-/// `hkpEntity::activate` (`00c9c1d0`); the settings `011d1884` (the force limit) and
-/// `011d1b8c` (the force scale).
-const BODY_POSITION: u32 = 0x0063_10c0;
-
 const CLAMPED_ACTOR_VALUE: u32 = 0x0066_ef20;
 const PUSH_THRESHOLD_SETTING: u32 = 0x011d_180c;
-const ACTOR_NAME: u32 = 0x0055_d520;
 const CONSOLE_PRINT: u32 = 0x0070_3c00;
 const TEXT_EXPLOSION: u32 = 0x0107_ad0c;
 const EXPLOSION_OFFSET: u32 = 0x011a_9478;
-
-const PICK_CONSTRUCT: u32 = 0x004a_3c20;
-const PICK_SET_FROM: u32 = 0x004a_3da0;
-const PICK_SET_TO: u32 = 0x004a_3eb0;
 
 fn ftol(e: &mut Engine, value: f64) -> u32 {
     engine_core::abi::RetVal::into_ret(typed_call!(
@@ -600,7 +587,11 @@ pub fn fn_00818150(
         let position = at(0x14);
         let direction = at(0x20);
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, position));
-        let source = e.call(BODY_POSITION, &args![body]).u32();
+        let source = typed_call!(
+            crate::env::FAMILY,
+            0x0063_10c0,
+            crate::env::water::body_position(e, body)
+        );
         typed_call!(
             crate::cell_refs::FAMILY,
             0x0045_8620,
@@ -853,7 +844,11 @@ pub fn magic_caster_explode_actor(
                 crate::scripts::fields::tesscriptfunctions_read_verbose_messages(e)
             ) != 0)
         {
-            let name = e.call(ACTOR_NAME, &args![actor]).u32();
+            let name = engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0055_d520,
+                crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(actor))
+            );
             let value = x87_load32(force);
             e.call(CONSOLE_PRINT, &args![TEXT_EXPLOSION, value, name]);
         }
@@ -925,7 +920,11 @@ pub fn magic_caster_run_explosion_los_pick(
         e.mem.set_u32(target.wrapping_add(8), raised);
         let pick = at(0xd0);
         let filter = at(0xd4);
-        e.call(PICK_CONSTRUCT, &args![pick]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_3c20,
+            crate::cell_refs::decal_picks::fn_004a3c20(e, crate::word_as(pick))
+        );
         typed_call!(
             crate::dispatch::FAMILY,
             0x008c_71b0,
@@ -978,8 +977,24 @@ pub fn magic_caster_run_explosion_los_pick(
                 crate::word_as(word)
             )
         );
-        e.call(PICK_SET_FROM, &args![pick, point]);
-        e.call(PICK_SET_TO, &args![pick, target]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_3da0,
+            crate::cell_refs::decal_picks::fn_004a3da0(
+                e,
+                crate::word_as(pick),
+                crate::word_as(point)
+            )
+        );
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_3eb0,
+            crate::cell_refs::decal_picks::fn_004a3eb0(
+                e,
+                crate::word_as(pick),
+                crate::word_as(target)
+            )
+        );
         !e.vcall(world, 0xc8, &args![pick]).bool()
     })
 }

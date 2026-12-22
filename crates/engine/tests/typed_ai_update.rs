@@ -612,6 +612,7 @@ const IN_PLACE: &[u32] = &[0x0084_d030, 0x0040_3e20, 0x0048_3710];
 
 /// The other families' typed callees, by address in these tests (stand-ins or their translations).
 const BY_ADDRESS: &[u32] = &[
+    0x0064_8050,
     0x0048_3710,
     0x0040_6d70,
     0x0056_7400,
@@ -675,7 +676,7 @@ trait Common {
 
 impl Common for Diff {
     fn common(self) -> Diff {
-        self.family(&AI)
+        self.family_with_doubles(&AI)
             .family(&leaf::LEAVES)
             .family(&engine_typed::sky::SKY)
             .goes_by_address(BY_ADDRESS)
@@ -947,6 +948,7 @@ fn update_can_use_idle() {
         let idle = [0, w.idle, 0x0500_0000][case.word(1) as usize];
         vec![w.actor, idle]
     })
+    .goes_by_address(&[0x0060_0560, 0x0060_0630, 0x0060_07f0])
     .run()
     .assert_same();
 }
@@ -1137,6 +1139,7 @@ fn update_timed_update() {
         .goes_by_address(&[0x0068_a7d0])
         .max_cases(384)
         .goes_by_address(&[0x004e_75d0])
+        .goes_by_address(&[0x005f_92d0])
         .goes_by_address(&[
             0x00ad_8930,
             0x00ad_88f0,

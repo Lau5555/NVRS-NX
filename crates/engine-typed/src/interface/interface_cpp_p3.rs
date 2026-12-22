@@ -9,6 +9,7 @@ use super::interface_cpp::in_place;
 use crate::{dispatch, pathing};
 use engine_core::prelude::*;
 use engine_core::typed_call;
+use engine_core::x87::x87_step;
 
 /// `004b71d0`: whether the interface manager is ready (a `bool`).
 const MANAGER_IS_READY: u32 = 0x004b_71d0;
@@ -118,21 +119,15 @@ pub fn interface_set_gun_scope_visible(e: &mut Engine, visible: u8) {
 // Typed from 00709c60
 /// Static wrapper (cdecl): forwards its byte argument to `0077f420`.
 pub fn fn_00709c60(e: &mut Engine, flag: u8) {
-    engine_core::typed_call!(
-        crate::interface::FAMILY,
-        0x0077_f420,
-        crate::interface::menu_navigation::hudmainmenu_update_in_order_2(e, crate::word_as(flag))
-    );
+    // The HUD guard may replace it (overridable.tsv).
+    e.call(0x0077_f420, &engine_core::args![flag]);
 }
 
 // Typed from 00709c80
 /// Static wrapper (cdecl): forwards its byte argument to `0077f490`.
 pub fn fn_00709c80(e: &mut Engine, flag: u8) {
-    engine_core::typed_call!(
-        crate::interface::FAMILY,
-        0x0077_f490,
-        crate::interface::menu_navigation::hudmainmenu_update_in_order_3(e, crate::word_as(flag))
-    );
+    // The HUD guard may replace it (overridable.tsv).
+    e.call(0x0077_f490, &engine_core::args![flag]);
 }
 
 // Typed from 00709ca0
@@ -190,7 +185,7 @@ pub fn fn_00709d40(e: &mut Engine) -> bool {
 /// A double product as the float the main thread's 24-bit precision rounds it to.
 #[inline(always)]
 fn times(value: f32, factor: f64) -> f32 {
-    super::narrow(f64::from(value) * factor)
+    super::narrow((x87_step(f64::from(value)) * factor).value())
 }
 
 // Typed from 00709d50

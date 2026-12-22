@@ -13,6 +13,7 @@ use crate::geometry::low_half;
 use crate::shader::lighting::idx;
 use engine_core::prelude::*;
 use engine_core::types::BSSimpleArray;
+use engine_core::x87::x87_step;
 use engine_core::x87::{
     fistp_chop, x87_load32, x87_load64, x87_m32, x87_mul, x87_quiet_bits, x87_store32,
 };
@@ -276,14 +277,10 @@ const AUDIO_SPAWN_AT: u32 = 0x00ad_7620;
 const BASE_PREFIX: u32 = 0x0103_0f08;
 const BASE_VTABLE: u32 = 0x0102_d1cc;
 const BLEND_FORMAT: u32 = 0x0102_d28c;
-const CONSTRUCT_MULTI_BOUND: u32 = 0x0062_40d0;
 const BS_EXTRA_DATA_TYPE: u32 = 0x0118_3b2c;
 const CANOPY_DISABLED_FLAG: u32 = 0x011c_a090;
 const CANOPY_RANDOM_RANGE: u32 = 0x0102_edc0;
-const CELL_ADD_SCRIPTED_REF: u32 = 0x0054_5560;
-const CELL_ADD_WATER_REF: u32 = 0x0054_56b0;
 const CELL_PROCESS_LISTS: u32 = 0x011e_0e80;
-const CELL_REMOVE_SCRIPTED_REF: u32 = 0x0054_5590;
 const CELL_SLOT_GET_NAME: u32 = 0x130;
 const CELL_SLOT_SET_LOADED: u32 = 0xc8;
 const COC_SETTING: u32 = 0x011c_a0a8;
@@ -319,7 +316,6 @@ const EXTRA_RADIO_DATA_TYPE: u32 = 0x0118_41e8;
 const EXTRA_SAY_TOPIC_INFO_ONCE_A_DAY_VTABLE: u32 = 0x0101_5f3c;
 const EXTRA_TYPE_SOUND: u32 = 0x4f;
 const EXTRA_TYPE_WATER: u32 = 0x7e;
-const FACTION_LIST_OF: u32 = 0x005d_8a70;
 const FACTION_MAP_LOOKUP: u32 = 0x0057_c850;
 const FEATURE_SETTING: u32 = 0x011c_a118;
 const FIND_RECORD_BY_TYPE: u32 = 0x0052_7080;
@@ -406,7 +402,6 @@ const PROCESS_LISTS: u32 = 0x011e_0e80;
 const PUSH_VELOCITY: u32 = 0x0101_2054;
 const QUARTER_TURN_THRESHOLD: u32 = 0x0101_dae8;
 const QUEUED_ATTACH_MAP: u32 = 0x011c_a0f4;
-const QUEUED_ATTACH_MAP_CLEAR: u32 = 0x0043_8af0;
 const RANDOM_DIVISOR: u32 = 0x0101_7a40;
 const RB_FORMAT: u32 = 0x0102_d408;
 const RB_VTABLE: u32 = 0x0102_d36c;
@@ -421,7 +416,6 @@ const REFERENCE_SLOT_POSITION: u32 = 0x1f4;
 const REFERENCE_SLOT_SET_3D: u32 = 0x1cc;
 const REFERENCE_SLOT_STATE_6_OR_5: u32 = 0x240;
 const REFERENCE_SLOT_UNLOAD_3D: u32 = 0x1c4;
-const REFERENCE_USES_EXTERNAL_EMITTANCE: u32 = 0x0056_94c0;
 const RENDERER_LOCK: u32 = 0x004a_0370;
 const RENDERER_UNLOCK: u32 = 0x004a_03c0;
 const ROOM_MARKER_FORM_238: u32 = 0x011c_a238;
@@ -435,7 +429,6 @@ const RTTI_TES_FORM: u32 = 0x0118_3028;
 const RTTI_WORLD_SPACE: u32 = 0x0118_3fd0;
 const SAVE_GAME_POINTER: u32 = 0x011d_e45c;
 const SAY_COMPLETION_CALLBACK: u32 = 0x0057_90f0;
-const SET_LOCATION_ON_REFERENCE: u32 = 0x0057_5830;
 const SHADE_BASE: u32 = 0x0101_e568;
 const SHADE_FALLOFF: u32 = 0x0101_2638;
 const SHAPE_SLOT_SET_POSITION: u32 = 0xb8;
@@ -473,7 +466,6 @@ const TYPE_TES_BOUND_OBJECT: u32 = 0x0118_3108;
 const VELOCITY_LIMIT: u32 = 0x0102_0998;
 const VELOCITY_SCALE: u32 = 0x0102_90b0;
 const WATERLESS_CELL_MESSAGE: u32 = 0x0102_ede0;
-const WATER_SYSTEM_ADD_PLACEABLE_WATER: u32 = 0x004e_46b0;
 const WATER_WARNING_SETTING: u32 = 0x011c_7adc;
 const WEATHER_TEXT: u32 = 0x0102_d288;
 const ZERO_VECTOR: u32 = 0x011f_426c;
@@ -1171,13 +1163,13 @@ fn attach_room(e: &mut Engine, this: Ptr<TESObjectCELL>, reference: Ptr) {
     );
 }
 
-fn base_form(e: &mut Engine, reference: Ptr) -> Ptr {
+pub(crate) fn base_form(e: &mut Engine, reference: Ptr) -> Ptr {
     typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, reference))
         .into_ret()
         .ptr()
 }
 
-fn base_form_of(e: &mut Engine, refr: u32) -> u32 {
+pub(crate) fn base_form_of(e: &mut Engine, refr: u32) -> u32 {
     typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, refr))
 }
 
@@ -1210,7 +1202,7 @@ fn cell_child_node(e: &mut Engine, cell: Ptr<TESObjectCELL>, index: u32) -> u32 
     )
 }
 
-fn cell_node_item(e: &mut Engine, node: u32) -> Ptr {
+pub(crate) fn cell_node_item(e: &mut Engine, node: u32) -> Ptr {
     let address = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
     Ptr::new(e.mem.u32(address))
 }
@@ -1276,7 +1268,8 @@ fn check_fell_out(
                     0x0045_bb80,
                     crate::draw::packet::world_translate(e, crate::word_as(node_owner))
                 );
-                let drop = e.mem.f32(me + 8) as f64 - e.mem.f32(current + 8) as f64;
+                let drop =
+                    (x87_step(e.mem.f32(me + 8) as f64) - e.mem.f32(current + 8) as f64).value();
                 let radius = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
                     crate::scripts::FAMILY,
                     0x0084_d030,
@@ -1289,7 +1282,8 @@ fn check_fell_out(
                     let saved = e
                         .vcall(refr, SLOT_GET_POSITION, &args![scratch + 0x10])
                         .u32();
-                    let drop = e.mem.f32(me + 8) as f64 - e.mem.f32(saved + 8) as f64;
+                    let drop =
+                        (x87_step(e.mem.f32(me + 8) as f64) - e.mem.f32(saved + 8) as f64).value();
                     let radius = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
                         crate::scripts::FAMILY,
                         0x0084_d030,
@@ -1323,7 +1317,8 @@ fn check_fell_out(
             let arg0 = scratch + 0x20;
             engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0053_f440, crate::cell_refs::world_terrain::get_min_max_land_height(e, crate::word_as(land), crate::word_as(arg0)); registers land, arg0)
         }.u32();
-        let limit = narrow(e.mem.f32(lowest) as f64 - e.global::<f64>(GROUND_MARGIN));
+        let limit =
+            narrow((x87_step(e.mem.f32(lowest) as f64) - e.global::<f64>(GROUND_MARGIN)).value());
         let current = engine_core::typed_call!(
             crate::draw::FAMILY,
             0x0045_bb80,
@@ -1895,7 +1890,16 @@ fn handle_loaded_model(e: &mut Engine, this: Ptr<TESObjectREFR>, model: u32) {
                             crate::word_as(down)
                         )
                     );
-                    e.call(0x0062_b8d0, &args![model, velocity, 0u32]);
+                    engine_core::typed_call!(
+                        crate::env::FAMILY,
+                        0x0062_b8d0,
+                        crate::env::velocity::change_linear(
+                            e,
+                            crate::word_as(model),
+                            crate::word_as(velocity),
+                            false
+                        )
+                    );
                     e.mem.free(velocity);
                 }
             }
@@ -1955,17 +1959,17 @@ fn init_havok_for_base_form(e: &mut Engine, this: Ptr<TESObjectREFR>) {
         let base = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, this));
         if engine_core::typed_call!(crate::dispatch::FAMILY, 0x0040_1170, crate::dispatch::form_words::byte_at_4(e, crate::word_as(base)); registers base).u32() == 0x15 {
 
-            e.call(0x0056_d7e0, &args![this]);
+            engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0056_d7e0, crate::cell_refs::refr_updates::tes_object_refr_init_havok_for_primitive_trigger(e, crate::word_as(this)));
         }
     }
 }
 
-fn is_actor(e: &mut Engine, reference: Ptr) -> bool {
+pub(crate) fn is_actor(e: &mut Engine, reference: Ptr) -> bool {
     e.vcall(reference.addr(), REFERENCE_SLOT_IS_ACTOR, &args![])
         .bool()
 }
 
-fn is_actor_ref(e: &mut Engine, refr: u32) -> bool {
+pub(crate) fn is_actor_ref(e: &mut Engine, refr: u32) -> bool {
     e.vcall(refr, SLOT_IS_ACTOR, &args![]).bool()
 }
 
@@ -2175,9 +2179,9 @@ fn paint_canopy_mask(
     while below(row, cell_y.wrapping_add(radius)) {
         let mut column = cell_x.wrapping_sub(radius);
         while below(column, cell_x.wrapping_add(radius)) {
-            let dx = center_x as f64 - column as i32 as f64;
-            let dy = center_y as f64 - row as i32 as f64;
-            let squared = narrow(dx * dx + dy * dy);
+            let dx = (x87_step(center_x as f64) - column as i32 as f64).value();
+            let dy = (x87_step(center_y as f64) - row as i32 as f64).value();
+            let squared = narrow((x87_step(dx) * dx + x87_step(dy) * dy).value());
             let distance = engine_core::typed_call!(
                 crate::pathing::FAMILY,
                 0x0040_19b0,
@@ -2200,9 +2204,12 @@ fn paint_canopy_mask(
                 );
                 let base = e.global::<f64>(SHADE_BASE);
                 let falloff = e.global::<f64>(SHADE_FALLOFF);
-                let shade =
-                    fistp_chop((base - random as f64) - (distance as f64 / radius_float) * falloff)
-                        .to_le_bytes()[0];
+                let shade = fistp_chop(
+                    ((x87_step(base) - random as f64)
+                        - (x87_step(distance as f64) / radius_float) * falloff)
+                        .value(),
+                )
+                .to_le_bytes()[0];
                 if (0..0x40).contains(&r) && (0..0x40).contains(&c) {
                     let at = bits.wrapping_add(index as u32);
                     if e.mem.u8(at) != 0 {
@@ -2405,7 +2412,8 @@ fn position_changed(e: &mut Engine, node: Ptr, node_owner: u32, refr: u32, scrat
                     let parameters = args![Ptr::<()>::new(body)];
                     e.inline_helper().call(0x0057_7b50, &parameters).f32()
                 };
-                let scaled = narrow(velocity as f64 * e.global::<f64>(VELOCITY_SCALE));
+                let scaled =
+                    narrow((x87_step(velocity as f64) * e.global::<f64>(VELOCITY_SCALE)).value());
                 if scaled as f64 > e.global::<f64>(VELOCITY_LIMIT) {
                     engine_core::typed_call!(
                         crate::cell_refs::FAMILY,
@@ -2452,7 +2460,15 @@ fn position_changed(e: &mut Engine, node: Ptr, node_owner: u32, refr: u32, scrat
         0x0045_bb80,
         crate::draw::packet::world_translate(e, crate::word_as(node_owner))
     );
-    e.call(SET_LOCATION_ON_REFERENCE, &args![refr, node_position]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0057_5830,
+        crate::cell_refs::object_refr_p4::tes_object_refr_set_location_on_reference(
+            e,
+            crate::word_as(refr),
+            crate::word_as(node_position)
+        )
+    );
     engine_core::typed_call!(
         crate::forms::FAMILY,
         0x0046_23f0,
@@ -2525,7 +2541,15 @@ fn position_changed(e: &mut Engine, node: Ptr, node_owner: u32, refr: u32, scrat
             )
         ; words flag_object, 0u32))
         .u8();
-        e.call(SET_LOCATION_ON_REFERENCE, &args![refr, saved]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0057_5830,
+            crate::cell_refs::object_refr_p4::tes_object_refr_set_location_on_reference(
+                e,
+                crate::word_as(refr),
+                crate::word_as(saved)
+            )
+        );
         engine_core::typed_call!(
             crate::forms::FAMILY,
             0x0046_23f0,
@@ -2547,7 +2571,16 @@ fn position_changed(e: &mut Engine, node: Ptr, node_owner: u32, refr: u32, scrat
         e.vcall(node.addr(), 0xb0, &args![4u32, 0u32, 0u32]);
         return;
     }
-    e.call(0x0057_3800, &args![refr, 0u32, world_space]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0057_3800,
+        crate::cell_refs::object_refr_p4::tes_object_refr_move_ref_to_new_space(
+            e,
+            crate::word_as(refr),
+            crate::word_as(0u32),
+            crate::word_as(world_space)
+        )
+    );
     if !e.vcall(refr, SLOT_IS_ACTOR, &args![]).bool()
         && e.vcall(refr, SLOT_GET_3D, &args![]).u32() != 0
     {
@@ -2996,13 +3029,14 @@ fn rebuild_bound(e: &mut Engine, node: u32) {
     if rotated {
         let mut angle = angle;
         if angle < 0.0 {
-            angle = narrow(f64::from(angle) + e.global::<f64>(TWO_PI));
+            angle = narrow((x87_step(f64::from(angle)) + e.global::<f64>(TWO_PI)).value());
             e.mem.set_f32(angle_at, angle);
         }
-        let to_half = narrow(f64::from(angle) - e.global::<f64>(HALF_PI));
+        let to_half = narrow((x87_step(f64::from(angle)) - e.global::<f64>(HALF_PI)).value());
         let mut swap = float_abs(e, to_half) < e.global::<f64>(ROTATION_THRESHOLD);
         if !swap {
-            let to_three_half = narrow(f64::from(angle) - e.global::<f64>(THREE_HALF_PI));
+            let to_three_half =
+                narrow((x87_step(f64::from(angle)) - e.global::<f64>(THREE_HALF_PI)).value());
             swap = float_abs(e, to_three_half) < e.global::<f64>(QUARTER_TURN_THRESHOLD);
         }
         if swap {
@@ -3011,7 +3045,7 @@ fn rebuild_bound(e: &mut Engine, node: u32) {
             e.mem.set_u32(extent_at + 4, a);
             rotated = false;
         }
-        let to_full = narrow(f64::from(angle) - e.global::<f64>(TWO_PI));
+        let to_full = narrow((x87_step(f64::from(angle)) - e.global::<f64>(TWO_PI)).value());
         if float_abs(e, to_full) < e.global::<f64>(FULL_TURN_THRESHOLD) {
             rotated = false;
         }
@@ -3143,7 +3177,7 @@ fn reference_orientation(e: &mut Engine, reference: Ptr) -> u32 {
     })
 }
 
-fn reference_position(e: &mut Engine, reference: Ptr) -> u32 {
+pub(crate) fn reference_position(e: &mut Engine, reference: Ptr) -> u32 {
     e.vcall(reference.addr(), REFERENCE_SLOT_POSITION, &args![])
         .u32()
 }
@@ -3280,7 +3314,7 @@ fn say_play_sound(
                 let frames = first_dword(e, lip);
                 let divisor: f64 = e.global(FRAMES_PER_SECOND);
 
-                let _length_seconds = narrow(f64::from(frames) / divisor);
+                let _length_seconds = narrow((x87_step(f64::from(frames)) / divisor).value());
                 engine_core::typed_call!(
                     crate::cell_refs::FAMILY,
                     0x004d_5850,
@@ -3485,7 +3519,11 @@ fn say_topic_as_actor(e: &mut Engine, actor: u32, topic: u32, flag: u8) {
     {
         let holder = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, current));
         let text = first_dword(e, holder);
-        let name = e.call(0x0055_d520, &args![actor]).u32();
+        let name = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_d520,
+            crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(actor))
+        );
         let buffer = e.mem.alloc(0x110);
         e.call(SPRINTF, &args![buffer, SUBTITLE_FORMAT, name, text]);
         let position = e.vcall(actor, SLOT_POSITION_PTR, &args![]).u32();
@@ -3760,7 +3798,11 @@ fn sound_for_base_form(e: &mut Engine, this: u32, form_type: u32) -> SoundChoice
         }
         0x2b if is_actor_ref(e, this) && e.vcall(this, 0x21c, &args![]).bool() => {
             let base = base_form_of(e, this);
-            choice.sound = e.call(0x005f_92d0, &args![base, 0x15u32]).u32();
+            choice.sound = engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x005f_92d0,
+                crate::forms::creature::pick_sound(e, crate::word_as(base), 0x15u32)
+            );
         }
         _ => {}
     }
@@ -4054,7 +4096,15 @@ pub fn copy_talking_object(
     let persists = engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0056_53d0, crate::cell_refs::refr_animation::get_ref_persists(e, crate::word_as(source)); registers source).u32() & 0xff;
     engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0056_5480, crate::cell_refs::refr_animation::set_ref_persists(e, crate::word_as(object), crate::word_as(persists)); words object, persists);
     let position = typed_call!(crate::dispatch::FAMILY,0x0043_6aa0,crate::dispatch::refs::position(e, source); inline);
-    e.call(SET_LOCATION_ON_REFERENCE, &args![object, position]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0057_5830,
+        crate::cell_refs::object_refr_p4::tes_object_refr_set_location_on_reference(
+            e,
+            crate::word_as(object),
+            crate::word_as(position)
+        )
+    );
     let rotation = engine_core::typed_call!(
         crate::extra_data::FAMILY,
         0x0043_0830,
@@ -4262,7 +4312,7 @@ pub fn merge_faction_changes(e: &mut Engine, this: Ptr<ExtraFactionChanges>, oth
             engine_core::typed_call!(crate::forms::FAMILY, 0x0055_94e0, crate::forms::unplaced_a_005::creature_notes_misc::map_set_at_u8(e, crate::word_as(map), crate::word_as(faction), crate::word_as(1u32)); words map, faction, 1u32);
         }
         if !other.is_null() {
-            let mut node = e.call(FACTION_LIST_OF, &args![other.addr() + 0x30]).u32();
+            let mut node = engine_core::typed_call!(engine_core::typed::shared::FAMILY, 0x005d_8a70, engine_core::typed::shared::address_plus_2c(e, other.addr() + 0x30));
             while node != 0 && node_item(e, node) != 0 {
                 let entry = Ptr::<FactionRank>::new(node_item(e, node));
                 node = node_next(e, node);
@@ -4736,7 +4786,7 @@ pub fn bgs_primitive_plane_set_radii(e: &mut Engine, this: Ptr, size: Ptr) {
         {
             radius = reloaded(e.mem.u32(s + 8));
         }
-        e.call(CONSTRUCT_MULTI_BOUND, &args![bound]);
+        engine_core::typed_call!(crate::havok::FAMILY,0x0062_40d0,crate::havok::collision_listener::construct_record(e,crate::word_as(bound)));
         typed_call!(crate::culling::FAMILY,0x004a_51d0,crate::culling::update::set_center_and_radius(e,
             Ptr::new(bound),
             Ptr::new(WORLD_ORIGIN),
@@ -4950,7 +5000,7 @@ pub fn build_box_geometry(e: &mut Engine, this: Ptr, size: Ptr) {
         {
             radius = x87_quiet_bits(e.mem.u32(s + 8));
         }
-        e.call(CONSTRUCT_MULTI_BOUND, &args![bound]);
+        engine_core::typed_call!(crate::havok::FAMILY,0x0062_40d0,crate::havok::collision_listener::construct_record(e,crate::word_as(bound)));
         typed_call!(crate::culling::FAMILY,0x004a_51d0,crate::culling::update::set_center_and_radius(e,
             Ptr::new(bound),
             Ptr::new(WORLD_ORIGIN),
@@ -5879,8 +5929,8 @@ pub fn paint_canopy_shadow(
             }
 
             let divisor = e.global::<f64>(MASK_PIXEL_DIVISOR);
-            let center_x_f = narrow(e.mem.f32(coordinates.addr()) as f64 / divisor);
-            let center_y_f = narrow(e.mem.f32(coordinates.addr() + 4) as f64 / divisor);
+            let center_x_f = narrow((x87_step(e.mem.f32(coordinates.addr()) as f64) / divisor).value());
+            let center_y_f = narrow((x87_step(e.mem.f32(coordinates.addr() + 4) as f64) / divisor).value());
             let radius = radius >> 6;
             if e.mem.u32(texture_slot.addr()) == 0 {
                 return;
@@ -5998,7 +6048,15 @@ pub fn tes_object_cell_add_reference(
                 )
             ) != 0)
         {
-            e.call(CELL_ADD_SCRIPTED_REF, &args![this, reference]);
+            engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0054_5560,
+                crate::cell_refs::cell_object::fn_00545560(
+                    e,
+                    crate::word_as(this),
+                    crate::word_as(reference)
+                )
+            );
         }
         if engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
             crate::cell_refs::FAMILY,
@@ -6505,9 +6563,14 @@ pub fn tes_object_cell_attach_reference_3d(
         }
     }
 
-    if e.call(REFERENCE_USES_EXTERNAL_EMITTANCE, &args![reference])
-        .bool()
-    {
+    if engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0056_94c0,
+        crate::cell_refs::object_refr_p2::tes_object_refr_check_uses_external_emittance(
+            e,
+            crate::word_as(reference)
+        )
+    ) {
         engine_core::typed_call!(
             crate::cell_refs::FAMILY,
             0x0054_53b0,
@@ -6520,16 +6583,29 @@ pub fn tes_object_cell_attach_reference_3d(
     }
     let base = base_form(e, reference);
     if form_type(e, base) == FORM_TYPE_23 {
-        e.call(CELL_ADD_WATER_REF, &args![this, reference]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0054_56b0,
+            crate::cell_refs::cell_object::fn_005456b0(
+                e,
+                crate::word_as(this),
+                crate::word_as(reference)
+            )
+        );
         let tes = e.global::<u32>(TES_POINTER);
         let water_system = engine_core::typed_call!(
             crate::multibound::FAMILY,
             0x0070_ec90,
             crate::multibound::getters::word_at_64(e, crate::word_as(tes))
         );
-        e.call(
-            WATER_SYSTEM_ADD_PLACEABLE_WATER,
-            &args![water_system, reference],
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004e_46b0,
+            crate::cell_refs::water::tes_water_system_add_placeable_water(
+                e,
+                crate::word_as(water_system),
+                crate::word_as(reference)
+            )
         );
     }
     if node == 0 {
@@ -6815,7 +6891,11 @@ pub fn tes_object_cell_perform_queued_child_attaches(e: &mut Engine) {
             });
         }
     });
-    e.call(QUEUED_ATTACH_MAP_CLEAR, &args![QUEUED_ATTACH_MAP]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(QUEUED_ATTACH_MAP))
+    );
 }
 
 // Typed from 0054afb0
@@ -7231,7 +7311,15 @@ pub fn tes_object_cell_remove_reference(e: &mut Engine, this: Ptr<TESObjectCELL>
                 )
             ) != 0)
         {
-            e.call(CELL_REMOVE_SCRIPTED_REF, &args![this, reference]);
+            engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0054_5590,
+                crate::cell_refs::cell_object::fn_00545590(
+                    e,
+                    crate::word_as(this),
+                    crate::word_as(reference)
+                )
+            );
         }
         if engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
             crate::cell_refs::FAMILY,
@@ -7427,7 +7515,11 @@ pub fn set_node_direction(e: &mut Engine, _unused_0: Ptr, node: Ptr) {
         e.mem.set_u32(copy + word * 4, value);
     }
     let havok_transform = e.mem.alloc(72);
-    e.call(0x0056_ded0, &args![havok_transform]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0056_ded0,
+        crate::cell_refs::refr_updates::fn_0056ded0(e, crate::word_as(havok_transform))
+    );
     engine_core::typed_call!(
         crate::cell_refs::FAMILY,
         0x0057_7070,
@@ -7436,7 +7528,15 @@ pub fn set_node_direction(e: &mut Engine, _unused_0: Ptr, node: Ptr) {
             crate::word_as(Ptr::<()>::new(havok_transform))
         )
     );
-    e.call(0x0056_df80, &args![havok_transform, copy]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0056_df80,
+        crate::cell_refs::refr_updates::ni2hk(
+            e,
+            crate::word_as(havok_transform),
+            crate::word_as(copy)
+        )
+    );
 
     let collision = engine_core::typed_call!(
         crate::dispatch::FAMILY,
@@ -7545,7 +7645,11 @@ pub fn tes_object_refr_trans_change_callback(e: &mut Engine, node: Ptr, flags: u
     }
     let model = e.vcall(refr, SLOT_GET_3D, &args![]).u32();
 
-    e.call(0x0062_c3c0, &args![refr, model]);
+    engine_core::typed_call!(
+        crate::env::FAMILY,
+        0x0062_c3c0,
+        crate::env::cast::should_ragdoll(e, crate::word_as(refr), crate::word_as(model))
+    );
     let scratch = e.mem.alloc(0x100);
     if flags & 1 != 0 {
         position_changed(e, node, node_owner, refr, scratch);
@@ -7650,7 +7754,9 @@ pub fn tes_object_refr_add_addon_nodes(e: &mut Engine, node: u32) -> bool {
                     0x0048_7f50,
                     crate::forms::leveled_list::random_number(e)
                 );
-                let seed = narrow((tick % 1000) as f64 / e.global::<f64>(RANDOM_DIVISOR));
+                let seed = narrow(
+                    (x87_step((tick % 1000) as f64) / e.global::<f64>(RANDOM_DIVISOR)).value(),
+                );
                 typed_call!(crate::cell_refs::FAMILY, 0x0057_84f0, crate::cell_refs::scene_effects::randomize_addons(e, created, seed); inline);
                 e.vcall(node, 0xdc, &args![created, 1u32]);
                 added = true;
@@ -7894,7 +8000,15 @@ pub fn randomize_addons(e: &mut Engine, node: u32, value: f32) {
     )
     .addr();
     while entry != 0 {
-        e.call(0x0062_1b20, &args![entry, value]);
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x0062_1b20,
+            crate::havok::decal_caster::set_float_at_10(
+                e,
+                crate::word_as(entry),
+                crate::word_as(value)
+            )
+        );
         entry = engine_core::typed_call!(
             crate::dispatch::FAMILY,
             0x004a_8a90,
@@ -7917,7 +8031,15 @@ pub fn randomize_addons(e: &mut Engine, node: u32, value: f32) {
         0
     };
     while entry != 0 {
-        e.call(0x0062_1b20, &args![entry, value]);
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x0062_1b20,
+            crate::havok::decal_caster::set_float_at_10(
+                e,
+                crate::word_as(entry),
+                crate::word_as(value)
+            )
+        );
         entry = engine_core::typed_call!(
             crate::dispatch::FAMILY,
             0x004a_8a90,
@@ -8156,7 +8278,16 @@ pub fn play_dialogue_line(
             )
         );
         if info != 0 {
-            e.call(0x0061_f170, &args![info, 0u32, me]);
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x0061_f170,
+                crate::forms::topic_info::run_result(
+                    e,
+                    crate::word_as(info),
+                    crate::word_as(0u32),
+                    crate::word_as(me)
+                )
+            );
             engine_core::typed_call!(
                 crate::forms::FAMILY,
                 0x0061_f150,
@@ -8635,7 +8766,11 @@ pub fn clear_reference_sounds(e: &mut Engine) {
             )
         );
     }
-    e.call(0x0043_8af0, &args![OBJECT_REFERENCE_MAP]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(OBJECT_REFERENCE_MAP))
+    );
     e.mem.free(cursor);
 }
 
@@ -8943,7 +9078,11 @@ pub fn tes_object_refr_remove_from_all_water(e: &mut Engine, this: Ptr, flag: u8
             0x0070_ec90,
             crate::multibound::getters::word_at_64(e, crate::word_as(tes))
         );
-        e.call(0x004e_5fe0, &args![system, me]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004e_5fe0,
+            crate::cell_refs::water::fn_004e5fe0(e, crate::word_as(system), crate::word_as(me))
+        );
     }
     if e.vcall(me, SLOT_IS_ACTOR, &args![]).bool() {
         let controller = engine_core::typed_call!(

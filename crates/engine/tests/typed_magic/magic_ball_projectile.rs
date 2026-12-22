@@ -417,6 +417,7 @@ fn collision_filter_set_on_the_slot_object() {
     ))
     .family(&leaf::LEAVES)
     .inputs(&[Input::Of(&[0, 0x9000]), Input::Word])
+    .goes_by_address(&[0x0062_6cb0])
     .setup(|e, case| {
         let this = e.mem.alloc(0x600);
         e.mem.set_u32(this + 0x594, case.word(0));
@@ -518,7 +519,7 @@ fn velocity_set_only_with_a_proxy() {
 #[test]
 fn destructor_releases_the_sound_and_the_light() {
     Diff::new(entry!(0x0080_fb30, projectile::fn_0080fb30(Ptr)))
-        .family(&magic::MAGIC)
+        .family_with_doubles(&magic::MAGIC)
         .goes_by_address(&[0x0040_1030, 0x0040_3e20, 0x0048_3710])
         .goes_by_address(&[
             0x0041_8f40,
@@ -581,6 +582,7 @@ fn save_size_counts_the_fields() {
 #[test]
 fn save_writes_the_fields_in_order() {
     Diff::new(entry!(0x0081_1110, projectile::fn_00811110(Ptr, u32)))
+        .goes_by_address(&[0x0062_1b00])
         .goes_by_address(&[0x0048_4ce0])
         .goes_by_address(&[super::SAVE_VERSION])
         .goes_by_address(&[0x0085_79b0])
@@ -650,7 +652,7 @@ fn init_3d_places_the_node_and_starts_the_sequence() {
         0x0080_fcf0,
         projectile::magic_ball_projectile_init_3d(Ptr)
     ))
-    .family(&magic::MAGIC)
+    .family_with_doubles(&magic::MAGIC)
     .family(&leaf::LEAVES)
     .goes_by_address(&[
         0x0043_0830,
@@ -706,6 +708,7 @@ fn init_3d_places_the_node_and_starts_the_sequence() {
     .goes_by_address(&[0x0043_fa80])
     .goes_by_address(&[0x00a5_9660])
     .goes_by_address(&[PROCESS_SELECTIVE_UPDATE])
+    .goes_by_address(&[0x0047_a520])
     .run()
     .assert_same();
 }
@@ -793,7 +796,7 @@ fn controller_rig(e: &mut Engine, word: u32) -> u32 {
 #[test]
 fn controller_setup_reuses_or_builds_one() {
     Diff::new(entry!(0x0080_feb0, projectile::fn_0080feb0(Ptr)))
-        .family(&magic::MAGIC)
+        .family_with_doubles(&magic::MAGIC)
         .family(&leaf::LEAVES)
         .goes_by_address(&[
             0x0045_43c0,
@@ -824,6 +827,7 @@ fn controller_setup_reuses_or_builds_one() {
         .inputs(&[Input::Of(&[
             0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
         ])])
+        .goes_by_address(&[0x0062_1ad0])
         .setup(|e, case| {
             const CONTROLLER_CONSTRUCT: u32 = 0x00c7_41e0;
             e.register(CONTROLLER_CONSTRUCT, |_, a| ret(a[0]));
@@ -833,6 +837,7 @@ fn controller_setup_reuses_or_builds_one() {
         })
         .goes_by_address(&[0x00c6_9ee0, 0x00c6_a350])
         .goes_by_address(&[0x0054_71e0])
+        .goes_by_address(&[0x0056_20e0])
         .run()
         .assert_same();
 }
@@ -842,7 +847,7 @@ fn controller_setup_reuses_or_builds_one() {
 #[test]
 fn update_flies_and_stops_beyond_the_distance() {
     Diff::new(entry!(0x0081_06d0, projectile::fn_008106d0(Ptr, f32)))
-        .family(&magic::MAGIC)
+        .family_with_doubles(&magic::MAGIC)
         .family(&leaf::LEAVES)
         .goes_by_address(&[
             0x0040_3e20,
@@ -916,6 +921,7 @@ fn update_flies_and_stops_beyond_the_distance() {
             e.register_double(SEQUENCE_WORD, move |_, _| ret(u32::from(unfinished)));
             vec![this, 0]
         })
+        .goes_by_address(&[0x0047_a520])
         .run()
         .assert_same();
 }
@@ -1141,6 +1147,7 @@ fn explode_scales_moves_and_finds_targets() {
             u32::from(flag),
         ]
     })
+    .goes_by_address(&[0x0047_a520, 0x0057_5830])
     .run()
     .assert_same();
 }
@@ -1153,7 +1160,8 @@ fn init_load_game_remakes_the_light() {
         0x0081_12c0,
         projectile::magic_ball_projectile_init_load_game(Ptr, u32, u32)
     ))
-    .family(&magic::MAGIC)
+    .goes_by_address(&[0x0062_1b20])
+    .family_with_doubles(&magic::MAGIC)
     .family(&leaf::LEAVES)
     .goes_by_address(&[0x0040_1460, 0x008d_6f30])
     .goes_by_address(&[0x004f_d3c0, 0x004f_d400])
@@ -1277,7 +1285,7 @@ fn finish_init_load_game_sets_the_collision_filter() {
         0x0081_15c0,
         projectile::magic_ball_projectile_finish_init_load_game(Ptr, u32, u32)
     ))
-    .family(&magic::MAGIC)
+    .family_with_doubles(&magic::MAGIC)
     .family(&leaf::LEAVES)
     .goes_by_address(&[
         0x0040_3e20,
@@ -1290,6 +1298,7 @@ fn finish_init_load_game_sets_the_collision_filter() {
     .goes_by_address(&[0x004a_39f0, 0x004a_3a20, 0x005d_be10])
     .goes_by_address(&[0x0091_85e0])
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7])])
+    .goes_by_address(&[0x0062_6cb0])
     .setup(|e, case| {
         world(e);
         let word = case.word(0);
@@ -1410,6 +1419,7 @@ fn constructor_initialises_fields_and_counts_other_casters() {
         ]
     })
     .goes_by_address(&[0x0054_8230, 0x0055_32a0])
+    .goes_by_address(&[0x0081_dd00, 0x0081_e570, 0x0081_eba0])
     .run()
     .assert_same();
 }

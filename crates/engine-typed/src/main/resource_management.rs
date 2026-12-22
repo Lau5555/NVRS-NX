@@ -1,5 +1,6 @@
 //! File record reconstruction, stream access, and playback state.
 use engine_core::prelude::*;
+use engine_core::x87::x87_step;
 use engine_core::x87::{x87_quiet_bits, x87_store32};
 
 use crate::native::to_float;
@@ -70,7 +71,6 @@ const ADDED_COUNT: u32 = 0x30;
 const AMBIENT_LOOP: u32 = 0x011d_d0d8;
 const AMBIENT_REPLACED_FLAG: u32 = 0x011d_cfb0;
 const AUDIO_DATA_HANDLER: u32 = 0x011c_3f2c;
-const AUDIO_ELAPSED_TIME: u32 = 0x0063_d040;
 const AUDIO_GET_SOUND_HANDLE_BY_FILENAME: u32 = 0x00ad_7480;
 const CELLS_MAP_SIZE: u32 = 0x10;
 const CELL_BLOCKS_MAP_SIZE: u32 = 0x18;
@@ -99,15 +99,11 @@ const FORM_NOT_RECONSTRUCTED: u32 = 0x0107_e9ec;
 const HALF: u32 = 0x0101_6248;
 const HALF_SECOND_SCALE: u32 = 0x0103_01a8;
 const HEIGHT_OFFSET: u32 = 0x0102_31d8;
-const IMPACT_MIXER_INIT_FOOTSTEPS: u32 = 0x0083_9ab0;
-const IMPACT_MIXER_UPDATE: u32 = 0x0083_9d30;
-const INIT_DEFAULT_WORN: u32 = 0x005f_9e00;
 const INIT_WORN: u32 = 0x0060_47c0;
 const LAST_REGION_UPDATE: u32 = 0x011d_cfc0;
 const LISTENER_POSITION_SLOT: u32 = 0xc;
 const LOCK_ACOUSTIC_SPACE: u32 = 0x011d_cfa7;
 const LOG_MESSAGE: u32 = 0x005b_5e40;
-const MAP_REMOVE_ALL: u32 = 0x0043_8af0;
 const MILLISECONDS_PER_SECOND: u32 = 0x0101_7b70;
 const MINUS_ONE: u32 = 0x0101_a6b0;
 const MODE_HEIGHT: u32 = 0x004d_e0f0;
@@ -127,7 +123,6 @@ const PLAYER: u32 = 0x011d_ea3c;
 const PLAYER_POSITION_SLOT: u32 = 0x1f4;
 const PROCESS_LISTS: u32 = 0x011e_0e80;
 const RECONSTRUCT_CELL: u32 = 0x011c_3f30;
-const REFERENCE_SET_SCALE: u32 = 0x0056_7490;
 const REGION_LOOP_FADE_IN_TIME: u32 = 0x011d_d06c;
 const REGION_LOOP_FADE_OUT_TIME: u32 = 0x011d_cfe4;
 const REGION_UPDATE_DISABLED: u32 = 0x011d_cfa6;
@@ -156,7 +151,6 @@ const UI_ACTIVATE_NOTHING: u32 = 0x0107_47e0;
 const UNDERWATER_LOOP: u32 = 0x011d_d0a0;
 const UNDERWATER_LOOP_NAME: u32 = 0x0107_c8a0;
 const UPDATE_ACOUSTIC_SPACE: u32 = 0x011d_cfb1;
-const WEATHER_BYTE: u32 = 0x0063_dd50;
 const WORLD_SPACES_MAP_SIZE: u32 = 0x10;
 
 fn any_value(e: &mut Engine, this: Ptr, test: impl Fn(&mut Engine, u32) -> bool) -> bool {
@@ -510,7 +504,11 @@ fn region_sound_allowed(
             0x0044_edb0,
             crate::facegen::keyframe::word_at_10(e, crate::word_as(sky))
         );
-        let mask = e.call(WEATHER_BYTE, &args![weather, 0xbu32]).u8() as u32;
+        let mask = u32::from(engine_core::typed_call!(
+            crate::sky::FAMILY,
+            0x0063_dd50,
+            crate::sky::state::weather_byte(e, weather, 0xbi32)
+        ));
         if flags & 0xffff & mask == 0 && mask != 0 {
             allowed = false;
         }
@@ -604,7 +602,7 @@ fn truncate_to_word(value: f64) -> u32 {
 
 fn truncated_scaled(e: &Engine, value: f32, scale_at: u32) -> u32 {
     let scale: f64 = e.global(scale_at);
-    truncate_to_word(f64::from(value) * scale)
+    truncate_to_word((x87_step(f64::from(value)) * scale).value())
 }
 
 fn update_ambient_loop(e: &mut Engine, player: u32, game_hour: f32, fade_in_seconds: f32) {
@@ -755,26 +753,24 @@ fn update_region_loops(e: &mut Engine, region_sound_list: u32, sky: u32, game_ho
             continue;
         }
         let time_step: f64 = e.global(TIME_STEP);
-        let window_start = to_float(
-            f64::from(engine_core::typed_call!(
-                crate::main_unit::FAMILY,
-                0x0082_d6e0,
-                crate::main_unit::methods::falloutaudio_address_of_i_time_constraints(
-                    e,
-                    crate::word_as(sound)
-                )
-            )) * time_step,
-        );
-        let window_end = to_float(
-            f64::from(engine_core::typed_call!(
-                crate::main_unit::FAMILY,
-                0x0082_d700,
-                crate::main_unit::methods::falloutaudio_address_of_i_time_constraints_2(
-                    e,
-                    crate::word_as(sound)
-                )
-            )) * time_step,
-        );
+        let window_start = (x87_step(f64::from(engine_core::typed_call!(
+            crate::main_unit::FAMILY,
+            0x0082_d6e0,
+            crate::main_unit::methods::falloutaudio_address_of_i_time_constraints(
+                e,
+                crate::word_as(sound)
+            )
+        ))) * time_step)
+            .single();
+        let window_end = (x87_step(f64::from(engine_core::typed_call!(
+            crate::main_unit::FAMILY,
+            0x0082_d700,
+            crate::main_unit::methods::falloutaudio_address_of_i_time_constraints_2(
+                e,
+                crate::word_as(sound)
+            )
+        ))) * time_step)
+            .single();
         let sound_flags = sound_data(e, sound.addr(), SoundData::iFlags);
         let looping = engine_core::typed_call!(
             crate::forms::FAMILY,
@@ -887,7 +883,7 @@ fn update_region_loops(e: &mut Engine, region_sound_list: u32, sky: u32, game_ho
         } else if !looping && allowed {
             let chance_word = e.get(entry, TESRegionSound::uiChance);
             let divisor: f64 = e.global(CHANCE_DIVISOR);
-            let chance = to_float(chance_word as f64 / divisor);
+            let chance = (x87_step(chance_word as f64) / divisor).single();
             if engine_core::typed_call!(
                 crate::scene::FAMILY,
                 0x004d_ff00,
@@ -930,19 +926,19 @@ fn update_region_loops(e: &mut Engine, region_sound_list: u32, sky: u32, game_ho
                     0x004d_ff00,
                     crate::scene::unplaced_a_004::random_chance(e, crate::word_as(half))
                 ) {
-                    offset_x = to_float(offset_x as f64 * minus_one);
+                    offset_x = (x87_step(offset_x as f64) * minus_one).single();
                 }
                 if engine_core::typed_call!(
                     crate::scene::FAMILY,
                     0x004d_ff00,
                     crate::scene::unplaced_a_004::random_chance(e, crate::word_as(half))
                 ) {
-                    offset_y = to_float(offset_y as f64 * minus_one);
+                    offset_y = (x87_step(offset_y as f64) * minus_one).single();
                 }
                 x = to_float(x as f64 + offset_x as f64);
                 y = to_float(y as f64 + offset_y as f64);
                 let height: f64 = e.global(HEIGHT_OFFSET);
-                z = to_float(z as f64 + height);
+                z = (x87_step(z as f64) + height).single();
                 engine_core::typed_call!(
                     crate::bs_audio::FAMILY,
                     0x00ad_9030,
@@ -1268,8 +1264,8 @@ pub fn fallout_audio_apply_settings_from_master_file(
     }
     let five: f64 = e.global(FIVE);
     let hundred: f64 = e.global(ONE_HUNDRED);
-    let near = to_float(minimum as f64 * five);
-    let far = to_float(maximum as f64 * hundred);
+    let near = (x87_step(minimum as f64) * five).single();
+    let far = (x87_step(maximum as f64) * hundred).single();
 
     engine_core::typed_call!(
         crate::bs_audio::FAMILY,
@@ -1651,8 +1647,16 @@ pub fn fallout_audio_update_region_sounds(e: &mut Engine) {
     {
         fade_out_and_release(e, UNDERWATER_LOOP, 300);
     }
-    e.call(IMPACT_MIXER_INIT_FOOTSTEPS, &[]);
-    e.call(IMPACT_MIXER_UPDATE, &[]);
+    engine_core::typed_call!(
+        crate::audio::FAMILY,
+        0x0083_9ab0,
+        crate::audio::impactmixer::impact_mixer_init_footsteps(e)
+    );
+    engine_core::typed_call!(
+        crate::audio::FAMILY,
+        0x0083_9d30,
+        crate::audio::impactmixer::fn_00839d30(e)
+    );
     if e.global::<u8>(REGION_UPDATE_DISABLED) != 0 {
         return;
     }
@@ -1678,8 +1682,7 @@ pub fn fallout_audio_update_region_sounds(e: &mut Engine) {
             0u32
         )
     );
-    let audio = audio_instance(e);
-    let now = e.call(AUDIO_ELAPSED_TIME, &args![audio]).u32();
+    let now = crate::audio::media::audio_clock(e);
     let last: u32 = e.global(LAST_REGION_UPDATE);
     let elapsed = engine_core::typed_call!(
         crate::interface::FAMILY,
@@ -1734,8 +1737,7 @@ pub fn fallout_audio_update_region_sounds(e: &mut Engine) {
     {
         update_region_loops(e, region_sound_list, sky, game_hour);
     }
-    let audio = audio_instance(e);
-    let now = e.call(AUDIO_ELAPSED_TIME, &args![audio]).u32();
+    let now = crate::audio::media::audio_clock(e);
     e.set_global(LAST_REGION_UPDATE, now);
 }
 
@@ -1820,7 +1822,7 @@ pub fn in_hearing_range(e: &mut Engine, object: u32, x: f32, y: f32, z: f32, sca
         crate::game_update::cells::sound_range(e, crate::word_as(object))
     );
     let hundred: f64 = e.global(ONE_HUNDRED);
-    let reach = to_float((byte as f64 * hundred) * scale as f64);
+    let reach = ((x87_step(byte as f64) * hundred) * scale as f64).single();
     let differences = [x - listener_x, y - listener_y, z - listener_z];
     for difference in differences {
         let distance = engine_core::typed_call!(
@@ -3005,7 +3007,11 @@ pub fn delete_file_maps(e: &mut Engine, this: Ptr) {
             }
         }
     });
-    e.call(MAP_REMOVE_ALL, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     engine_core::typed_call!(
         crate::main_unit::FAMILY,
         0x0084_3240,
@@ -3353,7 +3359,15 @@ pub fn finish_form_entry(e: &mut Engine, _this: Ptr, entry: u32) {
 
             if saved != scale {
                 let value = engine_core::typed_call!(crate::forms::FAMILY, 0x0059_8040, crate::forms::media::level_float(e, crate::word_as(refr)); registers refr).f64();
-                e.call(REFERENCE_SET_SCALE, &args![refr, x87_store32(value)]);
+                engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0056_7490,
+                    crate::cell_refs::refr_models::fn_00567490(
+                        e,
+                        crate::word_as(refr),
+                        crate::word_as(x87_store32(value))
+                    )
+                );
             }
         }
         if engine_core::typed_call!(
@@ -3491,7 +3505,18 @@ pub fn finish_form_entry(e: &mut Engine, _this: Ptr, entry: u32) {
                             0x0041_81e0,
                             crate::extra_data::access::save_form(e, crate::word_as(refr))
                         );
-                        e.call(INIT_DEFAULT_WORN, &args![base, refr, 1u32, 1u32, 1u32]);
+                        engine_core::typed_call!(
+                            crate::forms::FAMILY,
+                            0x005f_9e00,
+                            crate::forms::creature::init_default_worn(
+                                e,
+                                crate::word_as(base),
+                                crate::word_as(refr),
+                                crate::word_as(1u32),
+                                crate::word_as(1u32),
+                                crate::word_as(1u32)
+                            )
+                        );
                     } else {
                         let base = engine_core::typed_call!(
                             crate::extra_data::FAMILY,

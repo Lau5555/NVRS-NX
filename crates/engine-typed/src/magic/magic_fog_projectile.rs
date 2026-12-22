@@ -30,14 +30,6 @@ use engine_core::{args, entry, typed_call, AbiFn, Engine};
 /// `MagicFogProjectile`'s two vtables (`0107ad84` at +0, `0107ad78` at +0x18).
 const MAGIC_FOG_PROJECTILE_VTABLE: u32 = 0x0107_ad84;
 const MAGIC_FOG_PROJECTILE_SECOND_VTABLE: u32 = 0x0107_ad78;
-/// `MagicProjectile::MagicProjectile` (`0081dd00`, `RET 0x28`), `~MagicProjectile`
-/// (`0081de70`), `CheckShotBehindWall` (`0081eba0`), `SaveGame` (`0081e8c0`), the load body
-/// (`0081e980`), `InitLoadGame` (`0081ea40`); `MobileObject::FinishInitLoadGame`
-/// (`00932520`).
-const MAGIC_PROJECTILE_CONSTRUCTOR: u32 = 0x0081_dd00;
-const CHECK_SHOT_BEHIND_WALL: u32 = 0x0081_eba0;
-/// `0081e570` / `00570f70`: the constructor's two alternatives for its eleventh word.
-const PROJECTILE_WITHOUT_LOCATION: u32 = 0x0081_e570;
 const SOUND_HANDLE_SET_VOLUME: u32 = 0x00ad_89e0;
 const MAKE_SOUND_HANDLE: u32 = 0x0093_3150;
 const EFFECT_ITEM_GET_DURATION: u32 = 0x0040_44d0;
@@ -64,8 +56,6 @@ const PLAYER: u32 = 0x011d_ea3c;
 /// `00810570`, `00810610`, `008105e0`, `00810640`, `00810660`.
 const RUNNING_TOTAL_ADD: u32 = 0x0080_fae0;
 const RUNNING_TOTAL_TAKE: u32 = 0x0080_fc90;
-const CONTROLLER_WORLD: u32 = 0x0062_1ad0;
-const CONTROLLER_SET_POSITION: u32 = 0x0056_20e0;
 const CONTROLLER_FILTER: u32 = 0x0070_c440;
 const FIXED_STRING_CONSTRUCT: u32 = 0x0043_8170;
 /// `"SpecialIdle_Projectile"` and `"AreaEffect"`.
@@ -77,9 +67,6 @@ const SPAWNER_KIND: u32 = 0x0120_2540;
 /// Point helpers (`00416870`, `00439ef0`, `00457990`, `005532a0`), `004587d0` and the
 /// reference flag `00440d80`.
 const POINT_DIFFERENCE: u32 = 0x0043_9ef0;
-const MAGIC_LIGHT_UPDATE: u32 = 0x0081_c320;
-const MAGIC_LIGHT_GET_FLOAT: u32 = 0x0062_1b00;
-const MAGIC_LIGHT_SET_FLOAT: u32 = 0x0062_1b20;
 const SAVE_LOAD_MANAGER: u32 = 0x011d_e45c;
 const EFFECT_ITEM_INDEX: u32 = 0x0040_6e70;
 const EFFECT_ITEM_AT: u32 = 0x0040_6ee0;
@@ -239,12 +226,23 @@ pub fn magic_fog_projectile_constructor(
     light: u32,
 ) -> Ptr {
     let base = this.addr();
-    e.call(
-        MAGIC_PROJECTILE_CONSTRUCTOR,
-        &args![
-            this, word_1, word_2, word_3, word_4, first_x, first_y, first_z, second_x, second_y,
-            second_z
-        ],
+    engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0081_dd00,
+        crate::magic::magicprojectile::magic_projectile_magic_projectile(
+            e,
+            crate::word_as(this),
+            crate::word_as(word_1),
+            crate::word_as(word_2),
+            crate::word_as(word_3),
+            crate::word_as(word_4),
+            crate::word_as(first_x),
+            crate::word_as(first_y),
+            crate::word_as(first_z),
+            crate::word_as(second_x),
+            crate::word_as(second_y),
+            crate::word_as(second_z)
+        )
     );
     e.mem.set_u32(base, MAGIC_FOG_PROJECTILE_VTABLE);
     e.mem
@@ -282,7 +280,15 @@ pub fn magic_fog_projectile_constructor(
             crate::refr_3d::set_3d::fn_00570f70(e, crate::word_as(this), crate::word_as(location))
         );
     } else {
-        e.call(PROJECTILE_WITHOUT_LOCATION, &args![this, 0u32]);
+        engine_core::typed_call!(
+            crate::magic::FAMILY,
+            0x0081_e570,
+            crate::magic::magicprojectile::fn_0081e570(
+                e,
+                crate::word_as(this),
+                crate::word_as(0u32)
+            )
+        );
     }
     typed_call!(FAMILY, 0x0081_9a90, magic_fog_projectile_init_3d(e, this));
     typed_call!(FAMILY, 0x0081_9ca0, fn_00819ca0(e, this));
@@ -341,7 +347,14 @@ pub fn magic_fog_projectile_constructor(
         let light = e.mem.u32(base.wrapping_add(0xcc));
         typed_call!(crate::magic::FAMILY, 0x0081_c470, crate::magic::methods::magic_light_fade(e, crate::word_as(light), 0u8, crate::word_as(lifetime)); words light, 0u32, lifetime);
     }
-    e.call(CHECK_SHOT_BEHIND_WALL, &args![this]);
+    engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0081_eba0,
+        crate::magic::magicprojectile::magic_projectile_check_shot_behind_wall(
+            e,
+            crate::word_as(this)
+        )
+    );
     count_projectile(e, this, true);
     this
 }
@@ -711,7 +724,11 @@ pub fn fn_00819ca0(e: &mut Engine, this: Ptr) {
             )
         );
     }
-    let old_world = e.call(CONTROLLER_WORLD, &args![controller]).u32();
+    let old_world = engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x0062_1ad0,
+        crate::havok::camera_caster::controller_world(e, crate::word_as(controller))
+    );
     typed_call!(
         crate::havok::FAMILY,
         0x00c7_0c90,
@@ -794,7 +811,15 @@ pub fn fn_00819ca0(e: &mut Engine, this: Ptr) {
     }
     e.with_stack(0x0c, |e, position| {
         write_point(e, position.addr(), [x, y, z]);
-        e.call(CONTROLLER_SET_POSITION, &args![controller, position]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0056_20e0,
+            crate::cell_refs::object_refr::bhk_character_controller_set_position(
+                e,
+                crate::word_as(controller),
+                crate::word_as(position)
+            )
+        );
     });
     if changed {
         let layer = e.with_stack(4, |e, filter| {
@@ -1040,9 +1065,14 @@ pub fn magic_fog_projectile_update(e: &mut Engine, this: Ptr, time: f32) {
     }
     let light = e.mem.u32(base.wrapping_add(0xcc));
     if light != 0 {
-        e.call(
-            MAGIC_LIGHT_UPDATE,
-            &args![light, x87_quiet_bits(time.to_bits())],
+        engine_core::typed_call!(
+            crate::magic::FAMILY,
+            0x0081_c320,
+            crate::magic::magiclight::fn_0081c320(
+                e,
+                crate::word_as(light),
+                crate::word_as(x87_quiet_bits(time.to_bits()))
+            )
         );
     }
     let handle = base.wrapping_add(0xbc);
@@ -1322,7 +1352,11 @@ pub fn magic_fog_projectile_save_game(e: &mut Engine, this: Ptr, buffer: u32) {
             e.mem.set_u32(value, 0.0f32.to_bits());
             let light = e.mem.u32(base.wrapping_add(0xcc));
             if light != 0 {
-                let saved = x87_store32(e.call(MAGIC_LIGHT_GET_FLOAT, &args![light]).f64());
+                let saved = x87_store32(f64::from(engine_core::typed_call!(
+                    crate::havok::FAMILY,
+                    0x0062_1b00,
+                    crate::havok::decal_caster::float_at_10(e, crate::word_as(light))
+                )));
                 e.mem.set_u32(value, saved);
             }
             typed_call!(
@@ -1686,7 +1720,7 @@ pub fn magic_fog_projectile_init_load_game(e: &mut Engine, this: Ptr, buffer: u3
         typed_call!(crate::magic::FAMILY, 0x0081_c470, crate::magic::methods::magic_light_fade(e, crate::word_as(light), 0u8, crate::word_as(lifetime)); words light, 0u32, lifetime);
         let value = x87_quiet_bits(e.mem.u32(saved.addr()));
         let light = e.mem.u32(base.wrapping_add(0xcc));
-        e.call(MAGIC_LIGHT_SET_FLOAT, &args![light, value]);
+        engine_core::typed_call!(crate::havok::FAMILY,0x0062_1b20,crate::havok::decal_caster::set_float_at_10(e,crate::word_as(light), crate::word_as(value)));
     });
     let manager = e.mem.u32(SAVE_LOAD_MANAGER);
     if typed_call!(

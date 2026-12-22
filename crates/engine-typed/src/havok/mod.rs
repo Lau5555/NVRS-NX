@@ -85,8 +85,11 @@ pub mod animation_and_bounds;
 pub mod animation_and_ragdoll;
 pub mod animation_tracks;
 pub mod area_bound;
+pub mod array_growth_helpers;
 pub mod arrays;
+pub mod axis_selection_helpers;
 pub mod bhk_constraint;
+pub mod binary_serialization;
 pub mod blend;
 pub mod blend_controller;
 pub mod bodies;
@@ -116,6 +119,8 @@ pub mod character_listener;
 pub mod character_point_collector;
 pub mod character_proxy;
 pub mod character_states;
+pub mod class_and_stream_ops;
+pub mod class_metadata;
 pub mod collision_agents;
 pub mod collision_box;
 pub mod collision_builders;
@@ -124,6 +129,7 @@ pub mod collision_listener;
 pub mod collision_manifolds;
 pub mod collision_object;
 pub mod collision_utilities;
+pub mod command_and_memory_ops;
 pub mod components;
 pub mod constraint_chain;
 pub mod constraint_context;
@@ -136,6 +142,8 @@ pub mod contact_storage;
 pub mod contacts;
 pub mod continuous_monitor;
 pub mod convex_geometry;
+pub mod convex_hull_geometry;
+pub mod convex_hull_setup;
 pub mod convex_hulls;
 pub mod convex_list;
 pub mod convex_list_shape;
@@ -143,22 +151,34 @@ pub mod convex_shape;
 pub mod convex_sweep_shape;
 pub mod convex_transform_shape;
 pub mod convex_vertices_shape;
+pub mod counted_block_helpers;
 pub mod cylinder_shape;
 pub mod data_containers;
+pub mod data_object_utilities;
 pub mod data_objects;
+pub mod debug_display_helpers;
+pub mod debug_display_ops;
 pub mod decal_caster;
 pub mod deletion;
 pub mod destroy;
+pub mod dictionary_core;
+pub mod dictionary_operations;
+pub mod display_construction_helpers;
 pub mod display_streams;
 pub mod entity_lifecycle;
 pub mod entity_simulation;
+pub mod extended_mesh_and_constraints;
 pub mod fields;
 pub mod filter;
 pub mod finish;
+pub mod geometry_and_allocators;
+pub mod geometry_mesh_ops;
 pub mod geometry_support;
 pub mod geometry_vectors;
+pub mod group_index_helpers;
 pub mod gsk;
 pub mod gsk_contacts;
+pub mod handle_and_word_helpers;
 pub mod height_field;
 pub mod height_field_bv_tree;
 pub mod hinge_constraints;
@@ -201,27 +221,38 @@ pub mod inertia_vectors;
 pub mod island_activation;
 pub mod island_partition;
 pub mod island_solver;
+pub mod job_queue_ops;
+pub mod kdtree_and_streams;
 pub mod keyframe;
 pub mod lifecycle;
 pub mod linear_casting;
 pub mod listeners;
 pub mod maths;
+pub mod matrix_and_memory_ops;
 pub mod matrix_four;
+pub mod melee_casters;
+pub mod memory_and_packfiles;
 pub mod mesh_agents;
 pub mod mesh_geometry;
 pub mod mesh_pools;
 pub mod mesh_support;
 pub mod methods;
+pub mod monitor_analysis;
 pub mod mopp;
 pub mod mopp_assembler;
+pub mod mopp_compilation;
 pub mod mopp_queries;
 pub mod mopp_shapes_and_actions;
 pub mod motion;
 pub mod multi_shape;
+pub mod native_data_objects;
+pub mod object_dispatch_helpers;
 pub mod object_patches;
 pub mod objects;
 pub mod operations;
 pub mod packfile_agents;
+pub mod pair_sorting_helpers;
+pub mod path_and_plane_constraints;
 pub mod phantom;
 pub mod physics_context;
 pub mod proxy_integration;
@@ -230,9 +261,11 @@ pub mod ragdoll_controller_ops;
 pub mod ragdoll_look_at;
 pub mod ragdoll_motion;
 pub mod ragdoll_templates;
+pub mod ray_collector;
 pub mod raycast_jobs;
 pub mod records;
 pub mod reorient_action;
+pub mod report_entries;
 pub mod resource_lookup;
 pub mod rigid_body;
 pub mod rigid_body_serialization;
@@ -251,10 +284,12 @@ pub mod simple_contacts;
 pub mod simulation_jobs;
 pub mod simulation_operations;
 pub mod solver;
+pub mod spline_and_track_analysis;
 pub mod spline_fitting;
 pub mod springs_and_storage;
 pub mod streams_and_strings;
 pub mod strings_and_transforms;
+pub mod sweep_record_helpers;
 pub mod symmetric_agents;
 pub mod transform_and_triangle;
 pub mod transform_shape;
@@ -279,6 +314,7 @@ pub mod world_object_updates;
 pub mod world_queries;
 pub mod world_shapes;
 pub mod world_simulation;
+pub mod world_slot_helpers;
 pub mod world_utilities;
 pub mod zone_target;
 
@@ -617,6 +653,10 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00d3_b260, capsule_triangle_agent::symmetric_process_collision(Ptr, Ptr, Ptr, Ptr, Ptr)),
         entry!(0x0061_fba0, run_0061fba0::target_entry_construct(Ptr, u32, u32) -> Ptr),
         entry!(0x0062_0850, camera_caster::camera_caster_construct(Ptr, f32, u32) -> Ptr),
+        entry!(0x0062_1b60, camera_caster::destroy_hit_container(Ptr)),
+        entry!(0x0062_1c60, camera_caster::destroy_hit_array(Ptr)),
+        entry!(0x0062_1c90, camera_caster::release_hit_array(Ptr, Ptr)),
+        entry!(0x0062_1ce0, camera_caster::free_hit_storage(Ptr, u32, u32)),
         entry!(0x0062_1d90, cell_mopp::scalar_deleting_destructor(Ptr, u32) -> Ptr),
         entry!(0x0062_1dc0, cell_mopp::destructor_body(Ptr)),
         entry!(0x0062_1e40, cell_mopp::list_destructor(Ptr)),
@@ -635,6 +675,17 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x0062_2420, cell_mopp::tri_sampled_height_field_bv_tree_shape_get_rtti(Ptr) -> u32),
         entry!(0x0062_2440, cell_mopp::tri_sampled_height_field_bv_tree_shape_scalar_deleting_destructor(Ptr, u32) -> Ptr),
         entry!(0x0062_27b0, cell_mopp::list_push(Ptr, u32) -> u32),
+        entry!(0x0062_2a70, decal_caster::cached_caster(f32, u8) -> u32),
+        entry!(0x0062_2ba0, decal_caster::small_radius() -> f64),
+        entry!(0x0062_2bb0, decal_caster::large_radius() -> f64),
+        entry!(0x0062_2bc0, decal_caster::clear_cached_casters()),
+        entry!(0x0062_2c50, decal_caster::delete_caster(Ptr, u32) -> Ptr),
+        entry!(0x0062_2c80, decal_caster::construct_caster(Ptr, f32, u32) -> Ptr),
+        entry!(0x0062_2d00, decal_caster::destroy_caster(Ptr)),
+        entry!(0x0062_3290, decal_caster::hit_object(Ptr, u32) -> u32),
+        entry!(0x0062_32f0, decal_caster::hit_record(Ptr, u32) -> u32),
+        entry!(0x0062_3370, decal_caster::copy_hit_vectors(Ptr, u32, u32, u32)),
+        entry!(0x0062_33c0, decal_caster::choose_layers(Ptr, u32)),
         entry!(0x0062_2d60, decal_caster::decal_caster_init(Ptr, f32, u32)),
         entry!(0x0062_2f20, decal_caster::name_phantom(Ptr, u32)),
         entry!(0x0062_2f60, decal_caster::assign_phantom_name(Ptr, u32)),
@@ -646,6 +697,32 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x0062_31a0, decal_caster::decal_caster_add(Ptr, u32)),
         entry!(0x0062_3230, decal_caster::current_target(Ptr) -> u32),
         entry!(0x0062_3310, decal_caster::owner_set_value(Ptr, f32)),
+        entry!(0x0062_1a90, camera_caster::contact_shape(Ptr) -> u32),
+        entry!(0x0062_1ad0, camera_caster::controller_world(Ptr) -> u32),
+        entry!(0x0062_1b00, decal_caster::float_at_10(Ptr) -> f32),
+        entry!(0x0062_1b20, decal_caster::set_float_at_10(Ptr, f32)),
+        entry!(0x0062_1c40, camera_caster::construct_contact(Ptr) -> Ptr),
+        entry!(0x0062_1d10, cell_mopp::construct_cell_mopp(Ptr) -> Ptr),
+        entry!(0x0062_1370, cell_mopp::set_caster_world(Ptr, u32)),
+        entry!(0x0062_2570, cell_mopp::construct_bool(Ptr, u8) -> Ptr),
+        entry!(0x0062_40d0, collision_listener::construct_record(Ptr) -> Ptr),
+        entry!(0x0062_2590, cell_mopp::place_grid(Ptr, u32, Ptr, u32) -> bool),
+        entry!(0x0062_2470, cell_mopp::has_entries(Ptr) -> bool),
+        entry!(0x0062_2490, cell_mopp::construct_shape_info(Ptr) -> Ptr),
+        entry!(0x0062_24c0, cell_mopp::construct_height_info(Ptr) -> Ptr),
+        entry!(0x0062_24f0, cell_mopp::initialize_extents(Ptr) -> Ptr),
+        entry!(0x0062_2730, cell_mopp::set_rotation(Ptr, f32)),
+        entry!(0x0062_2780, cell_mopp::release_list(Ptr)),
+        entry!(0x0062_27e0, cell_mopp::construct_list(Ptr, u32, u32) -> Ptr),
+        entry!(0x0062_2810, cell_mopp::delete_list_base(Ptr, u32) -> Ptr),
+        entry!(0x0062_2840, cell_mopp::delete_list(Ptr, u32) -> Ptr),
+        entry!(0x0062_2870, cell_mopp::construct_list_base(Ptr, u16, u16) -> Ptr),
+        entry!(0x0062_28e0, cell_mopp::set_at(Ptr, u32, u32) -> u32),
+        entry!(0x0062_2920, cell_mopp::assign_slot(Ptr, u32, u32)),
+        entry!(0x0062_3430, collision_listener::construct_listener(Ptr) -> Ptr),
+        entry!(0x0062_34b0, collision_listener::construct_listener_base(Ptr) -> Ptr),
+        entry!(0x0062_34d0, collision_listener::destroy_listener_base(Ptr)),
+        entry!(0x0062_34f0, collision_listener::destroy_contact(Ptr)),
         entry!(0x0062_3510, collision_listener::hkp_contact_listener_scalar_deleting_destructor(Ptr, u32) -> Ptr),
         entry!(0x0062_3540, collision_listener::listener_base_scalar_deleting_destructor(Ptr, u32) -> Ptr),
         entry!(0x0062_3570, collision_listener::contact_listener_construct(Ptr) -> Ptr),
@@ -692,12 +769,65 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x0061_fe70, zone_target::zone_entry_derived_construct(Ptr, u32, u32) -> Ptr),
         entry!(0x0061_fea0, zone_target::release_entries(Ptr)),
         entry!(0x0061_fef0, zone_target::next_entry(Ptr) -> u32),
+        entry!(0x0062_0180, zone_target::next_target(Ptr) -> u32),
+        entry!(0x0062_0230, zone_target::delete_zone_entry(Ptr, u32) -> Ptr),
+        entry!(0x0062_0260, zone_target::ensure_target_entry(Ptr, u32, u32) -> u32),
+        entry!(0x0062_0300, zone_target::find_target_entry(Ptr, u32) -> u32),
+        entry!(0x0062_0340, zone_target::register_contact(Ptr, Ptr, u32, u32, u32, bool) -> u32),
+        entry!(0x0062_05a0, zone_target::material_index(Ptr) -> u32),
+        entry!(0x0062_05c0, zone_target::assign_target_member(Ptr, u32)),
+        entry!(0x0062_05e0, zone_target::discard_target(Ptr, u32)),
+        entry!(0x0062_0680, zone_target::detach_by_key(Ptr, u32, u32) -> u32),
+        entry!(0x0062_06d0, zone_target::detach_target(Ptr, Ptr, Ptr)),
+        entry!(0x0062_0720, zone_target::initialize_link(Ptr, u32, u32) -> Ptr),
+        entry!(0x0062_0760, zone_target::update_link_flags(Ptr, u32, bool)),
+        entry!(0x0062_07a0, zone_target::unlink_target(Ptr, u32) -> u32),
+        entry!(0x0062_0810, zone_target::find_link(Ptr, u32) -> u32),
         entry!(0x0061_ffb0, zone_target::listener_construct(Ptr) -> Ptr),
         entry!(0x0061_ffe0, zone_target::small_entry_create(Ptr, u32, u32) -> u32),
         entry!(0x0062_0060, zone_target::create_target_entry(Ptr, u32, u32) -> u32),
         entry!(0x0062_00e0, zone_target::listener_scalar_deleting_destructor(Ptr, u32) -> Ptr),
         entry!(0x0062_01c0, zone_target::clear_targets(Ptr)),
         entry!(0x0062_6d20, hit_caster::hit_caster_add(Ptr, u32)),
+        entry!(0x0062_4020, collision_listener::collidable_root(u32) -> u32),
+        entry!(0x0062_40b0, collision_listener::filter_kind(Ptr) -> u32),
+        entry!(0x0062_4150, collision_listener::construct_cell_listener(Ptr) -> Ptr),
+        entry!(0x0062_4190, collision_listener::delete_cell_listener(Ptr, u32) -> Ptr),
+        entry!(0x0062_41c0, collision_listener::construct_cell_listener_base(Ptr) -> Ptr),
+        entry!(0x0062_a0b0,arrays::release_words(Ptr,Ptr)),
+        entry!(0x0062_a100,arrays::word_capacity(Ptr)->u32),
+        entry!(0x0062_a120,arrays::clear_words(Ptr)),
+        entry!(0x0062_a160,arrays::free_words(Ptr,u32,u32)),
+        entry!(0x0062_a190, ray_collector::construct_query(Ptr,u32,u32)->Ptr),
+        entry!(0x0062_6560, report_entries::construct_map(Ptr, u32) -> Ptr),
+        entry!(0x0062_65c0, report_entries::insert(Ptr, u32, u32)),
+        entry!(0x0062_6600, report_entries::reserve_map(Ptr, u32)),
+        entry!(0x0062_6630, report_entries::empty_map(Ptr) -> Ptr),
+        entry!(0x0062_6660, report_entries::element(Ptr, u32) -> u32),
+        entry!(0x0062_66f0, report_entries::append(Ptr, u32, u32)),
+        entry!(0x0062_67c0, report_entries::copy_entry(u32, u32)),
+        entry!(0x0062_6800, report_entries::fill(u32, i32, u32)),
+        entry!(0x0062_68b0, melee_casters::construct(Ptr, f32, u32) -> Ptr),
+        entry!(0x0062_6930, melee_casters::destroy(Ptr)),
+        entry!(0x0062_69a0, melee_casters::create_phantom(Ptr, f32, u32)),
+        entry!(0x0062_6b30, melee_casters::cast(Ptr, u32, u32, f32) -> bool),
+        entry!(0x0062_6c50, melee_casters::update_filter(Ptr, u32)),
+        entry!(0x0062_6cb0, melee_casters::apply_filter(Ptr, u32)),
+        entry!(0x0062_6d00, melee_casters::write_proxy_filter(Ptr, u32)),
+        entry!(0x0062_6da0,melee_casters::reset_layer(Ptr)),
+        entry!(0x0062_6dd0,melee_casters::lookup(u32,u8)->u32),
+        entry!(0x0062_6f10,melee_casters::clear()),
+        entry!(0x0062_6fa0,melee_casters::delete(Ptr,u32)->Ptr),
+        entry!(0x0062_a290, ray_collector::reset_collector(Ptr)),
+        entry!(0x0062_a2b0, ray_collector::reset_pick(Ptr)),
+        entry!(0x0062_a2d0, ray_collector::reset_hit(Ptr)),
+        entry!(0x0062_a2f0, ray_collector::delete_collector(Ptr,u32)->Ptr),
+        entry!(0x0062_a3b0, ray_collector::configure_layer(Ptr,i32,Ptr)),
+        entry!(0x0062_a430, ray_collector::store_layer_mask(i32,u32,u32)),
+        entry!(0x0062_a460, ray_collector::construct_listener(Ptr)->Ptr),
+        entry!(0x0062_a480, ray_collector::construct_base(Ptr)->Ptr),
+        entry!(0x0062_a4b0, ray_collector::delete_listener(Ptr,u32)->Ptr),
+        entry!(0x0062_a220, ray_collector::construct_collector(Ptr)->Ptr),
         entry!(0x0062_41e0, island_activation::island_activation_scalar_deleting_destructor(Ptr, u32) -> Ptr),
         entry!(0x0061_f5a0, acoustic_space::scalar_deleting_destructor(Ptr, u32) -> Ptr),
         entry!(0x0061_f5d0, acoustic_space::destructor_body(Ptr)),
@@ -1768,5 +1898,38 @@ fn funcs() -> Vec<(u32, AbiFn)> {
     all.extend(vector_geometry::funcs());
     all.extend(unplaced_a_006::funcs());
     all.extend(unplaced_b_g5::funcs());
+    all.extend(spline_and_track_analysis::funcs());
+    all.extend(binary_serialization::funcs());
+    all.extend(class_metadata::funcs());
+    all.extend(class_and_stream_ops::funcs());
+    all.extend(dictionary_core::funcs());
+    all.extend(dictionary_operations::funcs());
+    all.extend(native_data_objects::funcs());
+    all.extend(data_object_utilities::funcs());
+    all.extend(debug_display_ops::funcs());
+    all.extend(command_and_memory_ops::funcs());
+    all.extend(convex_hull_setup::funcs());
+    all.extend(convex_hull_geometry::funcs());
+    all.extend(geometry_mesh_ops::funcs());
+    all.extend(geometry_and_allocators::funcs());
+    all.extend(job_queue_ops::funcs());
+    all.extend(kdtree_and_streams::funcs());
+    all.extend(matrix_and_memory_ops::funcs());
+    all.extend(monitor_analysis::funcs());
+    all.extend(memory_and_packfiles::funcs());
+    all.extend(extended_mesh_and_constraints::funcs());
+    all.extend(mopp_compilation::funcs());
+    all.extend(path_and_plane_constraints::funcs());
+    all.extend(handle_and_word_helpers::funcs());
+    all.extend(pair_sorting_helpers::funcs());
+    all.extend(group_index_helpers::funcs());
+    all.extend(array_growth_helpers::funcs());
+    all.extend(world_slot_helpers::funcs());
+    all.extend(axis_selection_helpers::funcs());
+    all.extend(counted_block_helpers::funcs());
+    all.extend(object_dispatch_helpers::funcs());
+    all.extend(debug_display_helpers::funcs());
+    all.extend(display_construction_helpers::funcs());
+    all.extend(sweep_record_helpers::funcs());
     all
 }

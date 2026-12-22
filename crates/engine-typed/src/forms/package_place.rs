@@ -83,7 +83,6 @@ const PROCESS_WORD_28: u32 = 0x28;
 
 const CELL_GRID_X: u32 = 0x0054_4c30;
 const CELL_GRID_Y: u32 = 0x0054_4c60;
-const LOCATION_RESOLVE_REFERENCE: u32 = 0x0067_f2a0;
 const LOCATION_TEST_SUBJECT: u32 = 0x0067_f220;
 /// The loader's warning (a fix may replace it), `sprintf`, the actor's eye level, the data
 /// handler's walk of the references near a point, the follower calls, the reference-of-form test,
@@ -91,8 +90,6 @@ const LOCATION_TEST_SUBJECT: u32 = 0x0067_f220;
 const WARNING: u32 = 0x005b_5e40;
 const SPRINTF: u32 = 0x00ec_623a;
 const FOLLOW_CANDIDATE: u32 = 0x0067_84f0;
-const PLAYER_FOLLOWER_TEST: u32 = 0x0096_2720;
-const PLAYER_FOLLOWER_COUNT: u32 = 0x0096_2620;
 const SHOW_MESSAGE: u32 = 0x0070_52f0;
 /// The messages: the two coordinate warnings, the radius and distance report.
 const TEXT_NO_REFERENCE: u32 = 0x0106_8718;
@@ -833,9 +830,16 @@ pub fn location_radius_for(e: &mut Engine, this: u32, actor: u32) -> i32 {
     if location == 0 {
         return 0;
     }
-    let reference = e
-        .call(LOCATION_RESOLVE_REFERENCE, &args![location, actor])
-        .u32();
+    let reference = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0067_f2a0,
+        crate::forms::package_location::resolve_reference(
+            e,
+            crate::word_as(location),
+            crate::word_as(actor)
+        )
+    )
+    .addr();
     if reference != 0 {
         let base = base_form(e, reference);
         if form_type(e, base) == 0x15 && location_radius(e, location) == 0 {
@@ -1537,9 +1541,16 @@ pub fn radius_actor_to_location(e: &mut Engine, this: u32, actor: u32, second: u
     }
     let mut radius = i32::from_ne_bytes(location_radius(e, location).to_ne_bytes());
     if radius == 0 {
-        let reference = e
-            .call(LOCATION_RESOLVE_REFERENCE, &args![location, actor])
-            .u32();
+        let reference = engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0067_f2a0,
+            crate::forms::package_location::resolve_reference(
+                e,
+                crate::word_as(location),
+                crate::word_as(actor)
+            )
+        )
+        .addr();
         if reference != 0 {
             radius = if is_furniture(e, reference) {
                 10
@@ -1981,8 +1992,23 @@ pub fn follow_target(e: &mut Engine, this: u32, actor: u32, flag: u8) -> u32 {
             if result == player {
                 let process = process_of(e, actor);
                 let chosen = e.vcall(process, SLOT_PROCESS_52C, &args![]).u32();
-                if chosen != player && !e.call(PLAYER_FOLLOWER_TEST, &args![player, actor]).bool() {
-                    let count = e.call(PLAYER_FOLLOWER_COUNT, &args![player]).i32();
+                if chosen != player
+                    && !engine_core::typed_call!(
+                        crate::ai::FAMILY,
+                        0x0096_2720,
+                        crate::ai::player_character_p3::fn_00962720(
+                            e,
+                            crate::word_as(player),
+                            crate::word_as(actor)
+                        )
+                    )
+                {
+                    let count = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+                        crate::ai::FAMILY,
+                        0x0096_2620,
+                        crate::ai::player_character_p3::fn_00962620(e, crate::word_as(player))
+                    ))
+                    .i32();
                     let limit =
                         i32::from_ne_bytes(setting(e, FOLLOWER_LIMIT_SETTING).to_ne_bytes());
                     if count > limit {

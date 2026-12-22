@@ -17,7 +17,6 @@ const MOON_VTABLE: u32 = 0x0104_ed28;
 /// write (`00406f60`, `cdecl`); the `eh vector` iterators (`00ec782f`, `00ec5fce`).
 const BS_STRING_CONSTRUCTOR: u32 = 0x0040_37b0;
 const BS_STRING_DESTRUCTOR: u32 = 0x0040_37d0;
-const BS_STRING_FORMAT: u32 = 0x0040_6f60;
 const VECTOR_CONSTRUCTOR_ITERATOR: u32 = 0x00ec_782f;
 /// The source file name the allocation scope opens with (`0104ece4`).
 const SOURCE_FILE: u32 = 0x0104_ece4;
@@ -48,11 +47,6 @@ const COLOR_A_CONSTRUCTOR: u32 = 0x0041_4430;
 const MINUS_ONE: u32 = 0x0101_a6b0;
 /// The shadow moon texture's name (`0104ed3c`).
 const MOON_SHADOW_TEXTURE: u32 = 0x0104_ed3c;
-/// `NiMatrix3::MakeXRotation` (`00524ac0`), the second rotation (`004a0c90`), the
-/// translation (`004bc1f0`, three floats), the rotation set (`0043fa80`) and the matrix
-/// product (`0043f8d0`).
-const MAKE_SECOND_ROTATION: u32 = 0x004a_0c90;
-const SET_TRANSLATE: u32 = 0x004b_c1f0;
 /// The initial rotation (`01016b78`, `-pi/2`) and height (`010231a0`, 512) of the meshes.
 const INITIAL_ROTATION: u32 = 0x0101_6b78;
 const MESH_HEIGHT: u32 = 0x0102_31a0;
@@ -141,10 +135,7 @@ pub fn moon_constructor(
             && e.site(0x0063_4b30, &[t]).is_some();
         if !jip_named {
             for (offset, phase) in PHASE_NAMES {
-                e.call(
-                    BS_STRING_FORMAT,
-                    &args![t + offset, TEXTURE_FORMAT, prefix, phase],
-                );
+                engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![t + offset, TEXTURE_FORMAT, prefix, phase]); words t + offset, TEXTURE_FORMAT, prefix, phase);
             }
         }
         let this_typed = this.cast::<Moon>();
@@ -632,7 +623,7 @@ pub fn moon_initialize(e: &mut Engine, this: Ptr, root: Ptr, _unused_2: u32) {
             for slot in [0x10u32, 0x14] {
                 let height = x87_quiet_bits(e.global::<u32>(MESH_HEIGHT));
                 let mesh = pointer_get(e, t + slot);
-                e.call(SET_TRANSLATE, &args![mesh, 0.0f32, height, 0.0f32]);
+                engine_core::typed_call!(crate::forms::FAMILY, 0x004b_c1f0, crate::forms::run_004baf10::fn_004bc1f0(e, crate::word_as(mesh), crate::word_as(0.0f32), crate::word_as(height), crate::word_as(0.0f32)));
                 let mesh = pointer_get(e, t + slot);
                 engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0043_fa80, crate::cell_refs::reference_lifecycle::modelloader_initialize_count(e, crate::word_as(mesh), crate::word_as(rotation.addr())));
             }
@@ -896,7 +887,7 @@ pub fn moon_update(e: &mut Engine, this: Ptr, sky: Ptr, time: f32) {
                 x87_load32(offset),
                 e.global::<f64>(DEGREES_TO_RADIANS),
             ));
-            e.call(MAKE_SECOND_ROTATION, &args![second, x87_quiet_bits(angle)]);
+            engine_core::typed_call!(crate::cell_refs::FAMILY, 0x004a_0c90, crate::cell_refs::bgsdecalmanager::fn_004a0c90(e, crate::word_as(second), crate::word_as(x87_quiet_bits(angle))));
             let combined = typed_call!(
                 dispatch::FAMILY,
                 0x0043_f8d0,

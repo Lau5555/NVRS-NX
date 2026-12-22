@@ -3,6 +3,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 /// `TlsGetValue` import slot and the TLS index of Havok's monitor (timer) stream.
 const TLS_GET_VALUE: u32 = 0x00fd_f044;
@@ -975,7 +976,7 @@ pub fn hkp_bv_tree_agent_prepare_collision_partners(
         );
         let half: f64 = e.global(HALF_F64);
         let distance = e.mem.f32(input.addr() + 8);
-        let scaled = (f64::from(x87_quiet(distance)) * half) as f32;
+        let scaled = (x87_step(f64::from(x87_quiet(distance))) * half).single();
         let tolerance = (f64::from(scaled) + f64::from(distance)) as f32;
         let first_owner = e.mem.u32(first.addr());
         e.vcall(
@@ -1077,12 +1078,13 @@ pub fn hkp_bv_tree_agent_process_collision(
         let a_offset = sub4(load4(e, state_a + 0x40), load4(e, state_a + 0x50));
         let b_offset = sub4(load4(e, state_b + 0x50), load4(e, state_b + 0x40));
         let mut moved = add4(mul4(a_offset, [a_scale; 4]), mul4(b_offset, [b_scale; 4]));
-        moved[3] = (f64::from(x87_quiet(e.mem.f32(state_b + 0x9c)))
+        moved[3] = (x87_step(f64::from(x87_quiet(e.mem.f32(state_b + 0x9c))))
             * f64::from(b_scale)
             * f64::from(e.mem.f32(state_b + 0xa0))
-            + f64::from(x87_quiet(e.mem.f32(state_a + 0x9c)))
+            + x87_step(f64::from(x87_quiet(e.mem.f32(state_a + 0x9c))))
                 * f64::from(a_scale)
-                * f64::from(e.mem.f32(state_a + 0xa0))) as f32;
+                * f64::from(e.mem.f32(state_a + 0xa0)))
+        .single();
         let cached = if e.mem.u8(CACHED_BOX_FLAG) != 0 {
             Some(this + 0x20)
         } else {
@@ -1095,22 +1097,28 @@ pub fn hkp_bv_tree_agent_process_collision(
         let sweeping = e.mem.u32(e.mem.u32(input_address + 0x60) + 0x10) != 0;
         let (lower, upper, extents, motion) = if sweeping {
             let radius = x87_quiet(e.mem.f32(state_b + 0x9c));
-            let own_term = (f64::from(radius)
+            let own_term = (x87_step(f64::from(radius))
                 * f64::from(radius)
-                * f64::from(e.mem.f32(state_b + 0xa0))) as f32;
-            let combined = ((f64::from(x87_quiet(e.mem.f32(state_a + 0x9c)))
+                * f64::from(e.mem.f32(state_b + 0xa0)))
+            .single();
+            let combined = ((x87_step(f64::from(x87_quiet(e.mem.f32(state_a + 0x9c))))
                 + f64::from(e.mem.f32(state_b + 0x9c)))
-                * f64::from(e.mem.f32(state_a + 0xa0))) as f32;
-            let margin = f64::from(x87_quiet(e.mem.f32(input_address + 8))) * half;
-            let tolerance = ((f64::from(combined) + f64::from(own_term)) + margin) as f32;
+                * f64::from(e.mem.f32(state_a + 0xa0)))
+            .single();
+            let margin =
+                (x87_step(f64::from(x87_quiet(e.mem.f32(input_address + 8)))) * half).value();
+            let tolerance =
+                ((x87_step(f64::from(combined)) + f64::from(own_term)) + margin).single();
             e.vcall(
                 first_owner,
                 0x1c,
                 &args![transform, x87_quiet(tolerance), aabb],
             );
-            let margin = f64::from(x87_quiet(e.mem.f32(input_address + 8))) * half;
-            let growth =
-                ((margin + f64::from(e.mem.f32(state_a + 0xa0))) + f64::from(own_term)) as f32;
+            let margin =
+                (x87_step(f64::from(x87_quiet(e.mem.f32(input_address + 8)))) * half).value();
+            let growth = ((x87_step(margin) + f64::from(e.mem.f32(state_a + 0xa0)))
+                + f64::from(own_term))
+            .single();
             let difference = sub4(load4(e, state_a + 0x50), load4(e, state_b + 0x30));
             let local = rows_times(rows, difference);
             let box_lower = load4(e, aabb);
@@ -1144,7 +1152,8 @@ pub fn hkp_bv_tree_agent_process_collision(
             store4(e, aabb + 0x10, upper);
             (lower, upper, box_extents, total)
         } else {
-            let margin = f64::from(x87_quiet(e.mem.f32(input_address + 8))) * half;
+            let margin =
+                (x87_step(f64::from(x87_quiet(e.mem.f32(input_address + 8)))) * half).value();
             e.vcall(
                 first_owner,
                 0x1c,
@@ -1164,7 +1173,8 @@ pub fn hkp_bv_tree_agent_process_collision(
             if inside {
                 query = false;
             } else {
-                let margin = (f64::from(x87_quiet(e.mem.f32(input_address + 8))) * half) as f32;
+                let margin =
+                    (x87_step(f64::from(x87_quiet(e.mem.f32(input_address + 8)))) * half).single();
                 let growth_factor = x87_quiet(e.global::<f32>(GROWTH_FACTOR));
                 let sweep_factor = x87_quiet(e.global::<f32>(SWEEP_FACTOR));
                 let lowered = sub4(lower, [margin; 4]);

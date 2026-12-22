@@ -1,4 +1,5 @@
 use crate::native::Real;
+use engine_core::x87::x87_step;
 use engine_core::{args, entry, AbiFn, Engine, Ptr};
 
 fn component_masters_list(e: &mut Engine, this: Ptr) -> u32 {
@@ -11,7 +12,11 @@ fn component_masters_list(e: &mut Engine, this: Ptr) -> u32 {
 }
 
 pub(super) fn component_reaction_list(e: &mut Engine, this: Ptr) -> u32 {
-    e.call(0x0071_7e50, &args![this]).u32()
+    engine_core::typed_call!(
+        engine_core::typed::shared::FAMILY,
+        0x0071_7e50,
+        engine_core::typed::shared::address_plus_4(e, this)
+    )
 }
 
 pub(super) fn component_node_item(e: &mut Engine, node: u32) -> u32 {
@@ -335,8 +340,8 @@ pub fn bgsdestructibleobjectform_query_two_pow_32(
         crate::dispatch::forward::bgsdestructibleobjectform_forward_2(e, crate::word_as(this))
     );
     let divisor = e.mem.f64(TWO_POW_32);
-    let span = f64::from(max) - f64::from(min);
-    crate::native::to_float(((span * f64::from(word)) / divisor) + f64::from(min))
+    let span = (x87_step(f64::from(max)) - f64::from(min)).value();
+    (((x87_step(span) * f64::from(word)) / divisor) + f64::from(min)).single()
 }
 
 // Typed from 00476f50
@@ -1141,7 +1146,7 @@ pub fn clamp_angle(e: &mut Engine, angle: f32) -> f32 {
     let full_turn = e.mem.f64(FULL_TURN);
     let full_turn_float = e.mem.f32(FULL_TURN_FLOAT);
     if angle < 0.0f32 {
-        let shifted = crate::native::to_float(f64::from(angle) + full_turn);
+        let shifted = (x87_step(f64::from(angle)) + full_turn).single();
         engine_core::typed_call!(
             crate::forms::FAMILY,
             0x004b_1500,
@@ -1264,7 +1269,7 @@ pub fn tes_object_weap_get_form_health(e: &mut Engine, this: Ptr, with_mods: u8)
             0x0072_6070,
             engine_core::typed::leaf::word_at_4(e, health_form)
         );
-        let total = f64::from(health) + f64::from(bonus);
+        let total = (x87_step(f64::from(health)) + f64::from(bonus)).value();
         super::inventory_stacks::float_to_int(e, total)
     } else {
         i32::from_ne_bytes(
@@ -1324,12 +1329,15 @@ pub fn item_change_get_item_value(e: &mut Engine, this: Ptr) -> f32 {
         0x0048_e8a0,
         crate::forms::inventory_updates::tes_value_form_get_form_value(e, crate::word_as(form))
     );
-    let mut price = e
-        .call(
-            0x0064_7c00,
-            &args![crate::native::to_float(f64::from(value)), health],
+    let mut price = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0064_7c00,
+        crate::forms::scales::scaled_magnitude(
+            e,
+            crate::native::to_float(f64::from(value)),
+            health
         )
-        .f32();
+    );
     let form = engine_core::typed_call!(
         engine_core::typed::leaf::FAMILY,
         0x0044_ddc0,
@@ -1430,7 +1438,7 @@ pub fn inventorychanges_get_armor_rating(e: &mut Engine, this: Ptr) -> f32 {
     const HUNDRED_DOUBLE: u32 = 0x0101_7a40;
     let rating = e.mem.u16(this.addr() + ARMOR_RATING);
     let hundred = e.mem.f64(HUNDRED_DOUBLE);
-    crate::native::to_float(f64::from(rating) / hundred)
+    (x87_step(f64::from(rating)) / hundred).single()
 }
 
 // Typed from 004be1a0
@@ -1988,7 +1996,11 @@ pub fn bgstalkingactivator_invoke_start_form(e: &mut Engine, this: Ptr) {
             crate::word_as(CHUNK_MODS)
         )
     );
-    e.call(0x0048_cca0, &args![base + SCRIPTABLE]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0048_cca0,
+        crate::forms::record_loaders::save_script(e, crate::word_as(base + SCRIPTABLE))
+    );
     engine_core::typed_call!(
         crate::forms::FAMILY,
         0x0047_7f20,
@@ -2629,7 +2641,7 @@ pub fn tes_object_book_read(e: &mut Engine, this: Ptr, reader: u32) -> bool {
             0x0040_3df0,
             crate::game_update::readers::setting_string(e, crate::word_as(SKILL_MESSAGE_SETTING))
         );
-        e.call(0x0040_6f60, &args![message, format, name, whole]);
+        engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![message, format, name, whole]); words message, format, name, whole);
         let text = engine_core::typed_call!(
             engine_core::typed::leaf::FAMILY,
             0x0055_9450,
@@ -3107,9 +3119,15 @@ pub fn tesclimate_invoke_form_copy_all_components(e: &mut Engine, this: Ptr, oth
         0x0048_51b0,
         crate::forms::tesform::copy_all_components(e, crate::word_as(this), crate::word_as(source))
     );
-    e.call(
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
         0x0058_25a0,
-        &args![base + FIELD_30, source + FIELD_30, 0u32],
+        crate::forms::weather_lists::copy_list(
+            e,
+            crate::word_as(base + FIELD_30),
+            source + FIELD_30,
+            0u8
+        )
     );
     for index in 0..COUNT {
         let offset = VALUE + index * STEP;
@@ -3167,10 +3185,11 @@ pub fn tesclimate_test_form_compare_all_components(e: &mut Engine, this: Ptr, ot
     {
         return true;
     }
-    if e.call(0x0058_2690, &args![base + FIELD_30, source + FIELD_30])
-        .u8()
-        != 0
-    {
+    if engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0058_2690,
+        crate::forms::weather_lists::differs(e, crate::word_as(base + FIELD_30), source + FIELD_30)
+    ) {
         return true;
     }
     engine_core::abi::RetVal::into_ret(engine_core::typed_call!(

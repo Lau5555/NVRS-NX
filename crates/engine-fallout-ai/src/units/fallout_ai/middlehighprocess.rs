@@ -11,6 +11,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 layout! {
     /// `MiddleHighProcess` (Xbox PDB), 0x25C bytes (base classes
@@ -1463,7 +1464,7 @@ pub fn middle_high_process_destructor(e: &mut Engine, this: Ptr<MiddleHighProces
     e.mem.set_u32(p + 0x248, 0);
     e.mem.set_u32(p + 0x24c, 0);
     e.mem.set_u32(p + 0x250, 0);
-    middle_high_process_remove_all_queued_items(e, this);
+    e.call(0x0091_5ae0, &args![this]);
     e.call(POINTER_RELEASE, &args![p + 0x220]);
     e.call(LIST_DESTRUCT, &args![p + 0x1b0]);
     e.call(POINTER_RELEASE, &args![p + 0x138]);
@@ -1970,7 +1971,7 @@ pub fn middle_high_process_add_queued_item(
             e.mem.set_u8(item + 0x10, force_unequip);
             e.mem.set_u8(item + 0x11, equip_calling);
             e.mem.set_u8(item + 0xf, play_sounds);
-            fn_00913a20(e, Ptr::new(item), actor);
+            e.call(0x0091_3a20, &args![Ptr::<()>::new(item), actor]);
             if word(e, p, 0x230) == 0 {
                 let block = e.call(ALLOCATE, &args![8u32]).u32();
                 let list = if block == 0 {
@@ -3532,14 +3533,15 @@ pub fn middle_high_process_process_pursue(
             return;
         }
         let factor = e.global::<f64>(MINUS_ONE_DOUBLE);
-        let step = (e.call(FLOAT_C, &args![GLOBAL_TIME_DATA]).f64() * factor) as f32;
+        let step = (x87_step(e.call(FLOAT_C, &args![GLOBAL_TIME_DATA]).f64()) * factor).single();
         e.call(PACKAGE_ADD_FLOAT_80, &args![trespass, step.to_bits()]);
         let time = e.call(PACKAGE_FLOAT_80, &args![trespass]).f64();
         let cap = e
             .call(FLOAT_SETTING_VALUE, &args![PURSUE_TIME_SETTING])
             .u32();
         if f64::from(e.mem.f32(cap)) < time {
-            let again = (e.call(PACKAGE_FLOAT_80, &args![trespass]).f64() * factor) as f32;
+            let again =
+                (x87_step(e.call(PACKAGE_FLOAT_80, &args![trespass]).f64()) * factor).single();
             e.call(PACKAGE_ADD_FLOAT_80, &args![trespass, again.to_bits()]);
         }
     }
@@ -3810,7 +3812,7 @@ pub fn middle_high_process_process_flee(e: &mut Engine, this: Ptr<MiddleHighProc
         return;
     }
     let factor = e.global::<f64>(MINUS_ONE_DOUBLE);
-    let back = (e.call(FLOAT_C, &args![GLOBAL_TIME_DATA]).f64() * factor) as f32;
+    let back = (x87_step(e.call(FLOAT_C, &args![GLOBAL_TIME_DATA]).f64()) * factor).single();
     e.call(FLEE_ADD_FLOAT_90, &args![flee, back.to_bits()]);
     let distance = e
         .call(
@@ -3832,7 +3834,8 @@ pub fn middle_high_process_process_flee(e: &mut Engine, this: Ptr<MiddleHighProc
         let countdown = f64::from(e.mem.f32(p + 0xa4));
         if countdown > 0.0 || countdown.is_nan() {
             let passed = e.call(FLOAT_C, &args![GLOBAL_TIME_DATA]).f64();
-            e.mem.set_f32(p + 0xa4, (countdown - passed) as f32);
+            e.mem
+                .set_f32(p + 0xa4, (x87_step(countdown) - passed).single());
         }
         if door == 0 {
             e.call(FLEE_FIND_TELEPORT_DOOR, &args![flee, actor, avoided]);
@@ -3880,7 +3883,7 @@ pub fn middle_high_process_process_flee(e: &mut Engine, this: Ptr<MiddleHighProc
             }
         }
         e.call(FLEE_SET_BYTE_94, &args![flee, 0u32]);
-        let undo = (e.call(FLEE_FLOAT_90, &args![flee]).f64() * factor) as f32;
+        let undo = (x87_step(e.call(FLEE_FLOAT_90, &args![flee]).f64()) * factor).single();
         e.call(FLEE_ADD_FLOAT_90, &args![flee, undo.to_bits()]);
     }
     if !e.call(ACTOR_IS_PATHING_COMPLETE, &args![actor]).bool() {
@@ -4531,7 +4534,7 @@ fn update_follow_target(e: &mut Engine, p: u32, actor: u32, running: u32) {
             &args![actor, target, 0u32, 0u32],
         )
         .f64();
-    let half = f64::from(reach) / e.global::<f64>(TWO_DOUBLE);
+    let half = (x87_step(f64::from(reach)) / e.global::<f64>(TWO_DOUBLE)).value();
     if half >= distance {
         e.vcall(p, 0x288, &args![actor, 1u32]);
     }
@@ -5039,6 +5042,8 @@ fn build_acquire_list(e: &mut Engine, p: u32, actor: u32, package: u32, data: u3
                             BUILD_MULTI_TARGET_LIST,
                             &args![p, actor, location, object_type],
                         );
+                        // 0091b1dd reads the type again: the call may have cleared it.
+                        let object_type = word(e, p, 0x8c);
                         e.mem.set_u32(p + 0x108, object_type);
                         search = false;
                     }
@@ -5310,8 +5315,8 @@ pub fn middle_high_process_evaluate_order_acquire_list(
     let may_other = running != 0 && e.call(PACKAGE_FLAG2_200, &args![running]).bool();
     loop {
         if node == 0 || node_item(e, node) == 0 {
-            fn_0091b580(e, this);
-            fn_0091b640(e, this);
+            e.call(0x0091_b580, &args![this]);
+            e.call(0x0091_b640, &args![this]);
             e.call(LIST_CLEAR, &args![p + 0x74]);
             return;
         }
@@ -5655,7 +5660,7 @@ pub fn middle_high_process_update_ov2(
                         && (location == 0
                             || !e.call(REFERENCE_IS_FURNITURE, &args![location]).bool());
                 }
-                2 => go_on = middle_high_process_process_activate_one_hour(e, this, actor),
+                2 => go_on = e.call(0x0091_d810, &args![this, actor]).bool(),
                 5 => {
                     go_on = e
                         .inline_helper()
@@ -5665,17 +5670,13 @@ pub fn middle_high_process_update_ov2(
                 6 => {
                     get_up_if_sitting(e, p, actor);
                     let seconds = x87_quiet(e.global::<f32>(ACCOMPANY_SECONDS));
-                    go_on = middle_high_process_process_follow_one_hour(
-                        e,
-                        this,
-                        actor,
-                        seconds.to_bits(),
-                        1,
-                    );
+                    go_on = e
+                        .call(0x0091_d3c0, &args![this, actor, seconds.to_bits(), 1u8])
+                        .bool();
                 }
                 7 => {
                     get_up_if_sitting(e, p, actor);
-                    go_on = fn_0091c810(e, this, actor);
+                    go_on = e.call(0x0091_c810, &args![this, actor]).bool();
                 }
                 8 => {
                     get_up_if_sitting(e, p, actor);
@@ -5731,7 +5732,7 @@ pub fn middle_high_process_update_ov2(
                         let current = e.vcall(p, 0x22c, &[]).u32();
                         e.vcall(p, 0xc8, &args![actor, current, 1u32]);
                     }
-                    middle_high_process_process_activate_one_hour(e, this, actor);
+                    e.call(0x0091_d810, &args![this, actor]);
                     go_on = current_package_done_high(e, actor, |e, current| {
                         e.vcall(current, 0x144, &args![actor, 0u32]).bool()
                     });
@@ -7126,7 +7127,8 @@ pub fn middle_high_process_process_combat_one_hour(
     let setting = e
         .call(FLOAT_SETTING_VALUE, &args![COMBAT_ROUNDS_SETTING])
         .u32();
-    let scaled = f64::from(e.mem.f32(setting)) * e.global::<f64>(COMBAT_ONE_HOUR_FACTOR);
+    let scaled =
+        (x87_step(f64::from(e.mem.f32(setting))) * e.global::<f64>(COMBAT_ONE_HOUR_FACTOR)).value();
     let mut rounds = e.call(FTOL, &args![scaled]).u32();
     if word(e, p, 0x40) == 0 {
         e.vcall(p, 0x8c, &args![actor]);
@@ -8385,8 +8387,10 @@ pub fn middle_high_process_process_dialogue(
     if f64::from(timer) > e.global::<f64>(ZERO_DOUBLE) {
         let elapsed = e.call(FLOAT_C, &args![GLOBAL_TIME_DATA]).f64();
         let timer = e.mem.f32(package + 0x90);
-        e.mem
-            .set_f32(package + 0x90, (f64::from(timer) - elapsed) as f32);
+        e.mem.set_f32(
+            package + 0x90,
+            (x87_step(f64::from(timer)) - elapsed).single(),
+        );
         return;
     }
     if e.vcall(p, 0x11c, &[]).bool() {
@@ -8582,7 +8586,8 @@ fn knock_by_velocity(e: &mut Engine, actor: u32, point: [u32; 3], strength: f32)
 /// `(strength / *divisor) * *factor` in extended precision, stored as a
 /// `float`.
 fn scaled_strength(e: &mut Engine, strength: f32, divisor: u32, factor: u32) -> f32 {
-    ((f64::from(strength) / f64::from(e.mem.f32(divisor))) * f64::from(e.mem.f32(factor))) as f32
+    ((x87_step(f64::from(strength)) / f64::from(e.mem.f32(divisor))) * f64::from(e.mem.f32(factor)))
+        .single()
 }
 
 // Translated from 00920150 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -8700,7 +8705,7 @@ fn start_knock(e: &mut Engine, p: u32, actor: u32, animation: u32) {
             &args![animation, impulse, actor, 1u32, 0u32],
         );
         let frame = e.call(FLOAT_C, &args![GLOBAL_TIME_DATA]).f64();
-        let scale = (frame * e.global::<f64>(KNOCK_IMPULSE_SCALE)) as f32;
+        let scale = (x87_step(frame) * e.global::<f64>(KNOCK_IMPULSE_SCALE)).single();
         let scale = x87_quiet(scale).to_bits();
         let converted = e
             .call(DECAL_CALL_004A0BD0, &args![impulse, scratch_a])
@@ -8741,13 +8746,13 @@ fn knock_state_get_up_wait(e: &mut Engine, p: u32, actor: u32, animation: u32) {
     let elapsed = if !(before > hour) {
         (f64::from(hour) - f64::from(before)) as f32
     } else {
-        ((f64::from(before) + e.global::<f64>(HOURS_WRAP)) - f64::from(hour)) as f32
+        ((x87_step(f64::from(before)) + e.global::<f64>(HOURS_WRAP)) - f64::from(hour)).single()
     };
     let scale = e.call(CALENDAR_GET_TIME_SCALE, &args![CALENDAR]).f64();
-    let first_threshold = scale * e.global::<f64>(KNOCK_HOURS_FIRST);
+    let first_threshold = (x87_step(scale) * e.global::<f64>(KNOCK_HOURS_FIRST)).value();
     let past_first = f64::from(elapsed) > first_threshold;
     let scale = e.call(CALENDAR_GET_TIME_SCALE, &args![CALENDAR]).f64();
-    let second_threshold = scale * e.global::<f64>(KNOCK_HOURS_SECOND);
+    let second_threshold = (x87_step(scale) * e.global::<f64>(KNOCK_HOURS_SECOND)).value();
     let past_second = f64::from(elapsed) > second_threshold;
     let fatigue = actor_fatigue(e, actor);
     if !(fatigue >= e.global::<f64>(ZERO_DOUBLE)) {
@@ -9851,7 +9856,7 @@ fn apply_negated_marker_value(e: &mut Engine, p: u32, actor: u32) {
 /// handed to slot 0x2C4.
 fn turn_actor_half_a_turn(e: &mut Engine, actor: u32) {
     let angle = e.vcall(actor, 0x2bc, &args![0u32]).f64();
-    let turned = (angle + e.global::<f64>(HALF_TURN)) as f32;
+    let turned = (x87_step(angle) + e.global::<f64>(HALF_TURN)).single();
     e.vcall(actor, 0x2c4, &args![x87_quiet(turned).to_bits()]);
 }
 
@@ -9899,7 +9904,8 @@ fn get_up_start_exit(e: &mut Engine, p: u32, actor: u32, animation: u32, sleepin
         put_default_outfit_back(e, p, actor);
     }
     let fatigue = e.call(ACTOR_CALL_00893500, &args![actor]).f64();
-    let lowered = ((fatigue + e.global::<f64>(TEN)) * e.global::<f64>(MINUS_ONE_DOUBLE)) as f32;
+    let lowered =
+        ((x87_step(fatigue) + e.global::<f64>(TEN)) * e.global::<f64>(MINUS_ONE_DOUBLE)).single();
     e.vcall(
         actor,
         0x3ac,
@@ -10419,7 +10425,7 @@ fn light_sum(e: &mut Engine, p: u32, actor: u32, include_extra: bool) -> f32 {
                 x87_sub(x87_m32(e.mem.u32(top + 8)), x87_m32(e.mem.u32(bottom + 8))),
                 e.global::<f64>(ONE_DOUBLE),
             ) as f32;
-            let half = (f64::from(height) / e.global::<f64>(TWO_DOUBLE)) as f32;
+            let half = (x87_step(f64::from(height)) / e.global::<f64>(TWO_DOUBLE)).single();
             let z = (f64::from(z) + f64::from(half)) as f32;
             let z_bits = z.to_bits();
             if actor == e.global::<u32>(PLAYER) {
@@ -10434,7 +10440,7 @@ fn light_sum(e: &mut Engine, p: u32, actor: u32, include_extra: bool) -> f32 {
                     let amount = e
                         .call(LIGHT_AMOUNT, &args![light, x, y, z_bits, extra])
                         .f64();
-                    total = (amount + f64::from(total)) as f32;
+                    total = (x87_step(amount) + f64::from(total)).single();
                     // 00922de0: `00e93000` is stdcall (RET 4) and does not read the
                     // property the caller puts in ECX; its one word is the iterator.
                     let _property =
@@ -10463,9 +10469,9 @@ fn light_sum(e: &mut Engine, p: u32, actor: u32, include_extra: bool) -> f32 {
                 total = (f64::from(total) + f64::from(e.mem.f32(second_sum))) as f32;
             } else if node != 0 {
                 let amount = e.call(LIGHT_AMOUNT, &args![node, x, y, z_bits, 0u32]).f64();
-                total = (amount + f64::from(total)) as f32;
+                total = (x87_step(amount) + f64::from(total)).single();
             }
-            (f64::from(x87_quiet(total)) * e.global::<f64>(HUNDRED_DOUBLE)) as f32
+            (x87_step(f64::from(x87_quiet(total))) * e.global::<f64>(HUNDRED_DOUBLE)).single()
         };
         e.call(POINTER_RELEASE, &args![temporary]);
         result
@@ -10598,7 +10604,7 @@ pub fn middle_high_process_force_weapon_drawn_sheathed(
             e.call(WORD_CALL_00450F90, &args![released, 0u32]);
         }
         if actor == e.global::<u32>(PLAYER) {
-            middle_high_process_reparent_weapon(e, this, draw, bones, animation, actor);
+            e.call(0x0092_3960, &args![this, draw, bones, animation, actor]);
         } else {
             let busy = e.vcall(p, 0x44c, &[]).bool()
                 || e.vcall(p, 0x148, &[]).u32() != 0

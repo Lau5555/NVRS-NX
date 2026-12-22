@@ -27,8 +27,6 @@ const GLOBAL_IDENTITY_TRANSLATION: u32 = 0x011f_426c;
 
 const REQUEST_CALLBACK_TABLE: u32 = 0x011a_fe88;
 
-const SET_COLLISION_OBJECT: u32 = 0x0062_bc90;
-
 fn body_for_move(e: &mut Engine, collision: u32, body: u32) -> u32 {
     if engine_core::typed_call!(
         crate::draw_f::FAMILY,
@@ -123,7 +121,15 @@ fn move_body_to_other(e: &mut Engine, node: Ptr, other: Ptr, collision: u32, bod
         let vector = frame.addr() + 0x50;
         let quaternion = frame.addr() + 0x60;
         let product = frame.addr() + 0x70;
-        e.call(NI_TO_HK_TRANSFORM, &args![transform, node.addr() + 0x34]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0056_df80,
+            crate::cell_refs::refr_updates::ni2hk(
+                e,
+                crate::word_as(transform),
+                crate::word_as(node.addr() + 0x34)
+            )
+        );
         let bias = read_vector(e, GLOBAL_QUATERNION_BIAS);
         let rotation = read_vector(e, body + 0x20);
         let position = read_vector(e, body + 0x30);
@@ -164,8 +170,20 @@ fn move_body_to_other(e: &mut Engine, node: Ptr, other: Ptr, collision: u32, bod
         write_vector(e, body + 0x30, result);
         let product_bytes = e.mem.bytes(product, 16);
         e.mem.write(body + 0x20, &product_bytes);
-        e.call(SET_COLLISION_OBJECT, &args![other, collision]);
-        e.call(SET_COLLISION_OBJECT, &args![node, 0u32]);
+        engine_core::typed_call!(
+            crate::env::FAMILY,
+            0x0062_bc90,
+            crate::env::collision::set_collision(
+                e,
+                crate::word_as(other),
+                crate::word_as(collision)
+            )
+        );
+        engine_core::typed_call!(
+            crate::env::FAMILY,
+            0x0062_bc90,
+            crate::env::collision::set_collision(e, crate::word_as(node), crate::word_as(0u32))
+        );
         let flags = e.mem.u32(node.addr() + 0x30);
         e.mem.set_u32(node.addr() + 0x30, (flags & !0x10) | 6);
     });
@@ -176,8 +194,6 @@ const GLOBAL_BODY_CHECK_TABLE: u32 = 0x0126_83c8;
 const GLOBAL_BODY_ZERO_ARGUMENT: u32 = 0x0126_83b0;
 
 const GLOBAL_QUATERNION_BIAS: u32 = 0x010c_71e0;
-
-const NI_TO_HK_TRANSFORM: u32 = 0x0056_df80;
 
 fn read_vector(e: &mut Engine, address: u32) -> [f32; 4] {
     [
@@ -345,8 +361,24 @@ pub fn bhk_world_add_objects_and_move_controller(
                         if target != 0 {
                             move_body_to_other(e, node, other, collision, target);
                         } else {
-                            e.call(SET_COLLISION_OBJECT, &args![other, collision]);
-                            e.call(SET_COLLISION_OBJECT, &args![node, 0u32]);
+                            engine_core::typed_call!(
+                                crate::env::FAMILY,
+                                0x0062_bc90,
+                                crate::env::collision::set_collision(
+                                    e,
+                                    crate::word_as(other),
+                                    crate::word_as(collision)
+                                )
+                            );
+                            engine_core::typed_call!(
+                                crate::env::FAMILY,
+                                0x0062_bc90,
+                                crate::env::collision::set_collision(
+                                    e,
+                                    crate::word_as(node),
+                                    crate::word_as(0u32)
+                                )
+                            );
                             let identity = e.mem.bytes(GLOBAL_IDENTITY_MATRIX, 36);
                             e.mem.write(node.addr() + 0x34, &identity);
                             for offset in [0u32, 4, 8] {

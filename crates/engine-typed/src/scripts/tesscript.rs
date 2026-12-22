@@ -21,6 +21,7 @@ use super::FAMILY;
 use crate::image;
 use engine_core::ptr::{Field, Ptr};
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::{args, typed_call, Engine};
 
 image! {
@@ -132,10 +133,6 @@ image! {
         0x4c unknown_4c: [u8; 0xc],
     }
 }
-
-// ---- Callees, by exe address ---------------------------------------------------------------
-
-const LIST_COUNT: u32 = 0x005a_e380;
 
 // ---- Logging, saving and loading --------------------------------------------------------------
 
@@ -1384,13 +1381,6 @@ pub fn script_copy_result_script(e: &mut Engine, this: Ptr<Script>, other: Ptr<S
         crate::forms::tesform::set_flag_8(e, crate::word_as(this), crate::word_as(flag))
     );
 }
-
-// ---- The four pending-reference lists ---------------------------------------------------------
-
-/// `TESObjectREFR` methods the delayed actions run: enable (`00573f40`) and disable
-/// (`TESObjectREFR::Disable`, `00574400`).
-const REFERENCE_ENABLE: u32 = 0x0057_3f40;
-const REFERENCE_DISABLE: u32 = 0x0057_4400;
 /// Byte that is non-zero while the fade-out of a disabled reference counts.
 const FADE_ENABLED_BYTE: u32 = 0x011a_d7b4;
 /// `0.0` as a double.
@@ -1563,7 +1553,11 @@ pub fn script_run_delayed_script_actions_on_references(e: &mut Engine) {
                 0x0063_f7b0,
                 crate::sky::runs::pop_first_node(e, crate::word_as(REFERENCES_TO_ENABLE))
             );
-            e.call(REFERENCE_ENABLE, &args![reference]);
+            engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0057_3f40,
+                crate::cell_refs::object_refr_p4::fn_00573f40(e, crate::word_as(reference))
+            );
         }
         while !list_is_empty(e, REFERENCES_TO_DISABLE) {
             let reference = list_item(e, REFERENCES_TO_DISABLE);
@@ -1572,7 +1566,14 @@ pub fn script_run_delayed_script_actions_on_references(e: &mut Engine) {
                 0x0063_f7b0,
                 crate::sky::runs::pop_first_node(e, crate::word_as(REFERENCES_TO_DISABLE))
             );
-            e.call(REFERENCE_DISABLE, &args![reference]);
+            engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0057_4400,
+                crate::cell_refs::object_refr_p4::tes_object_refr_disable(
+                    e,
+                    crate::word_as(reference)
+                )
+            );
         }
         let mut node = REFERENCES_TO_FADE_DISABLE;
         while node != 0 && !list_is_empty(e, node) {
@@ -1585,7 +1586,14 @@ pub fn script_run_delayed_script_actions_on_references(e: &mut Engine) {
                 0
             };
             if target == 0 || !typed_call!(FAMILY, 0x005a_a8c0, fn_005aa8c0(e, Ptr::new(target))) {
-                e.call(REFERENCE_DISABLE, &args![reference]);
+                engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0057_4400,
+                    crate::cell_refs::object_refr_p4::tes_object_refr_disable(
+                        e,
+                        crate::word_as(reference)
+                    )
+                );
                 e.with_stack(4, |e, slot| {
                     e.mem.set_u32(slot.addr(), reference);
                     engine_core::typed_call!(
@@ -2050,7 +2058,19 @@ pub fn fn_005ab040(e: &mut Engine, this: Ptr<Script>, buffer: Ptr<ScriptCompileD
         0x005d_43e0,
         crate::scripts::commands::fn_005d43e0(e, crate::word_as(this))
     );
-    if e.call(LIST_COUNT, &args![other]).u32() != e.call(LIST_COUNT, &args![own]).u32() {
+    if engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x005a_e380,
+        crate::ai::vats::vats_get_count(e, crate::word_as(other))
+    ))
+    .u32()
+        != engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x005a_e380,
+            crate::ai::vats::vats_get_count(e, crate::word_as(own))
+        ))
+        .u32()
+    {
         return true;
     }
     while other != 0 && own != 0 {
@@ -2083,7 +2103,19 @@ pub fn fn_005ab040(e: &mut Engine, this: Ptr<Script>, buffer: Ptr<ScriptCompileD
         0x005d_43c0,
         crate::scripts::fields::tesscriptfunctions_member_address_at_44(e, crate::word_as(this))
     );
-    if e.call(LIST_COUNT, &args![other]).u32() != e.call(LIST_COUNT, &args![own]).u32() {
+    if engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x005a_e380,
+        crate::ai::vats::vats_get_count(e, crate::word_as(other))
+    ))
+    .u32()
+        != engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x005a_e380,
+            crate::ai::vats::vats_get_count(e, crate::word_as(own))
+        ))
+        .u32()
+    {
         return true;
     }
     while other != 0 && own != 0 {
@@ -2402,7 +2434,7 @@ pub fn script_init_item(e: &mut Engine, this: Ptr<Script>, source: Ptr) {
                 if e.global::<u32>(QUEST_DELAY_COUNTER) == 0 {
                     let divisor = e.global::<f64>(QUEST_DELAY_DIVISOR);
                     for i in 0..8u32 {
-                        step = to_float(f64::from(step) / divisor);
+                        step = (x87_step(f64::from(step)) / divisor).single();
                         e.mem.set_f32(QUEST_DELAY_TABLE + i * 4, step);
                     }
                 }

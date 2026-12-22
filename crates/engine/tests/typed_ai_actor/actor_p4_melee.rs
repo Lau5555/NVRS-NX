@@ -871,17 +871,20 @@ fn actor_p4_melee_getters_and_setters() {
         .run()
         .assert_same();
     Diff::new(entry!(0x008a_ff10, actor_melee::impact_value_54(Ptr) -> f64))
+        .goes_by_address(&[0x0062_1b00])
         .on_world(&[0], &[], |_, w, _| vec![w.impact])
         .run()
         .assert_same();
     Diff::new(entry!(0x008a_ff30, actor_melee::collector_new(Ptr) -> Ptr))
         .on_world(&[0, 8], &[], |_, w, _| vec![w.block])
+        .goes_by_address(&[0x0062_d350])
         .run()
         .assert_same();
     Diff::new(entry!(0x008a_ff50, actor_melee::collector_delete(Ptr, u32) -> Ptr))
         .on_world(&[0, 8], &[Input::Of(&[0, 1, 2, 3])], |_, w, case| {
             vec![w.block, case.word(1)]
         })
+        .goes_by_address(&[0x0062_d470])
         .run()
         .assert_same();
 }
@@ -913,6 +916,7 @@ fn actor_p4_melee_pickup_sound_and_eye_vector() {
     })
     .goes_by_address(&[0x0052_4ac0])
     .goes_by_address(&[0x0043_9f50])
+    .goes_by_address(&[0x004a_0c90])
     .run()
     .assert_same();
 }
@@ -924,7 +928,7 @@ fn actor_p4_melee_explosion_push() {
         .on_world(&[0, 2, 5, 13, 30, 32, 33, 34], &[], |_, w, _| {
             vec![w.actor, w.record]
         })
-        .goes_by_address(&[0x00c6_a350])
+        .goes_by_address(&[0x0062_b660, 0x00c6_a350])
         .goes_by_address(&[0x0064_63e0, 0x0064_66e0])
         .run()
         .assert_same();
@@ -949,9 +953,28 @@ fn actor_p4_melee_swing() {
         .goes_by_address(&[0x004b_df00, 0x004b_e380, 0x004c_8c10])
         .goes_by_address(&[0x0043_9f50, 0x0064_6310, 0x0064_63e0])
         .goes_by_address(&[0x00a6_d2d0])
+        .goes_by_address(&[0x005f_bf20])
         .goes_by_address(&[0x00ad_8830])
         .control_words(ROUNDING_BY_THREAD)
         .goes_by_address(&[0x004b_4ea0])
+        .goes_by_address(&[
+            0x0045_19d0,
+            0x004a_0c90,
+            0x004a_1060,
+            0x004a_37b0,
+            0x0062_05a0,
+            0x0062_1b00,
+            0x0062_2a70,
+            0x0062_33c0,
+            0x0062_40d0,
+            0x0062_6b30,
+            0x0062_6c50,
+            0x0062_6dd0,
+            0x0062_d350,
+            0x0062_dee0,
+            0x0062_e150,
+            0x0083_7550,
+        ])
         .run()
         .assert_same();
 }

@@ -24,9 +24,6 @@ const MOUSE_MULT_SETTING: u32 = 0x011f_35f4;
 const MOUSE_BASE_SETTING: u32 = 0x011f_3600;
 const MOUSE_ACCEL_TOP_SETTING: u32 = 0x011f_360c;
 const MOUSE_ACCEL_BASE_SETTING: u32 = 0x011f_3618;
-
-const SCREEN_WIDTH_FN: u32 = 0x0071_5d40;
-const SCREEN_HEIGHT_FN: u32 = 0x0071_5da0;
 const DOUBLE_TWO: u32 = 0x0101_1590;
 const DOUBLE_ONE: u32 = 0x0101_2070;
 
@@ -35,11 +32,7 @@ const MAIN_OBJECT_GLOBAL: u32 = 0x011d_ea0c;
 const TES_GLOBAL: u32 = 0x011d_ea10;
 const FADE_STATE_GLOBAL: u32 = 0x011d_8a90;
 
-const ENTER_STACK_TOP: u32 = 0x0071_4f00;
-const RECURSIVE_FADE: u32 = 0x0071_2450;
-
 const MEMBER_OBJECT_GETTER: u32 = 0x0071_7e50;
-const MENU_PACKER_DUMP: u32 = 0x0070_0350;
 
 const LOG_FILE_NAME_OFFSET: u32 = 0x810;
 const LOG_FILE_NAME_SIZE: u32 = 0x104;
@@ -50,7 +43,6 @@ const CRLF_BYTES: u32 = 0x0101_f520;
 
 const STRING_LIST_NODE_SIZE: u32 = 0x10;
 const STRING_LIST_NODE_TEXT: u32 = 0x08;
-const LIST_ADD_TAIL_FN: u32 = 0x0055_9a70;
 
 const EMPTY_CSTR: u32 = 0x0101_1584;
 
@@ -122,7 +114,17 @@ fn fade_menu_node(
         0x0056_c7f0,
         scene::helpers::held_at_2c(e, Ptr::new(tile))
     );
-    e.call(RECURSIVE_FADE, &args![this, node, first, second]);
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0071_2450,
+        crate::interface::interface_manager::interface_manager_recursive_fade(
+            e,
+            crate::word_as(this),
+            crate::word_as(node),
+            crate::word_as(first),
+            crate::word_as(second)
+        )
+    );
 }
 
 // Typed from 006ffe10
@@ -227,7 +229,12 @@ pub fn cursor_scale_ratio(e: &mut Engine) -> f32 {
         0x0070_6e20,
         interface_cpp_p2::fn_00706e20(e)
     ));
-    let divisor = e.call(SCREEN_HEIGHT_FN, &args![]).f64();
+    let divisor = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0071_5da0,
+        crate::interface::interface_manager::fn_00715da0(e)
+    ))
+    .f64();
     f32::from_bits(x87_quiet_bits(x87_store32(x87_div(dividend, divisor))))
 }
 
@@ -300,28 +307,48 @@ pub fn has_flag_bit3_at_4(e: &mut Engine, this: Ptr) -> u32 {
 // Typed from 00711e20
 /// Returns negative half of screen width (`-00715d40() / 2.0`).
 pub fn neg_half_screen_width(e: &mut Engine) -> f32 {
-    let width = e.call(SCREEN_WIDTH_FN, &[]).f64();
+    let width = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0071_5d40,
+        crate::interface::interface_manager::interface_manager_get_screen_width(e)
+    ))
+    .f64();
     half_extent(e, -width)
 }
 
 // Typed from 00711e40
 /// Returns positive half of screen width (`00715d40() / 2.0`).
 pub fn half_screen_width(e: &mut Engine) -> f32 {
-    let width = e.call(SCREEN_WIDTH_FN, &[]).f64();
+    let width = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0071_5d40,
+        crate::interface::interface_manager::interface_manager_get_screen_width(e)
+    ))
+    .f64();
     half_extent(e, width)
 }
 
 // Typed from 00711e60
 /// Returns negative half of screen height (`-00715da0() / 2.0`).
 pub fn neg_half_screen_height(e: &mut Engine) -> f32 {
-    let height = e.call(SCREEN_HEIGHT_FN, &[]).f64();
+    let height = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0071_5da0,
+        crate::interface::interface_manager::fn_00715da0(e)
+    ))
+    .f64();
     half_extent(e, -height)
 }
 
 // Typed from 00711e80
 /// Returns positive half of screen height (`00715da0() / 2.0`).
 pub fn half_screen_height(e: &mut Engine) -> f32 {
-    let height = e.call(SCREEN_HEIGHT_FN, &[]).f64();
+    let height = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0071_5da0,
+        crate::interface::interface_manager::fn_00715da0(e)
+    ))
+    .f64();
     half_extent(e, height)
 }
 
@@ -402,7 +429,14 @@ pub fn interface_manager_update_fades(e: &mut Engine, this: Ptr) {
             );
             let finished = f64::from(curve) == f64::from_bits(e.mem.u64(DOUBLE_ONE));
             let kind = crate::forms::unplaced_a_005::read_word_24(e, menu);
-            let top = e.call(ENTER_STACK_TOP, &args![at]).u32();
+            let top = engine_core::typed_call!(
+                crate::interface::FAMILY,
+                0x0071_4f00,
+                crate::interface::interface_manager::interface_manager_get_enter_stack_top(
+                    e,
+                    crate::word_as(at)
+                )
+            );
             let first = typed_call!(
                 FAMILY,
                 0x0071_4f70,
@@ -647,7 +681,7 @@ pub fn menu_packer_dump_forward(e: &mut Engine, this: Ptr) -> Ret {
     let object = e
         .call(MEMBER_OBJECT_GETTER, &args![this.addr() + 0x178])
         .u32();
-    e.call(MENU_PACKER_DUMP, &args![object])
+    typed_call!(FAMILY, 0x0070_0350, super::packing::dump_info(e, Ptr::new(object)); registers object)
 }
 
 // Typed from 0071dd50
@@ -765,7 +799,11 @@ pub fn string_list_push_back(e: &mut Engine, this: Ptr<NiTPointerList>, text: Pt
             text.addr()
         )
     );
-    e.call(LIST_ADD_TAIL_FN, &args![this, node]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0055_9a70,
+        crate::cell_refs::cell_queries::fn_00559a70(e, crate::word_as(this), crate::word_as(node))
+    );
 }
 
 // Typed from 0071dfa0

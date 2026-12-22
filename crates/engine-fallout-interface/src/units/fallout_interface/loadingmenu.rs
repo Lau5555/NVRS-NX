@@ -24,6 +24,7 @@
 #[allow(unused_imports)]
 use crate::prelude::*;
 use crate::types::{BSSimpleList, BSStringT, NiColorA, NiTPointerList};
+use engine_core::x87::x87_step;
 
 // ----- layout -----
 
@@ -870,7 +871,7 @@ pub fn fn_007887a0(e: &mut Engine, this: Ptr<LoadingMenu>) {
     let audio = audio_instance(e);
     e.call(AUDIO_FADE, &args![audio, 1000u32]);
     e.mem.set_u8(INITIAL_LOAD, 0);
-    fn_0078a940(e, this);
+    e.call(0x0078_a940, &args![this]);
     let slide_sound = this.addr() + SLIDE_SOUND;
     let initial_sound = this.addr() + INITIAL_SLIDE_SOUND;
     e.call(SOUND_STOP, &args![slide_sound]);
@@ -1156,8 +1157,13 @@ fn make_audio_multi_threaded(e: &mut Engine, this: Ptr<LoadingMenu>) {
 pub fn loading_menu_create_impl(e: &mut Engine, this: Ptr<LoadingMenu>, location: u32) {
     e.set(this, LoadingMenu::uiNextBackgroundSwap, 0);
     let menu_tile = e.get(this, LoadingMenu::pMenu).addr();
-    let mode = tile_value(e, menu_tile, 0xfa7) as f64;
-    if mode == e.global::<f64>(MENU_MODE_A) || mode == e.global::<f64>(MENU_MODE_B) {
+    let first = tile_value(e, menu_tile, 0xfa7) as f64;
+    // 0078913d: the tile and its trait are read again for the second value.
+    let second = |e: &mut Engine| {
+        let menu_tile = e.get(this, LoadingMenu::pMenu).addr();
+        tile_value(e, menu_tile, 0xfa7) as f64
+    };
+    if first == e.global::<f64>(MENU_MODE_A) || second(e) == e.global::<f64>(MENU_MODE_B) {
         let depth = e.call(TILE_MAXIMUM_DEPTH, &args![]).f32();
         set_tile_value(e, menu_tile, 0xfad, depth, 1);
     }
@@ -1262,12 +1268,12 @@ pub fn loading_menu_create_impl(e: &mut Engine, this: Ptr<LoadingMenu>, location
             let property = slide_property(e, slide_two, false);
             e.set(this, LoadingMenu::pSlide2TSP, Ptr::new(property));
         }
-        loading_menu_make_load_screen_list(e, this);
+        e.call(0x0078_a5a0, &args![this]);
         if e.mem.u8(INITIAL_LOAD) == 0 {
-            fn_0078a280(e, this, 0);
-            fn_0078a9f0(e, this);
-            fn_0078a3e0(e, this, 0);
-            fn_0078abd0(e, this);
+            e.call(0x0078_a280, &args![this, 0u32]);
+            e.call(0x0078_a9f0, &args![this]);
+            e.call(0x0078_a3e0, &args![this, 0u32]);
+            e.call(0x0078_abd0, &args![this]);
         }
         let slide_scale: f32 = e.global(SLIDE_SCALE);
         let node = model_of(e, model_tile);
@@ -1315,12 +1321,14 @@ pub fn loading_menu_create_impl(e: &mut Engine, this: Ptr<LoadingMenu>, location
 /// Copies the tip tile `source` values `0xfa2` (minus 15.0) and `0xfb0`
 /// (plus 30.0) to the matte tile `target`.
 fn copy_tip_matte(e: &mut Engine, this: Ptr<LoadingMenu>, source: u32, target: u32) {
-    let source = tile(e, this, source);
-    let target = tile(e, this, target);
-    let first = (tile_value(e, source, 0xfa2) as f64 - e.global::<f64>(MATTE_OFFSET_DOWN)) as f32;
-    set_tile_value(e, target, 0xfa2, first, 1);
-    let second = (tile_value(e, source, 0xfb0) as f64 + e.global::<f64>(MATTE_OFFSET_UP)) as f32;
-    set_tile_value(e, target, 0xfb0, second, 1);
+    let first = (x87_step(tile_value(e, tile(e, this, source), 0xfa2) as f64)
+        - e.global::<f64>(MATTE_OFFSET_DOWN))
+    .single();
+    set_tile_value(e, tile(e, this, target), 0xfa2, first, 1);
+    let second = (x87_step(tile_value(e, tile(e, this, source), 0xfb0) as f64)
+        + e.global::<f64>(MATTE_OFFSET_UP))
+    .single();
+    set_tile_value(e, tile(e, this, target), 0xfb0, second, 1);
 }
 
 /// Starts the title music: formats `Data\Music\Special\%s.mp3` with the
@@ -1369,7 +1377,7 @@ pub fn loading_menu_update(e: &mut Engine, this: Ptr<LoadingMenu>) {
     if !flag(e, this, 4) {
         let start = e.get(this, LoadingMenu::m_TileCrossFadeStartTime);
         let delta = time.wrapping_sub(start);
-        let mut fade = (delta as f64 * e.global::<f64>(FADE_PER_MS)) as f32;
+        let mut fade = (x87_step(delta as f64) * e.global::<f64>(FADE_PER_MS)).single();
         if start == 0 {
             fade = 1.0;
         }
@@ -1380,13 +1388,19 @@ pub fn loading_menu_update(e: &mut Engine, this: Ptr<LoadingMenu>) {
         let incoming = clamp_unit(e, fade);
         let fade_a = tile(e, this, SLOT_FADE_A);
         if fade_a != 0 {
-            let alpha = float_to_int(e, incoming as f64 * e.global::<f64>(BYTE_SCALE));
+            let alpha = float_to_int(
+                e,
+                (x87_step(incoming as f64) * e.global::<f64>(BYTE_SCALE)).value(),
+            );
             set_tile_int(e, fade_a, 0xfa9, alpha);
         }
         let outgoing = clamp_unit(e, (1.0 - fade as f64) as f32);
         let fade_b = tile(e, this, SLOT_FADE_B);
         if fade_b != 0 {
-            let alpha = float_to_int(e, outgoing as f64 * e.global::<f64>(BYTE_SCALE));
+            let alpha = float_to_int(
+                e,
+                (x87_step(outgoing as f64) * e.global::<f64>(BYTE_SCALE)).value(),
+            );
             set_tile_int(e, fade_b, 0xfa9, alpha);
         }
         let current = e.get(this, LoadingMenu::pCurrentLoadScreen).addr();
@@ -1400,7 +1414,6 @@ pub fn loading_menu_update(e: &mut Engine, this: Ptr<LoadingMenu>) {
     }
     let elapsed = time.wrapping_sub(e.get(this, LoadingMenu::m_TileCrossFadeStartTime));
     if elapsed < 3000 {
-        let wheel = tile(e, this, SLOT_WHEEL);
         // The title music starts once: with a music path set (first branch)
         // the movie player also starts it; with none (second branch) only the
         // music player does.
@@ -1430,6 +1443,7 @@ pub fn loading_menu_update(e: &mut Engine, this: Ptr<LoadingMenu>) {
                 &args![player, path, 0u32, 0xffff_ffffu32, 0u32, 0u32, 0.0f32],
             );
             e.mem.set_u8(MUSIC_STARTED, 1);
+            let wheel = tile(e, this, SLOT_WHEEL);
             set_tile_int(e, wheel, 0xfa3, 1);
             e.mem.set_u8(DO_TILE_UPDATE, 1);
         } else if e.mem.u8(INITIAL_LOAD) != 0
@@ -1447,7 +1461,7 @@ pub fn loading_menu_update(e: &mut Engine, this: Ptr<LoadingMenu>) {
                 e.call(SLEEP_TICK, &args![5u32]);
             }
             let slide = e.get(this, LoadingMenu::pSlide1TSP).addr();
-            fn_0078a3e0(e, this, slide);
+            e.call(0x0078_a3e0, &args![this, slide]);
         }
         if e.get(this, LoadingMenu::uiFadeInComplete) == 0 && flag(e, this, 4) {
             e.call(FADE_STEP, &args![this]);
@@ -1488,16 +1502,16 @@ fn swap_load_screen(e: &mut Engine, this: Ptr<LoadingMenu>) {
             if value == e.global::<f64>(ZERO) && !xui_is_up(e) {
                 let tip = tile(e, this, SLOT_TIP_A);
                 if !flag(e, this, 3) || e.call(TILE_IS_TRUE, &args![tip, 0xfa3u32]).bool() {
-                    fn_0078a280(e, this, 0);
+                    e.call(0x0078_a280, &args![this, 0u32]);
                 }
             }
         }
-        fn_0078a9f0(e, this);
-        fn_0078a3e0(e, this, 0);
+        e.call(0x0078_a9f0, &args![this]);
+        e.call(0x0078_a3e0, &args![this, 0u32]);
         let sequence = e.call(TILE_SEQUENCE, &args![model_tile]).u32();
         let target = e.call(TILE_TARGET, &args![model_tile]).u32();
         e.call(TILE_SEQUENCE_CALL, &args![target, sequence, 0.0f32]);
-        fn_0078abd0(e, this);
+        e.call(0x0078_abd0, &args![this]);
         let next = e.get(this, LoadingMenu::pNextLoadScreen).addr();
         if e.mem.u8(INITIAL_LOAD) != 0 && next == load_screens(this) {
             set_flag(e, this, 0, 1);
@@ -1512,7 +1526,7 @@ fn swap_load_screen(e: &mut Engine, this: Ptr<LoadingMenu>) {
     }
     let time = now(e);
     e.set(this, LoadingMenu::uiNextBackgroundSwap, time);
-    fn_0078a1c0(e, this, 1);
+    e.call(0x0078_a1c0, &args![this, 1u32]);
     let sequence = if flag(e, this, 1) {
         SEQUENCE_ODD
     } else {
@@ -1727,7 +1741,7 @@ pub fn loading_menu_make_load_screen_list(e: &mut Engine, this: Ptr<LoadingMenu>
         0x0082_56d0,
         leaf::both_words_zero(e, load_screens(this))
     ) {
-        fn_0078a940(e, this);
+        e.call(0x0078_a940, &args![this]);
         cleared = true;
     }
     let overlay = xui_is_up(e) || overlay_active(e);
@@ -1794,8 +1808,8 @@ pub fn loading_menu_make_load_screen_list(e: &mut Engine, this: Ptr<LoadingMenu>
     if cleared {
         let model_tile = tile(e, this, SLOT_MODEL);
         if !e.call(0x0078_a1f0, &engine_core::args![model_tile]).bool() {
-            fn_0078a3e0(e, this, 0);
-            fn_0078abd0(e, this);
+            e.call(0x0078_a3e0, &args![this, 0u32]);
+            e.call(0x0078_abd0, &args![this]);
         }
     }
     set_flag(e, this, 7, 1);
@@ -1803,7 +1817,7 @@ pub fn loading_menu_make_load_screen_list(e: &mut Engine, this: Ptr<LoadingMenu>
     e.set(this, LoadingMenu::pCurrentLoadScreen, Ptr::new(first));
     e.call(CALC_FACES, &args![this]);
     let current = e.get(this, LoadingMenu::pCurrentLoadScreen).addr();
-    fn_0078b3f0(e, this, current, 1);
+    e.call(0x0078_b3f0, &args![this, current, 1u8]);
 }
 
 /// Whether `MakeLoadScreenList`'s second pass (without the location) is held
@@ -1953,11 +1967,12 @@ pub fn fn_0078abd0(e: &mut Engine, this: Ptr<LoadingMenu>) {
         setting_float(e, SETTING_INTERVAL_DEFAULT)
     };
     let time = now(e);
-    let milliseconds = (interval as f64 * e.global::<f64>(MS_PER_SECOND)) as i64;
+    let milliseconds =
+        truncate_to_i64_low((x87_step(interval as f64) * e.global::<f64>(MS_PER_SECOND)).value());
     e.set(
         this,
         LoadingMenu::uiNextBackgroundSwap,
-        time.wrapping_add(milliseconds as u32),
+        time.wrapping_add(milliseconds),
     );
 }
 
@@ -2303,14 +2318,25 @@ fn set_block_values(e: &mut Engine, tile: u32, data: u32) {
     }
 }
 
-/// `left`, `top`, `right`, `bottom` of the text window rectangle.
-fn face_rect(e: &mut Engine, this: Ptr<LoadingMenu>) -> (i32, i32, i32, i32) {
-    (
-        e.get(this, LoadingMenu::faceLeft),
-        e.get(this, LoadingMenu::faceTop),
-        e.get(this, LoadingMenu::faceRight),
-        e.get(this, LoadingMenu::faceBottom),
-    )
+/// The text window's edges, which the exe reads again for every use.
+fn face_left(e: &Engine, this: Ptr<LoadingMenu>) -> i32 {
+    e.get(this, LoadingMenu::faceLeft)
+}
+
+fn face_top(e: &Engine, this: Ptr<LoadingMenu>) -> i32 {
+    e.get(this, LoadingMenu::faceTop)
+}
+
+fn face_right(e: &Engine, this: Ptr<LoadingMenu>) -> i32 {
+    e.get(this, LoadingMenu::faceRight)
+}
+
+fn face_bottom(e: &Engine, this: Ptr<LoadingMenu>) -> i32 {
+    e.get(this, LoadingMenu::faceBottom)
+}
+
+fn face_width(e: &Engine, this: Ptr<LoadingMenu>) -> i32 {
+    face_right(e, this).wrapping_sub(face_left(e, this))
 }
 
 /// The size `FontManager::CalculateStringDimensions` (`00a1b020`) writes into
@@ -2430,10 +2456,14 @@ pub fn loading_menu_calc_load_screen_type_text_window_faces(
     let max_bottom = (screen_height as f64 - inset as f64) as f32;
     let design_width: f64 = e.global(DESIGN_WIDTH);
     let design_height: f64 = e.global(DESIGN_HEIGHT);
-    let left = (data_word(e, data, 4) as f64 / design_width * screen_width as f64) as f32;
-    let top = (data_word(e, data, 8) as f64 / design_height * screen_height as f64) as f32;
-    let width = (data_word(e, data, 12) as f64 / design_width * screen_width as f64) as f32;
-    let height = (data_word(e, data, 16) as f64 / design_width * screen_height as f64) as f32;
+    let left =
+        (x87_step(data_word(e, data, 4) as f64) / design_width * screen_width as f64).single();
+    let top =
+        (x87_step(data_word(e, data, 8) as f64) / design_height * screen_height as f64).single();
+    let width =
+        (x87_step(data_word(e, data, 12) as f64) / design_width * screen_width as f64).single();
+    let height =
+        (x87_step(data_word(e, data, 16) as f64) / design_width * screen_height as f64).single();
     if data_word(e, data, 0) == 0 {
         return;
     }
@@ -2519,42 +2549,89 @@ pub fn fn_0078bc60(e: &mut Engine, screen: u32) -> u32 {
 /// divided by the count per row) and shown, the others are hidden. Ends by
 /// setting `0xffa` of the area tile and updating its rotation.
 pub fn loading_menu_init_stats_tiles_settings(e: &mut Engine, this: Ptr<LoadingMenu>, data: u32) {
-    let (left, top, right, bottom) = face_rect(e, this);
-    let area = tile(e, this, SLOT_STATS_AREA);
-    set_tile_value(e, area, 0xfa1, left as f32, 1);
-    set_tile_value(e, area, 0xfb1, right.wrapping_sub(left) as f32, 1);
-    set_tile_value(e, area, 0xfa2, top as f32, 1);
-    set_tile_value(e, area, 0xfb0, bottom.wrapping_sub(top) as f32, 1);
-    let column_a = tile(e, this, SLOT_STATS_COLUMN_A);
-    let column_b = tile(e, this, SLOT_STATS_COLUMN_B);
-    set_tile_int(e, column_a, 0xfb9, data_word(e, data, 0x18));
-    set_block_values(e, column_a, data);
-    set_tile_int(e, column_b, 0xfb9, data_word(e, data, 0x40));
+    set_tile_value(
+        e,
+        tile(e, this, SLOT_STATS_AREA),
+        0xfa1,
+        face_left(e, this) as f32,
+        1,
+    );
+    set_tile_value(
+        e,
+        tile(e, this, SLOT_STATS_AREA),
+        0xfb1,
+        face_width(e, this) as f32,
+        1,
+    );
+    set_tile_value(
+        e,
+        tile(e, this, SLOT_STATS_AREA),
+        0xfa2,
+        face_top(e, this) as f32,
+        1,
+    );
+    set_tile_value(
+        e,
+        tile(e, this, SLOT_STATS_AREA),
+        0xfb0,
+        face_bottom(e, this).wrapping_sub(face_top(e, this)) as f32,
+        1,
+    );
+    set_tile_int(
+        e,
+        tile(e, this, SLOT_STATS_COLUMN_A),
+        0xfb9,
+        data_word(e, data, 0x18),
+    );
+    for (id, offset) in [(0xfb2u32, 0x1cu32), (0xfb3, 0x20), (0xfb4, 0x24)] {
+        let value = data_float(e, data, offset);
+        set_tile_value(e, tile(e, this, SLOT_STATS_COLUMN_A), id, value, 1);
+    }
+    set_tile_int(
+        e,
+        tile(e, this, SLOT_STATS_COLUMN_B),
+        0xfb9,
+        data_word(e, data, 0x40),
+    );
     for (id, offset) in [(0xfb2u32, 0x44u32), (0xfb3, 0x48), (0xfb4, 0x4c)] {
         let value = data_float(e, data, offset);
-        set_tile_value(e, column_a, id, value, 1);
+        set_tile_value(e, tile(e, this, SLOT_STATS_COLUMN_A), id, value, 1);
     }
-    let area_height = tile_value(e, area, 0xfb0);
+    let area_height = tile_value(e, tile(e, this, SLOT_STATS_AREA), 0xfb0);
     let count = data_word(e, data, 0x54);
     let step = (area_height as f64 / count as f64) as f32;
     let mut y = 0.0f32;
     let mut row = 1u32;
     e.with_stack(8, |e, iterators| {
-        let first_a = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, column_a + 4));
-        let first_b = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, column_b + 4));
+        let first_a = typed_call!(
+            leaf::FAMILY,
+            0x0072_6070,
+            leaf::word_at_4(e, tile(e, this, SLOT_STATS_COLUMN_A) + 4)
+        );
+        let first_b = typed_call!(
+            leaf::FAMILY,
+            0x0072_6070,
+            leaf::word_at_4(e, tile(e, this, SLOT_STATS_COLUMN_B) + 4)
+        );
         e.mem.set_u32(iterators.addr(), first_a);
         e.mem.set_u32(iterators.addr() + 4, first_b);
         while e.mem.u32(iterators.addr()) != 0 && e.mem.u32(iterators.addr() + 4) != 0 {
             let item = e
-                .call(CHILD_STEP, &args![column_a + 4, iterators.addr()])
+                .call(
+                    CHILD_STEP,
+                    &args![tile(e, this, SLOT_STATS_COLUMN_A) + 4, iterators.addr()],
+                )
                 .u32();
             let child_a = e.mem.u32(item);
             let item = e
-                .call(CHILD_STEP, &args![column_b + 4, iterators.addr() + 4])
+                .call(
+                    CHILD_STEP,
+                    &args![tile(e, this, SLOT_STATS_COLUMN_B) + 4, iterators.addr() + 4],
+                )
                 .u32();
             let child_b = e.mem.u32(item);
             if child_a != 0 && child_b != 0 {
-                let shown = row <= count;
+                let shown = row <= data_word(e, data, 0x54);
                 if shown {
                     set_tile_value(e, child_a, 0xfa2, y, 1);
                     set_tile_value(e, child_b, 0xfa2, y, 1);
@@ -2569,8 +2646,8 @@ pub fn loading_menu_init_stats_tiles_settings(e: &mut Engine, this: Ptr<LoadingM
         }
     });
     let rotation = data_float(e, data, 0x14);
-    set_tile_value(e, area, 0xffa, rotation, 1);
-    e.call(TILE_ROTATION_UPDATE, &args![area]);
+    set_tile_value(e, tile(e, this, SLOT_STATS_AREA), 0xffa, rotation, 1);
+    e.call(TILE_ROTATION_UPDATE, &args![tile(e, this, SLOT_STATS_AREA)]);
 }
 
 // Translated from 0078bf80 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2591,8 +2668,6 @@ pub fn fn_0078bf80(e: &mut Engine, this: Ptr<LoadingMenu>, data: u32) {
         .mem
         .u32(manager.wrapping_add(data_word(e, data, 0x18).wrapping_mul(4)));
     e.call(FONT_VALUE, &args![font]);
-    let objective = tile(e, this, SLOT_OBJECTIVE);
-    let status = tile(e, this, SLOT_STATUS_TEXT);
     for_each_in_list(
         e,
         this.addr() + LoadingMenu::ObjectiveTilesList.off,
@@ -2600,42 +2675,42 @@ pub fn fn_0078bf80(e: &mut Engine, this: Ptr<LoadingMenu>, data: u32) {
             if item == 0 {
                 return;
             }
-            let (left, top, right, _) = face_rect(e, this);
-            let width = right.wrapping_sub(left);
-            if item == objective {
+            if item == tile(e, this, SLOT_OBJECTIVE) {
                 let mut x = 0.0f32;
                 match data_word(e, data, 0x28) {
-                    1 => x = left as f32,
+                    1 => x = face_left(e, this) as f32,
                     2 => {
                         let half: f64 = e.global(TWO);
-                        x = (left as f64 + width as f64 / half) as f32;
+                        x = (x87_step(face_left(e, this) as f64)
+                            + x87_step(face_width(e, this) as f64) / half)
+                            .single();
                     }
-                    4 => x = right as f32,
+                    4 => x = face_right(e, this) as f32,
                     _ => {}
                 }
                 set_tile_value(e, item, 0xfa1, x, 1);
-                set_tile_value(e, item, 0xfb1, width as f32, 1);
+                set_tile_value(e, item, 0xfb1, face_width(e, this) as f32, 1);
                 let own_width = tile_value(e, item, 0xfb1);
                 set_tile_value(e, item, 0xfba, own_width, 1);
-                set_tile_value(e, item, 0xfa2, top as f32, 1);
+                set_tile_value(e, item, 0xfa2, face_top(e, this) as f32, 1);
                 set_tile_int(e, item, 0xfb9, data_word(e, data, 0x18));
                 let justification = data_word(e, data, 0x28);
                 e.call(TILE_SET_ID_VALUE, &args![item, 0xfb7u32, justification]);
                 set_block_values(e, item, data);
                 set_tile_int(e, item, 0xff5, 0xffff_ffff);
                 add_needs_update(e, item);
-            } else if item == status {
+            } else if item == tile(e, this, SLOT_STATUS_TEXT) {
+                let width = face_width(e, this) as f32;
                 let text = setting_string(e, SETTING_TEXT_60);
                 let font = data_word(e, data, 0x18);
-                let size = string_dimensions(e, text, font, width as f32);
+                let size = string_dimensions(e, text, font, width);
                 set_tile_value(e, item, 0xfa2, size[1], 1);
             }
         },
     );
-    let objective = tile(e, this, SLOT_OBJECTIVE);
     let rotation = data_float(e, data, 0x14);
-    set_tile_value(e, objective, 0xffa, rotation, 1);
-    e.call(TILE_ROTATION_UPDATE, &args![objective]);
+    set_tile_value(e, tile(e, this, SLOT_OBJECTIVE), 0xffa, rotation, 1);
+    e.call(TILE_ROTATION_UPDATE, &args![tile(e, this, SLOT_OBJECTIVE)]);
 }
 
 // Translated from 0078c210 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2650,9 +2725,6 @@ pub fn fn_0078bf80(e: &mut Engine, this: Ptr<LoadingMenu>, data: u32) {
 /// but the bar then gets the block values, `0xff5 = -1` and an update. The
 /// rotation (`data+0x14`) of the bar tile is set last.
 pub fn fn_0078c210(e: &mut Engine, this: Ptr<LoadingMenu>, data: u32) {
-    let bar = tile(e, this, SLOT_XP_BAR);
-    let text_tile = tile(e, this, SLOT_XP_TEXT);
-    let numbers = tile(e, this, SLOT_SCALED);
     for_each_in_list(
         e,
         this.addr() + LoadingMenu::XPProgressTilesList.off,
@@ -2660,35 +2732,35 @@ pub fn fn_0078c210(e: &mut Engine, this: Ptr<LoadingMenu>, data: u32) {
             if item == 0 {
                 return;
             }
-            let (left, top, right, bottom) = face_rect(e, this);
-            let width = right.wrapping_sub(left);
-            if item == bar {
-                set_tile_value(e, item, 0xfa1, left as f32, 1);
+            if item == tile(e, this, SLOT_XP_BAR) {
+                set_tile_value(e, item, 0xfa1, face_left(e, this) as f32, 1);
+                let right = face_right(e, this);
                 let x = tile_value(e, item, 0xfa1);
                 set_tile_value(e, item, 0xfb1, (right as f64 - x as f64) as f32, 1);
                 let own_width = tile_value(e, item, 0xfb1);
                 set_tile_value(e, item, 0xfba, own_width, 1);
-                set_tile_value(e, item, 0xfa2, top as f32, 1);
+                set_tile_value(e, item, 0xfa2, face_top(e, this) as f32, 1);
+                let bottom = face_bottom(e, this);
                 let y = tile_value(e, item, 0xfa2);
                 set_tile_value(e, item, 0xfb0, (bottom as f64 - y as f64) as f32, 1);
                 return;
             }
-            if item == text_tile {
+            if item == tile(e, this, SLOT_XP_TEXT) {
                 let mut x = 0.0f32;
                 match data_word(e, data, 0x28) {
                     1 => x = 0.0,
                     2 => {
                         let half: f64 = e.global(TWO);
-                        x = (width as f64 / half) as f32;
+                        x = (x87_step(face_width(e, this) as f64) / half).single();
                     }
-                    4 => x = width as f32,
+                    4 => x = face_width(e, this) as f32,
                     _ => {}
                 }
                 set_tile_value(e, item, 0xfa1, x, 1);
                 let justification = data_word(e, data, 0x28);
                 e.call(TILE_SET_ID_VALUE, &args![item, 0xfb7u32, justification]);
                 set_tile_int(e, item, 0xfb9, data_word(e, data, 0x18));
-                set_tile_value(e, item, 0xfb1, width as f32, 1);
+                set_tile_value(e, item, 0xfb1, face_width(e, this) as f32, 1);
                 let own_width = tile_value(e, item, 0xfb1);
                 set_tile_value(e, item, 0xfba, own_width, 1);
                 let wrap = tile_value(e, item, 0xfba);
@@ -2696,7 +2768,7 @@ pub fn fn_0078c210(e: &mut Engine, this: Ptr<LoadingMenu>, data: u32) {
                 let font = data_word(e, data, 0x18);
                 let size = string_dimensions(e, text, font, wrap);
                 set_tile_value(e, item, 0xfb0, size[1], 1);
-            } else if item == numbers {
+            } else if item == tile(e, this, SLOT_SCALED) {
                 let first = tile_value(e, item, 0x1005);
                 let first_number = truncate_to_i64_low(first as f64);
                 let first_width = e.with_stack(0x104, |e, buffer| {
@@ -2714,12 +2786,15 @@ pub fn fn_0078c210(e: &mut Engine, this: Ptr<LoadingMenu>, data: u32) {
                         &args![buffer, 0x104u32, INT_FORMAT, second_number],
                     );
                     let half: f64 = e.global(TWO);
-                    let wrap = ((width as f64 - first_width as f64) / half) as f32;
+                    let wrap = ((x87_step(face_width(e, this) as f64) - first_width as f64) / half)
+                        .single();
                     let font = data_word(e, data, 0x18);
                     string_dimensions(e, buffer.addr(), font, wrap)[0]
                 });
-                let remaining = ((width as f64 - (first_width as f64 + first_width as f64))
-                    - second_width as f64) as f32;
+                let remaining = ((x87_step(face_width(e, this) as f64)
+                    - (x87_step(first_width as f64) + first_width as f64))
+                    - second_width as f64)
+                    .single();
                 set_tile_value(e, item, 0xfb1, remaining, 1);
             }
             set_block_values(e, item, data);
@@ -2727,10 +2802,9 @@ pub fn fn_0078c210(e: &mut Engine, this: Ptr<LoadingMenu>, data: u32) {
             add_needs_update(e, item);
         },
     );
-    let bar = tile(e, this, SLOT_XP_BAR);
     let rotation = data_float(e, data, 0x14);
-    set_tile_value(e, bar, 0xffa, rotation, 1);
-    e.call(TILE_ROTATION_UPDATE, &args![bar]);
+    set_tile_value(e, tile(e, this, SLOT_XP_BAR), 0xffa, rotation, 1);
+    e.call(TILE_ROTATION_UPDATE, &args![tile(e, this, SLOT_XP_BAR)]);
 }
 
 /// Puts one tip tile at the text window: x by justification `data+0x28`
@@ -2738,22 +2812,23 @@ pub fn fn_0078c210(e: &mut Engine, this: Ptr<LoadingMenu>, data: u32) {
 /// (`data+0x14`), the font, the justification value, the block values,
 /// `0xff5 = -1` and an update.
 fn place_tip_tile(e: &mut Engine, this: Ptr<LoadingMenu>, data: u32, item: u32) {
-    let (left, top, right, bottom) = face_rect(e, this);
     let mut x = 0.0f32;
     match data_word(e, data, 0x28) {
-        1 => x = left as f32,
+        1 => x = face_left(e, this) as f32,
         2 => {
             let half: f64 = e.global(TWO);
-            x = (left as f64 + right.wrapping_sub(left) as f64 / half) as f32;
+            x = (x87_step(face_left(e, this) as f64) + x87_step(face_width(e, this) as f64) / half)
+                .single();
         }
-        4 => x = right as f32,
+        4 => x = face_right(e, this) as f32,
         _ => {}
     }
     set_tile_value(e, item, 0xfa1, x, 1);
-    set_tile_value(e, item, 0xfb1, right.wrapping_sub(left) as f32, 1);
+    set_tile_value(e, item, 0xfb1, face_width(e, this) as f32, 1);
     let width = tile_value(e, item, 0xfb1);
     set_tile_value(e, item, 0xfba, width, 1);
-    set_tile_value(e, item, 0xfa2, top as f32, 1);
+    set_tile_value(e, item, 0xfa2, face_top(e, this) as f32, 1);
+    let bottom = face_bottom(e, this);
     let y = tile_value(e, item, 0xfa2);
     set_tile_value(e, item, 0xfb0, (bottom as f64 - y as f64) as f32, 1);
     let height = tile_value(e, item, 0xfb0);
@@ -2816,7 +2891,10 @@ pub fn fn_0078cc50(e: &mut Engine, this: Ptr<LoadingMenu>) {
         let menu_tile = e.get(this, LoadingMenu::pMenu).addr();
         let seconds = tile_value(e, menu_tile, 0xfc1);
         let thousand: f64 = e.global(MS_PER_SECOND);
-        e.set_global(FADE_DURATION, (seconds as f64 * thousand) as f32);
+        e.set_global(
+            FADE_DURATION,
+            (x87_step(seconds as f64) * thousand).single(),
+        );
     }
     if e.get(this, LoadingMenu::uiFadeInComplete) == 0 {
         let owner = e.mem.u32(OVERLAY_OWNER);
@@ -2828,7 +2906,7 @@ pub fn fn_0078cc50(e: &mut Engine, this: Ptr<LoadingMenu>) {
             e.call(IMAGE_SET_SOURCE_TEXTURE, &args![image, texture]);
             let ticks = now(e);
             let duration: f32 = e.global(FADE_DURATION);
-            let end = truncate_to_i64_low(ticks as f64 + duration as f64);
+            let end = truncate_to_i64_low((x87_step(ticks as f64) + duration as f64).value());
             e.set(this, LoadingMenu::uiFadeInComplete, end);
         } else {
             let ticks = now(e);
@@ -2842,10 +2920,10 @@ pub fn fn_0078cc50(e: &mut Engine, this: Ptr<LoadingMenu>) {
         let ticks = now(e);
         let remaining = end.wrapping_sub(ticks);
         let duration: f32 = e.global(FADE_DURATION);
-        let value = (1.0 - remaining as f64 / duration as f64) as f32;
-        fn_0078ce10(e, this, menu_tile, value);
+        let value = (x87_step(1.0) - x87_step(remaining as f64) / duration as f64).single();
+        e.call(0x0078_ce10, &args![this, menu_tile, value]);
     } else {
-        fn_0078ce10(e, this, menu_tile, 1.0);
+        e.call(0x0078_ce10, &args![this, menu_tile, 1.0f32]);
         set_flag(e, this, 4, 0);
         let count = e.get(this, LoadingMenu::m_SlideCount);
         e.set(this, LoadingMenu::m_SlideCount, count.wrapping_add(1));
@@ -2879,14 +2957,14 @@ pub fn fn_0078ce10(e: &mut Engine, this: Ptr<LoadingMenu>, item: u32, value: f32
     let mut value = e.call(FLOAT_MAX, &args![value, 0.0f32]).f32();
     if e.vcall(item, TILE_TYPE_SLOT, &args![]).u32() == MODEL_TILE_TYPE {
         let model = model_of(e, item);
-        fn_0078cf10(e, this, model, value);
+        e.call(0x0078_cf10, &args![this, model, value]);
         return;
     }
     if item == tile(e, this, SLOT_FADE_IMAGE) {
         value = (1.0 - value as f64) as f32;
     }
     let scale: f64 = e.global(BYTE_SCALE);
-    set_tile_value(e, item, 0xfa9, (value as f64 * scale) as f32, 1);
+    set_tile_value(e, item, 0xfa9, (x87_step(value as f64) * scale).single(), 1);
     e.mem.set_u8(DO_TILE_UPDATE, 1);
     let list = item + 4;
     e.with_stack(4, |e, iterator| {
@@ -2895,7 +2973,7 @@ pub fn fn_0078ce10(e: &mut Engine, this: Ptr<LoadingMenu>, item: u32, value: f32
         while e.mem.u32(iterator.addr()) != 0 {
             let element = e.call(POINTER_LIST_STEP, &args![list, iterator]).u32();
             let child = e.mem.u32(element);
-            fn_0078ce10(e, this, child, value);
+            e.call(0x0078_ce10, &args![this, child, value]);
         }
     });
 }
@@ -2913,7 +2991,7 @@ pub fn fn_0078cf10(e: &mut Engine, _this: Ptr<LoadingMenu>, node: u32, value: f3
     let mut index = 0u32;
     while children != 0 && index < e.call(NODE_CHILD_COUNT, &args![children]).u32() {
         let child = e.call(NODE_CHILD_AT, &args![children, index]).u32();
-        fn_0078cf10(e, _this, child, value);
+        e.call(0x0078_cf10, &args![_this, child, value]);
         index += 1;
     }
     if e.vcall(node, HAS_PROPERTY_SLOT, &args![]).u32() != 0 {
@@ -3225,8 +3303,8 @@ pub fn loading_menu_thread_thread_proc(e: &mut Engine, this: Ptr<LoadingMenuThre
             next_round = now(e).wrapping_add(0x32);
         }
         let menu = Ptr::<LoadingMenu>::new(e.mem.u32(MENU_INSTANCE));
-        loading_menu_update(e, menu);
-        loading_menu_show_changes(e);
+        e.call(0x0078_9820, &args![menu]);
+        e.call(0x0078_d080, &args![]);
     }
 }
 
@@ -3272,7 +3350,7 @@ pub fn loading_menu_get_player_level_progress(e: &mut Engine) -> f32 {
         );
     }
     let span = high.wrapping_sub(low) as i32;
-    ((current as f64 - (low as i32) as f64) / span as f64) as f32
+    ((x87_step(current as f64) - (low as i32) as f64) / span as f64).single()
 }
 
 // Translated from 0078d670 (decompiled, FalloutNV.exe 1.4.0.525)

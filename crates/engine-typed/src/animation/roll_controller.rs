@@ -30,10 +30,6 @@ const TARGET_ROTATION: u32 = 0x34;
 const SIZE: u32 = 0x3c;
 const VTABLE: u32 = 0x0109_8634;
 const RTTI: u32 = 0x011f_3f58;
-/// `NiTimeController`'s constructor (`00a6d220`), `GetViewerStrings` (`00a6d830`) and the
-/// viewer-string array's `SetSize` (`0096ad30`) and `SetAt` (`0096ae90`); `NiGetViewerString`
-/// (`00a7d330`, cdecl, the text).
-const STRINGS_SET_SIZE: u32 = 0x0096_ad30;
 const STRINGS_SET_AT: u32 = 0x0096_ae90;
 /// `NiFloatKey::GenInterp` (`00a26b40`, cdecl: time, keys, key type, key count, &last index,
 /// key size; the value in ST0) and `NiMatrix3::operator*` (`0043f8d0`, thiscall on the left
@@ -213,7 +209,15 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     let size = u32::from(e.mem.u16(strings.wrapping_add(0xa)));
     if size >= u32::from(e.mem.u16(strings.wrapping_add(8))) {
         let step = u32::from(e.mem.u16(strings.wrapping_add(0xe)));
-        e.call(STRINGS_SET_SIZE, &args![strings, step + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step + size)
+            )
+        );
     }
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), text);

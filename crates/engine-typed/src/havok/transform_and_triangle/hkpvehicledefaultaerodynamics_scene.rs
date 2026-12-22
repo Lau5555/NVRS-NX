@@ -1,6 +1,7 @@
 use super::HkpVehicleDefaultAerodynamics;
 use crate::havok::box_contacts::hkpboxboxagent_collection::rounded;
 use engine_core::prelude::*;
+use engine_core::x87::x87_step;
 const HALF: f64 = 0.5;
 
 const MINUS_HALF: f64 = -0.5;
@@ -56,7 +57,7 @@ pub fn calc_aerodynamic_lift(
         e.get(this, HkpVehicleDefaultAerodynamics::m_frontal_area)
             .to_bits(),
     );
-    let product = rounded(rounded(rounded(density * HALF) * lift) * area);
+    let product = rounded(rounded(rounded((x87_step(density) * HALF).value()) * lift) * area);
     let x = f64::from(x87_quiet(x));
     let result = crate::native::to_float(rounded(rounded(product * x) * x));
     x87_quiet(result)
@@ -83,9 +84,9 @@ pub fn calc_aerodynamic_drag(
         e.get(this, HkpVehicleDefaultAerodynamics::m_frontal_area)
             .to_bits(),
     );
-    let product = rounded(rounded(rounded(density * MINUS_HALF) * drag) * area);
+    let product = rounded(rounded(rounded((x87_step(density) * MINUS_HALF).value()) * drag) * area);
     let result = crate::native::to_float(rounded(
-        f64::from(x) * rounded(f64::from(magnitude) * product),
+        f64::from(x) * rounded((x87_step(f64::from(magnitude)) * product).value()),
     ));
     x87_quiet(result)
 }
@@ -123,8 +124,7 @@ pub fn calc_aerodynamics(
     let drag_force = mul([drag; 4], a);
     let force = add_lanes(mul([lift; 4], add_lanes(w_xy, w_z)), drag_force);
     write_vec4(e, output.addr(), force);
-    let mass = e
-        .call(0x00c8_6430, &args![Ptr::<()>::new(body + 0xe0)])
+    let mass = engine_core::typed_call!(crate::havok::FAMILY, 0x00c8_6430, crate::havok::mopp_compilation::hkpmotion_sdk::hkp_motion_get_mass(e,crate::word_as(Ptr::<()>::new(body + 0xe0))); registers Ptr::<()>::new(body + 0xe0))
         .f32();
     let mass = x87_quiet(mass);
     let gravity = mul([mass; 4], read_vec4(e, this_word + EXTRA_GRAVITY));

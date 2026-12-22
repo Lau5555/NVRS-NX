@@ -25,6 +25,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 /// Offset in the TLS block of the byte that turns on the condition
 /// functions' debug lines (`*(*(FS:[0x2c] + _tls_index * 4) + 0x268)`).
@@ -911,9 +912,21 @@ pub fn script_get_angle_condition_function(
         ];
         let degrees_per_radian: f64 = e.global(DEGREES_PER_RADIAN);
         match axis {
-            0x58 => set_result(e, result, angles[0] as f64 * degrees_per_radian),
-            0x59 => set_result(e, result, angles[1] as f64 * degrees_per_radian),
-            0x5a => set_result(e, result, angles[2] as f64 * degrees_per_radian),
+            0x58 => set_result(
+                e,
+                result,
+                (x87_step(angles[0] as f64) * degrees_per_radian).value(),
+            ),
+            0x59 => set_result(
+                e,
+                result,
+                (x87_step(angles[1] as f64) * degrees_per_radian).value(),
+            ),
+            0x5a => set_result(
+                e,
+                result,
+                (x87_step(angles[2] as f64) * degrees_per_radian).value(),
+            ),
             _ => {}
         }
         if trace_enabled(e) {
@@ -980,9 +993,21 @@ pub fn script_get_starting_angle_condition_function(
         });
         let degrees_per_radian: f64 = e.global(DEGREES_PER_RADIAN);
         match axis {
-            0x58 => set_result(e, result, angles[0] as f64 * degrees_per_radian),
-            0x59 => set_result(e, result, angles[1] as f64 * degrees_per_radian),
-            0x5a => set_result(e, result, angles[2] as f64 * degrees_per_radian),
+            0x58 => set_result(
+                e,
+                result,
+                (x87_step(angles[0] as f64) * degrees_per_radian).value(),
+            ),
+            0x59 => set_result(
+                e,
+                result,
+                (x87_step(angles[1] as f64) * degrees_per_radian).value(),
+            ),
+            0x5a => set_result(
+                e,
+                result,
+                (x87_step(angles[2] as f64) * degrees_per_radian).value(),
+            ),
             _ => {}
         }
         if trace_enabled(e) {
@@ -1351,7 +1376,7 @@ pub(crate) fn get_los_player_case(e: &mut Engine, player: Ptr, target: Ptr, resu
         let mut heights = [0f32; 3];
         for (slot, fraction) in heights.iter_mut().zip(fractions) {
             let fraction: f64 = e.global(fraction);
-            *slot = (height as f64 * fraction + eye_z as f64) as f32;
+            *slot = (x87_step(height as f64) * fraction + eye_z as f64).single();
         }
 
         let tes: u32 = e.global(TES);
@@ -1990,7 +2015,7 @@ pub fn script_get_item_count_condition_function(
                         .call(INVENTORY_GET_OBJECT_COUNT, &args![inventory, entry])
                         .u32();
                     let count = e.call(ITEM_COUNT_FILTER, &args![count]).i32();
-                    let total = count as f64 + e.mem.f64(result.addr());
+                    let total = (x87_step(count as f64) + e.mem.f64(result.addr())).value();
                     set_result(e, result, total);
                 }
             }
@@ -2124,7 +2149,7 @@ pub fn script_get_menu_mode_condition_function(
 pub(crate) fn add_ones_to_result(e: &mut Engine, result: Ptr, times: u32) {
     for _ in 0..times {
         let one = e.global::<f64>(DOUBLE_ONE);
-        let sum = e.mem.f64(result.addr()) + one;
+        let sum = (x87_step(e.mem.f64(result.addr())) + one).value();
         set_result(e, result, sum);
     }
 }
@@ -2576,11 +2601,11 @@ pub(crate) fn sky_weather_flag_share(
     set_result(e, result, current_share);
     let last = e.call(SKY_GET_LAST_WEATHER, &args![sky]).ptr::<()>();
     let last_share = if !last.is_null() && has_flag(e, last) {
-        1.0 - e.call(SKY_GET_WEATHER_PERCENT, &args![sky]).f32() as f64
+        (x87_step(1.0) - e.call(SKY_GET_WEATHER_PERCENT, &args![sky]).f32() as f64).value()
     } else {
         0.0
     };
-    let total = e.mem.f64(result.addr()) + last_share;
+    let total = (x87_step(e.mem.f64(result.addr())) + last_share).value();
     set_result(e, result, total);
     if trace_enabled(e) {
         trace_result(e, format, result);
@@ -3939,7 +3964,7 @@ pub fn script_get_heading_angle_condition_function(
         let facing = e
             .vcall(mobile.addr(), VSLOT_MOBILE_Z_ANGLE, &args![0u32])
             .f64();
-        let mut angle = direction_angle as f64 - facing;
+        let mut angle = (x87_step(direction_angle as f64) - facing).value();
         let minus_pi = e.global::<f64>(DOUBLE_MINUS_PI);
         let pi = e.global::<f64>(DOUBLE_PI);
         let two_pi = e.global::<f64>(DOUBLE_TWO_PI);
@@ -3950,7 +3975,7 @@ pub fn script_get_heading_angle_condition_function(
             angle -= two_pi;
         }
         let degrees = e.global::<f64>(DEGREES_PER_RADIAN);
-        set_result(e, result, angle * degrees);
+        set_result(e, result, (x87_step(angle) * degrees).value());
     }
     if trace_enabled(e) {
         // "Heading Angle: %0.2f"
@@ -5273,7 +5298,11 @@ pub fn script_get_vats_target_height_condition_function(
                     let player = e.global::<u32>(PLAYER);
                     let player_position = e.vcall(player, VSLOT_GET_POSITION, &args![]).ptr::<()>();
                     let player_z = e.mem.f32(player_position.addr() + 8);
-                    set_result(e, result, target_z as f64 - player_z as f64);
+                    set_result(
+                        e,
+                        result,
+                        (x87_step(target_z as f64) - player_z as f64).value(),
+                    );
                 }
             }
         }

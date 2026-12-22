@@ -72,8 +72,6 @@ const FILE_SWAPPED_AT: u32 = 0x299;
 /// `operator new(size)` and `operator delete(ptr)`.
 const OPERATOR_NEW: u32 = 0x0040_1000;
 const OPERATOR_DELETE: u32 = 0x0040_1030;
-/// Removes an object from a list (the list as `ECX`).
-const LIST_REMOVE: u32 = 0x0051_0130;
 const SLOT_CLONE_3D: u32 = 0x14c;
 const SLOT_MODEL_NODE: u32 = 0x174;
 const SLOT_AFTER_MODEL_PATH: u32 = 0x17c;
@@ -151,7 +149,7 @@ fn as_float(value: f64) -> f32 {
 }
 
 /// Three words copied from `from` to `to`, in order.
-fn copy_three_words(e: &mut Engine, from: u32, to: u32) {
+pub(super) fn copy_three_words(e: &mut Engine, from: u32, to: u32) {
     for offset in [0u32, 4, 8] {
         let word = e.mem.u32(at(from, offset));
         e.mem.set_u32(at(to, offset), word);
@@ -558,7 +556,7 @@ fn shares_model(e: &mut Engine, this: u32, reference: u32, source: u32, flag: &m
                     );
                     if found != 0 {
                         let table = typed_call!(FAMILY, 0x0050_f5c0, clone_controller_word(e));
-                        if e.call(0x0047_a520, &args![found, table]).u32() != 0 {
+                        if engine_core::typed_call!(crate::forms::FAMILY, 0x0047_a520, crate::forms::bgsopencloseform::fn_0047a520(e, crate::word_as(found), crate::word_as(table))) != 0 {
                             shareable = false;
                         }
                     }
@@ -567,7 +565,7 @@ fn shares_model(e: &mut Engine, this: u32, reference: u32, source: u32, flag: &m
         }
         0x23 | 0x28 | 0x29 | 0x2a | 0x33 | 0x51 => {}
         _ => {
-            shareable = e.call(0x0062_c3c0, &args![reference, source]).u32() & 0xff == 0;
+            shareable = !engine_core::typed_call!(crate::env::FAMILY,0x0062_c3c0,crate::env::cast::should_ragdoll(e,crate::word_as(reference),crate::word_as(source)));
         }
     }
     if shareable {
@@ -600,7 +598,13 @@ fn shares_model(e: &mut Engine, this: u32, reference: u32, source: u32, flag: &m
     {
         shareable = false;
     }
-    if shareable && e.call(0x0056_9410, &args![source]).bool() {
+    if shareable
+        && engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0056_9410,
+            crate::cell_refs::object_refr_p2::find_emittance_property(e, crate::word_as(source))
+        )
+    {
         shareable = false;
     }
     if !shareable {
@@ -826,7 +830,11 @@ pub fn bound_object_clone_3d(e: &mut Engine, this: u32, reference: u32, flag: u8
             scale = 1.0;
         }
         if f64::from(scale) == ZERO {
-            let name = e.call(0x0055_d520, &args![reference]).u32();
+            let name = engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0055_d520,
+                crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(reference))
+            );
             e.call(PRINT_MESSAGE, &args![SCALE_ZERO_MESSAGE, name]);
             scale = 1.0;
         }
@@ -1075,7 +1083,15 @@ pub fn type_25_result(e: &mut Engine, this: u32, argument: u32, _unused: u32) ->
             0x008d_6f30,
             ai_queries::queries::word_at_40(e, answer)
         );
-        e.call(0x0056_9350, &args![argument, value]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0056_9350,
+            crate::cell_refs::object_refr_p2::fn_00569350(
+                e,
+                crate::word_as(argument),
+                crate::word_as(value)
+            )
+        );
     }
     result
 }
@@ -1108,7 +1124,11 @@ pub fn object_destruct(e: &mut Engine, this: u32) {
     e.mem.set_u32(this, OBJECT_VTABLE);
     let list = e.mem.u32(at(this, PARENT_LIST));
     if list != 0 {
-        e.call(LIST_REMOVE, &args![list, this]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0051_0130,
+            crate::forms::run_0050fe50::fn_00510130(e, crate::word_as(list), crate::word_as(this))
+        );
     }
     typed_call!(FAMILY, 0x0048_3630, tesform::destructor(e, this));
 }

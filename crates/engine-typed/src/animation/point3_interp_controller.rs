@@ -12,6 +12,7 @@
 //! control words give the same bits.
 
 use super::{point3_interp, single_interp_controller, FAMILY};
+use crate::animation::bspline_comp_transform::push_viewer_string;
 use engine_core::ptr::Ptr;
 use engine_core::{args, typed_call, Engine};
 
@@ -27,22 +28,6 @@ const OBJECT_CAST: u32 = 0x0065_3290;
 /// The class's `NiRTTI` record, `NiGetViewerString` (`00a7d330`) and the viewer-string array's
 /// grow (`0096ad30`) and store (`0096ae90`).
 const RTTI: u32 = 0x011f_4238;
-const STRINGS_GROW: u32 = 0x0096_ad30;
-const STRINGS_SET_AT: u32 = 0x0096_ae90;
-
-/// Appends `text` to the viewer-string array at `strings`: grown by its step when full, then
-/// stored at the old size through a stack word holding it.
-fn push_viewer_string(e: &mut Engine, strings: u32, text: u32) {
-    let size = u32::from(e.mem.u16(strings.wrapping_add(0xa)));
-    if size >= u32::from(e.mem.u16(strings.wrapping_add(8))) {
-        let step = u32::from(e.mem.u16(strings.wrapping_add(0xe)));
-        e.call(STRINGS_GROW, &args![strings, step.wrapping_add(size)]);
-    }
-    e.with_stack(4, |e, slot| {
-        e.mem.set_u32(slot.addr(), text);
-        e.call(STRINGS_SET_AT, &args![strings, size, slot]);
-    });
-}
 
 // Typed from 00a57c20
 /// `NiPoint3InterpController::CreatePoseInterpolator` (Xbox PDB; `thiscall`, the index it does

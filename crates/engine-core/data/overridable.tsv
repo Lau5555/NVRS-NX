@@ -17,25 +17,25 @@
 00482090	0	JIP
 00483a00	0	JG
 00493800	0	kNVSE
-004a0370	1	NVTF
-004a03c0	1	NVTF
+004a0370	0	NVTF
+004a03c0	0	NVTF
 004ab400	0	JIP
 004bd570	1	ITR
 004bd820	0	JIP
-004bda70	3	JIP
-004bf630	4	JIP
+004bda70	0	JIP
+004bf630	0	JIP
 004c6a10	0	fixes preset guard
-004ca200	1	JIP
+004ca200	0	JIP
 004da570	0	nv-rs a card the settings do not name is named
 004da670	0	nv-rs full screen taken as the borderless window
 004eec60	0	kNVSE
 004f0380	0	kNVSE
 0050de20	0	JIP
 0050f9e0	0	JIP
-00518f00	1	ITR
+00518f00	0	ITR
 00525980	0	JIP
 00525a90	0	JIP
-00525b20	3	yUI
+00525b20	0	yUI
 005282d0	0	nv-rs grid shift waits only for running cell loads
 005702e0	0	ITR
 00583560	2	nv-rs cell offsets for every plugin, nv-rs no distant water under the Strip
@@ -59,8 +59,8 @@
 005e13a0	0	xNVSE built in (ADR-0016)
 005e1550	0	xNVSE built in (ADR-0016)
 005e4810	0	ITR
-006047c0	1	JIP
-006155f0	1	ITR
+006047c0	0	JIP
+006155f0	0	ITR
 00619820	1	nv-rs dialogue topic index
 0061a310	1	JIP, nv-rs dialogue topic index
 0061a380	2	nv-rs dialogue topic index
@@ -76,7 +76,12 @@
 007052f0	0	xNVSE
 00756490	1	nv-rs crash and leak fixes
 0075eac0	1	nv-rs crash and leak fixes
+0076bfe0	0	nv-rs crash and leak fixes
+00772c30	1	nv-rs crash and leak fixes
+00772d10	1	nv-rs crash and leak fixes
 0077a480	0	JIP
+0077f420	1	nv-rs crash and leak fixes
+0077f490	1	nv-rs crash and leak fixes
 00780140	1	nv-rs crash and leak fixes
 00780c50	2	nv-rs crash and leak fixes
 00780d60	2	nv-rs crash and leak fixes

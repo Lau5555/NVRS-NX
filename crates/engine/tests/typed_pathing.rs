@@ -1188,6 +1188,8 @@ const PLAIN: &[(u32, &[u32])] = &[
 /// The other families' natives the pathing code calls with `typed_call!` and these tests stand in
 /// for: the form type (`dispatch`) and the C runtime's byte swap and `floor` wrappers.
 const OTHER_FAMILIES: &[u32] = &[
+    0x0043_8af0,
+    0x0062_40d0,
     0x0040_1080,
     0x0040_1170,
     0x0040_6cc0,
@@ -1215,6 +1217,7 @@ const OTHER_FAMILIES: &[u32] = &[
     0x005e_f650,
     0x005e_f6a0,
     0x005e_fdd0,
+    0x0063_1820,
     0x0063_9aa0,
     0x0082_2780,
     0x0082_2820,
@@ -1415,6 +1418,28 @@ fn inputs1(parts: &[Input]) -> Vec<Input> {
 }
 
 // ---- Point helpers ----
+
+#[test]
+fn directed_point_subtraction() {
+    // Melee movement cancels equal heights. Rounding down must yield negative zero.
+    Diff::new(entry!(
+        0x0043_9ef0,
+        point::subtract(Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
+    ))
+    .goes_by_address(LOCKFREE_HELPERS)
+    .common()
+    .control_words(&[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f])
+    .plain(0x0043_9ef0)
+    .inputs(&FIXED)
+    .setup(|e, _| {
+        stand_ins(e);
+        let a = point(e, [1.0f32.to_bits(), 0x7f80_1234, 0]);
+        let b = point(e, [0x3300_0000, 0, 0]);
+        vec![a, e.mem.alloc(12), b]
+    })
+    .run()
+    .assert_same();
+}
 
 #[test]
 fn subtract() {
@@ -3680,6 +3705,7 @@ fn mesh_node_map_drop() {
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| render_map(e, case.word(0), 0x0106_b56c))
         .goes_by_address(&[0x00aa_10f0])
+        .goes_by_address(&[0x0043_8af0])
         .run()
         .assert_same();
 }
@@ -3692,6 +3718,7 @@ fn cell_node_map_drop() {
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| render_map(e, case.word(0), 0x0106_b58c))
         .goes_by_address(&[0x00aa_10f0])
+        .goes_by_address(&[0x0043_8af0])
         .run()
         .assert_same();
 }
@@ -4694,6 +4721,7 @@ fn arc_assign() {
 #[test]
 fn vertex_new() {
     Diff::new(entry!(0x006a_0480, pov::vertex_new(Ptr) -> Ptr))
+        .goes_by_address(&[0x0062_40d0])
         .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_0480)
@@ -6473,6 +6501,7 @@ fn rounding_nm_segment_line() {
                 fixed_point3(e, 0x3f82_6e91, 0x3fbd_8f77, 0x3fe1_9745),
             ]
         })
+        .goes_by_address(&[0x0043_90c0])
         .run()
         .assert_same();
     }
@@ -13505,7 +13534,7 @@ fn om_deep_stubs(e: &mut Engine) {
         log(e, 0x004b_4f00, a[0]);
         ret(e.mem.u32(OM_HAVOK_SRC))
     });
-    e.register(0x0063_2b40, |e, a| {
+    e.register_double(0x0063_2b40, |e, a| {
         log(e, 0x0063_2b40, a[0]);
         log(e, 0x0063_2b40 + 1, a[1]);
         ret(0)
@@ -14881,6 +14910,7 @@ fn find_virtual_node_run() {
         let last = e.mem.alloc(4);
         vec![builder, case.word(0), first, last]
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -15817,6 +15847,7 @@ fn delete_from_secondary_base() {
         })
         .goes_by_address(&[0x00aa_1460])
         .goes_by_address(&[0x00aa_10f0])
+        .goes_by_address(&[0x0043_8af0])
         .goes_by_address(&[0x005a_8040])
         .run()
         .assert_same();
@@ -16071,6 +16102,7 @@ fn scrap_block(e: &mut Engine, this: u32, null: u32) {
 #[test]
 fn obstacle_vertex_new() {
     Diff::new(entry!(0x006b_f480, scrap_records::vertex_new(Ptr, u16, u8, u8, u8) -> Ptr))
+        .goes_by_address(&[0x0062_40d0])
         .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_f480)
@@ -16124,6 +16156,7 @@ fn vertex_alloc() {
 #[test]
 fn edge_new() {
     Diff::new(entry!(0x006b_f570, scrap_records::edge_new(Ptr, u32, u32, u32) -> Ptr))
+        .goes_by_address(&[0x0062_40d0])
         .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_f570)
@@ -17278,6 +17311,7 @@ fn entry_array_init() {
         0x0069_ba70,
         navmesh_arrays::entry_array_init(Ptr<_>, u32, u32)
     ))
+    .goes_by_address(&[0x0062_40d0])
     .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1, 4]), Input::Of(&[0, 2, 5])])
@@ -17292,6 +17326,7 @@ fn construct_entries() {
         0x0069_b9d0,
         navmesh_arrays::construct_entries(Ptr, u32, u32)
     ))
+    .goes_by_address(&[0x0062_40d0])
     .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1, 4])])
@@ -18520,6 +18555,7 @@ fn cache_new() {
 #[test]
 fn queue_pair_new() {
     Diff::new(entry!(0x006b_c8b0, pov::queue_pair_new(Ptr) -> Ptr))
+        .goes_by_address(&[0x0062_40d0])
         .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_c8b0)
@@ -18772,6 +18808,7 @@ fn construct_elements_10() {
         0x006f_3280,
         search::construct_elements_10(Ptr, u32, u32)
     ))
+    .goes_by_address(&[0x0062_40d0])
     .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_3280)
@@ -19718,6 +19755,7 @@ fn activate_22f0() {
             e.mem.set_u32(this + 0x38, 0x6600);
             vec![this, case.word(0)]
         })
+        .goes_by_address(&[0x0057_3170])
         .run()
         .assert_same();
 }
@@ -22895,6 +22933,7 @@ fn pb_prepare() {
             );
             vec![this]
         })
+        .goes_by_address(&[0x0071_7e50])
         .run()
         .assert_same();
 }
@@ -23019,6 +23058,7 @@ fn pb_update() {
         e.mem.set_u8(solution + 0x40, case.word(4) as u8);
         vec![this, case.word(0), case.word(1)]
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -23151,6 +23191,7 @@ fn pb_reset_nodes() {
         e.mem.set_u32(solution + 0x8 + 4, 0x9000);
         vec![this, case.word(0)]
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -23433,7 +23474,14 @@ fn rc_build_path() {
             0x00ec_62c0,
         ])
         .plain(0x006e_6320)
-        .goes_by_address(&[0x0045_7910, 0x0059_ce80, 0x0059_ceb0])
+        .goes_by_address(&[
+            0x0045_7910,
+            0x0059_ce80,
+            0x0059_ceb0,
+            0x0062_a220,
+            0x0062_a2b0,
+            0x0062_a290,
+        ])
         .goes_by_address(&[
             0x0043_7c10,
             0x0046_4ff0,
@@ -23513,6 +23561,7 @@ fn rc_build_path() {
             vec![this, request, path]
         })
         .goes_by_address(&[0x004a_3f70])
+        .goes_by_address(&[0x004a_3c20])
         .run()
         .assert_same();
     }
@@ -23578,6 +23627,7 @@ fn rc_init_ray_casts() {
     ))
     .goes_by_address(LOCKFREE_HELPERS)
     .common()
+    .goes_by_address(&[0x0062_a220])
     .goes_by_address(&[0x008c_71b0, 0x004a_3e00])
     .plain(0x006e_6c00)
     .goes_by_address(&[0x0059_ce80, 0x0059_ceb0])
@@ -23608,6 +23658,7 @@ fn rc_init_ray_casts() {
         vec![this]
     })
     .goes_by_address(&[0x004a_3f70])
+    .goes_by_address(&[0x004a_3c20])
     .run()
     .assert_same();
 }
@@ -23706,6 +23757,7 @@ fn rc_single_cast() {
     ))
     .goes_by_address(LOCKFREE_HELPERS)
     .common()
+    .goes_by_address(&[0x0062_a2b0, 0x0062_a290])
     .plain(0x006e_7190)
     .inputs(&[Input::Word, Input::Flag])
     .setup(|e, case| {
@@ -23718,6 +23770,7 @@ fn rc_single_cast() {
         e.mem.set_u32(this + 0x88, 4);
         vec![this, 0x10, 0x20]
     })
+    .goes_by_address(&[0x004a_3da0, 0x004a_3eb0])
     .run()
     .assert_same();
 }
@@ -24138,6 +24191,7 @@ fn nm_segment_line() {
             let d = point(e, [0xc120_0000, TEN, ONE]);
             vec![result, a, b, c, d]
         })
+        .goes_by_address(&[0x0043_90c0])
         .run()
         .assert_same();
     }
@@ -25901,6 +25955,7 @@ fn sol_virtual_path_length() {
         let (cpts, ctan) = sol_cpts();
         vec![sol_solution(e, &vpts, vflags, &cpts, 0, &ctan)]
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -25927,6 +25982,7 @@ fn sol_current_path_length() {
         };
         vec![sol_solution(e, &[[ONE, TWO, HALF]], 0, &cpts, 0, &ctan)]
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -25975,6 +26031,7 @@ fn sol_distance_to_next() {
             case.word(0),
         ]
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -26018,6 +26075,7 @@ fn sol_point_at() {
             let out = e.mem.alloc(0xc);
             vec![sol, case.word(0), out]
         })
+        .goes_by_address(&[0x0071_7e50])
         .run()
         .assert_same();
 }
@@ -26258,6 +26316,7 @@ fn sol_walk() {
             out_point,
         ]
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -26352,6 +26411,7 @@ fn sol_length_up_to() {
         let sol = sol_solution(e, &[[ONE, TWO, HALF]], 0, &cpts, 0, &ctan);
         vec![sol, case.word(0)]
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -26385,6 +26445,7 @@ fn sol_segment_at_fraction() {
         let out_index = e.mem.alloc(4);
         vec![sol, case.word(0), case.word(1), out_index]
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -26434,6 +26495,7 @@ fn sol_point_along() {
         let out = e.mem.alloc(0xc);
         vec![sol, out, case.word(0), case.word(1)]
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -28116,6 +28178,7 @@ fn tds_get_node_connections() {
             }
             vec![search, node, neighbours]
         })
+        .goes_by_address(&[0x0071_7e50])
         .run()
         .assert_same();
     }
@@ -28550,7 +28613,7 @@ fn r6f5_distant_block_new() {
 #[test]
 fn r6f5_distant_block_dtor() {
     Diff::new(entry!(0x006f_5370, virtual_node::distant_block_dtor(Ptr)))
-        .goes_by_address(&[0x00c4_5830])
+        .goes_by_address(&[0x0044_ac40, 0x00c4_5830])
         .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .family(&DISTANT_TERRAIN)
@@ -29543,6 +29606,7 @@ fn losm_debug_geometry() {
         .goes_by_address(&[0x00a7_5650])
         .goes_by_address(&[0x00a7_4410])
         .goes_by_address(&[0x00c5_8f00, 0x00c5_8d30])
+        .goes_by_address(&[0x004b_c1f0, 0x004b_c450])
         .run()
         .assert_same();
     }
@@ -33902,6 +33966,7 @@ fn find_point_for_location() {
         0x006d_4570,
         pathfind_points::fn_006d4570(Ptr<_>, f32, Ptr<_>) -> bool
     ))
+    .goes_by_address(&[0x0062_40d0])
     .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .family(&EXTRA_DATA)
@@ -34850,6 +34915,7 @@ fn pathfind_paths_cover_search_62e0() {
         let buf = e.mem.alloc(0x54 * 4);
         vec![request, array(e, buf, 0, 4)]
     })
+    .goes_by_address(&[0x0043_90c0])
     .run()
     .assert_same();
 }
@@ -36062,6 +36128,7 @@ fn manager_delete() {
         .goes_by_address(NATIVES_BY_ADDRESS)
         .goes_by_address(&[0x00aa_10f0])
         .goes_by_address(&[0x00c9_c0f0, 0x00c9_c670])
+        .goes_by_address(&[0x004e_e920])
         .run()
         .assert_same();
 }
@@ -36149,6 +36216,7 @@ fn manager_release() {
         .goes_by_address(&[0x00b0_0a00, 0x00b0_0bc0, 0x00b0_0c20])
         .goes_by_address(NATIVES_BY_ADDRESS)
         .goes_by_address(&[0x00c9_c0f0, 0x00c9_c670])
+        .goes_by_address(&[0x004e_e920])
         .run()
         .assert_same();
 }
@@ -36205,6 +36273,7 @@ fn clear_all_obstacles() {
     .goes_by_address(NATIVES_BY_ADDRESS)
     .goes_by_address(&[0x00c9_c0f0, 0x00c9_c670])
     .goes_by_address(&[0x004d_ef90])
+    .goes_by_address(&[0x004e_e920])
     .run()
     .assert_same();
 }
@@ -36824,6 +36893,7 @@ fn point_in_obstacle_box() {
 #[test]
 fn prepare_obstacle() {
     Diff::new(entry!(0x006c_2650, obstacle_space::prepare_obstacle(u32) -> bool))
+        .goes_by_address(&[0x0063_2b40])
         .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_2650)
@@ -37231,6 +37301,7 @@ fn draw_obstacles() {
         .goes_by_address(&[0x00a7_5650])
         .goes_by_address(&[0x00a7_4410])
         .goes_by_address(&[0x004d_ef90])
+        .goes_by_address(&[0x004b_c450])
         .run()
         .assert_same();
 }
@@ -39027,6 +39098,7 @@ fn pb26_build_detailed_path() {
         }
         vec![this, 0, case.word(0)]
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -39080,6 +39152,7 @@ fn pb26_build_segments() {
         }
         vec![this, 0]
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -39166,6 +39239,7 @@ fn pb26_segment_end_location() {
         let edges = array(e, edges_data, 0, 4);
         vec![this, case.word(0), out, edges]
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -39176,7 +39250,13 @@ fn pb26_segment_end_location() {
 fn pb26_build_path_to_valid_triangle() {
     Diff::new(entry!(
         0x006c_b050,
-        builder_segments::build_path_to_valid_nav_mesh_triangle(Ptr<_>, u32, u32, bool, u32) -> i32
+        engine_typed::pathing::pathbuilder_rest::path_builder_build_path_to_valid_nav_mesh_triangle(
+            Ptr<_>,
+            u32,
+            u32,
+            bool,
+            u32
+        ) -> i32
     ))
     .goes_by_address(LOCKFREE_HELPERS)
     .common()
@@ -39314,6 +39394,7 @@ fn pb26_build_segment() {
         }
         vec![this, case.word(0), 2]
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -39397,6 +39478,7 @@ fn pb26_build_navmesh_part() {
     })
     .goes_by_address(NATIVES_BY_ADDRESS)
     .goes_by_address(&[0x0064_7ba0])
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -39421,6 +39503,7 @@ fn pb26_build_plain_segment() {
         }
         vec![this, case.word(0), 2]
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -39588,6 +39671,7 @@ fn pb26_smooth() {
             extra_triangles,
         ]
     })
+    .goes_by_address(&[0x006f_2510, 0x006f_2630, 0x006f_2750])
     .run()
     .assert_same();
 }
@@ -39655,6 +39739,7 @@ fn pb26_entry_location() {
         vec![this, request + 0xc, out, case.word(2)]
     })
     .goes_by_address(&[0x006f_2290, 0x0084_b5c0])
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -39679,6 +39764,7 @@ fn pb26_exit_location() {
         vec![this, request + 0x34, out, case.word(2)]
     })
     .goes_by_address(&[0x006f_2290, 0x0084_b5c0])
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -42249,6 +42335,7 @@ fn nm_pov_map_release_item() {
         }
         vec![e.mem.alloc(0x10), item]
     })
+    .goes_by_address(&[0x0065_de30])
     .run()
     .assert_same();
 }
@@ -43660,6 +43747,7 @@ fn build_first_tangent() {
                 case.f32(1).to_bits(),
             ]
         })
+        .goes_by_address(&[0x004a_0c90])
         .run()
         .assert_same();
     }
@@ -43706,6 +43794,7 @@ fn first_tangent_back() {
                 case.f32(1).to_bits(),
             ]
         })
+        .goes_by_address(&[0x004a_0c90])
         .run()
         .assert_same();
     }
@@ -44139,6 +44228,7 @@ fn path_array_reserve_remove() {
         let a = array(e, u32::from(capacity > 0) * 0x2000, size, capacity);
         vec![a, case.word(1), case.word(2), u32::from(case.word(3) != 0)]
     })
+    .goes_by_address(&[0x009a_3b20])
     .run()
     .assert_same();
 }
@@ -44988,7 +45078,7 @@ fn loc_stubs(e: &mut Engine) {
 /// cell references family for the cell's world space.
 fn loc_cell_branch(d: Diff) -> Diff {
     d.cell_refs()
-        .translation_calls_plainly(&[0x006b_7850, 0x006b_78b0])
+        .translation_calls_plainly(&[0x006b_7850])
         .ignore_calls(&[0x006b_78b0])
         .local_at(0x0085_3130, 2, 4)
 }
@@ -49363,6 +49453,7 @@ fn intersecting_edge2() {
             }
             vec![w.mesh, result, case.word(9), case.word(10), first, p]
         })
+        .goes_by_address(&[0x0043_90c0])
         .run()
         .assert_same();
     }
@@ -51682,6 +51773,7 @@ fn oc_cutter_add_obstacle() {
             0x006b_d040,
             obstacle_cutter::cutter_add_obstacle(Ptr)
         ))
+        .goes_by_address(&[0x0062_40d0])
         .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x0040_1050, 0x004b_4500])
@@ -52757,6 +52849,7 @@ fn oc_collect_outer_portals() {
         0x006b_e950,
         obstacle_cutter::collect_outer_portals(Ptr, Ptr)
     ))
+    .goes_by_address(&[0x0062_40d0])
     .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x00ec_7230])
@@ -53004,6 +53097,7 @@ fn oc_fill_cut() {
 fn oc_split_edges() {
     for base in BY_THREAD {
         Diff::new(entry!(0x006b_d540, obstacle_cutter::split_edges(Ptr)))
+            .goes_by_address(&[0x0062_40d0])
             .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
@@ -53753,11 +53847,6 @@ fn b28_build_pov_list() {
     .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_e3b0)
-    .translation_calls_plainly(&[0x0069_ef80, 0x006a_1aa0, 0x006a_1a50])
-    // The translation's `contains_key` (`fn_006a1460`) reaches the find `006a1aa0` by address,
-    // which the PLAIN entry above takes out of the typed side's log only: ignore it on both sides,
-    // or the logs part where `collect_vertices` calls `0069e3b0`'s `contains_key`.
-    .ignore_calls(&[0x006a_1aa0, 0x006a_1a50])
     // The array releases the dtors run (`008454f0`, the dispatch family's) go by address, as the
     // translations call them.
     .goes_by_address(&[0x0084_54f0, 0x0040_3d30])
@@ -53880,6 +53969,7 @@ fn b28_check_arc2() {
                 out,
             ]
         })
+        .goes_by_address(&[0x0043_90c0])
         .run()
         .assert_same();
     }
@@ -53892,6 +53982,7 @@ fn b28_check_segment() {
             0x006a_0ef0,
             pov_search::check_segment_against_navmesh(Ptr, Ptr, Ptr, Ptr) -> bool
         ))
+        .goes_by_address(&[0x0062_40d0])
         .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
@@ -53920,6 +54011,7 @@ fn b28_check_segment() {
             let out = e.mem.alloc(0x18);
             vec![this, from, to, out]
         })
+        .goes_by_address(&[0x0043_90c0])
         .run()
         .assert_same();
     }
@@ -54321,6 +54413,7 @@ fn b28_pov(e: &mut Engine, kind: u32, center: [u32; 3], radius: u32) -> u32 {
 #[test]
 fn b28_pov_ctor() {
     Diff::new(entry!(0x0069_e2c0, pov_search::pov_ctor(Ptr) -> Ptr))
+        .goes_by_address(&[0x0062_40d0])
         .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_e2c0)
@@ -54483,10 +54576,6 @@ fn b28_run_pov_search() {
         .common()
         .by(base)
         .plain(0x0069_f010)
-        // As in `b28_build_pov_list`: the callee `0069e3b0`'s `contains_key` reaches `006a1aa0`
-        // by address on the translation side only there.
-        .ignore_calls(&[0x006a_1aa0, 0x006a_1a50])
-        .translation_calls_plainly(&[0x0069_ef80, 0x006a_1aa0, 0x006a_1a50])
         .goes_by_address(&[0x0084_54f0, 0x0040_3d30])
         .goes_by_address(&[0x0084_5460])
         .goes_by_address(&[0x0049_faf0])
@@ -55932,6 +56021,7 @@ fn pov29_check_segment() {
         0x006b_2060,
         smoother_pov::check_segment(Ptr, Ptr, Ptr, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(&[0x0062_40d0])
     .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_2060)
@@ -56015,6 +56105,7 @@ fn pov29_corner_pov() {
 #[test]
 fn pov29_edge_vert_ctor() {
     Diff::new(entry!(0x006a_eb70, smoother_pov::edge_vert_ctor(Ptr) -> Ptr))
+        .goes_by_address(&[0x0062_40d0])
         .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_eb70)
@@ -56111,6 +56202,7 @@ fn pov29_get_node_connections() {
     .goes_by_address(NATIVES_BY_ADDRESS)
     .goes_by_address(&[0x004b_3800, 0x0099_6840])
     .goes_by_address(&[0x0059_bb30])
+    .goes_by_address(&[0x0043_90c0])
     .run()
     .assert_same();
 }
@@ -56368,6 +56460,7 @@ fn pov29_link_to_goal_under_water() {
             }
             vec![s]
         })
+        .goes_by_address(&[0x0043_90c0])
         .run()
         .assert_same();
 }
@@ -56509,6 +56602,7 @@ fn pov29_pov(e: &mut Engine, kind: u32, center: [u32; 3], radius: u32, cost: u32
 #[test]
 fn pov29_pov_ctor() {
     Diff::new(entry!(0x006a_e120, smoother_pov::pov_ctor(Ptr) -> Ptr))
+        .goes_by_address(&[0x0062_40d0])
         .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_e120)
@@ -57123,6 +57217,7 @@ fn pov29_try_connection() {
     })
     .goes_by_address(NATIVES_BY_ADDRESS)
     .goes_by_address(&[0x004b_3800, 0x0099_6840])
+    .goes_by_address(&[0x0043_90c0])
     .run()
     .assert_same();
 }
@@ -57225,6 +57320,7 @@ fn pov29_walk_segment() {
         0x006b_05f0,
         smoother_pov::walk_segment(Ptr, u32, u16, Ptr, Ptr)
     ))
+    .goes_by_address(&[0x0062_40d0])
     .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_05f0)
@@ -57250,6 +57346,7 @@ fn pov29_walk_segment() {
         let to = point(e, [bits(case, 6), bits(case, 7), bits(case, 8)]);
         vec![s, w.mesh, u32::from(case.word(9) as u16), from, to]
     })
+    .goes_by_address(&[0x0043_90c0])
     .run()
     .assert_same();
 }
@@ -57289,6 +57386,7 @@ fn pov29_write_solution() {
             let (s, _, _) = pov29_links_args(e, case);
             vec![s, u32::from(case.word(10) as u8)]
         })
+        .goes_by_address(&[0x005d_8a70])
         .run()
         .assert_same();
 }
@@ -57929,6 +58027,7 @@ fn smoother_link_grow() {
             };
             vec![a, case.word(1), case.word(2)]
         })
+        .goes_by_address(&[0x004a_9b50])
         .run()
         .assert_same();
 }
@@ -57986,6 +58085,7 @@ fn smoother_link_set_size() {
             [(0, 0), (2, 4), (4, 4), (3, 0x400), (0x401, 0x401)][case.word(0) as usize];
         vec![link_array(e, size, capacity), case.word(1), case.word(2)]
     })
+    .goes_by_address(&[0x004a_9b50])
     .run()
     .assert_same();
 }
@@ -59087,6 +59187,7 @@ fn nls_detailed_string() {
         let result = e.mem.alloc(0x40);
         vec![mesh, result]
     })
+    .goes_by_address(&[0x0040_6f60])
     .run()
     .assert_same();
 }
@@ -61249,6 +61350,7 @@ fn pathfind_solve_base() {
         e.register(0x005e_0540, |_, _| Ret::default());
         vec![request, solution]
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -61377,6 +61479,7 @@ fn pathfind_solve_base_with_arguments() {
         e.register(0x005e_0540, |_, _| Ret::default());
         vec![request, solution, case.word(0), case.word(1)]
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -61477,6 +61580,7 @@ fn base_solver_run_with_word() {
         e.register(0x005e_0540, |_, _| ret(0));
         vec![request, solution, case.word(0)]
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -62919,6 +63023,7 @@ fn navmeshrender_render_constructor() {
     .goes_by_address(&[0x0043_9410])
     .goes_by_address(&[0x00a5_b230, 0x00a7_5650])
     .goes_by_address(&[0x00a7_4410])
+    .goes_by_address(&[0x004b_c450])
     .run()
     .assert_same();
 }
@@ -62960,6 +63065,7 @@ fn navmeshrender_init_sdm() {
         .goes_by_address(&[0x0043_9410])
         .goes_by_address(&[0x00a5_b230, 0x00a7_5650])
         .goes_by_address(&[0x00a7_4410])
+        .goes_by_address(&[0x004b_c450])
         .run()
         .assert_same();
 }

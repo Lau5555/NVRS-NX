@@ -107,7 +107,8 @@ fn telekinesis_listener_constructs() {
         0x0080_7790,
         telekinesis::telekinesis_listener_construct(Ptr, u32, u32, u32) -> Ptr
     ))
-    .family(&magic::MAGIC)
+    .family_with_doubles(&magic::MAGIC)
+    .goes_by_address(&[0x0062_34b0])
     .goes_by_address(&[
         0x004a_e750,
         0x006c_0100,
@@ -156,7 +157,8 @@ fn listener_delete() {
         0x0080_78e0,
         telekinesis::listener_delete(Ptr, u32) -> Ptr
     ))
-    .family(&magic::MAGIC)
+    .family_with_doubles(&magic::MAGIC)
+    .goes_by_address(&[0x0062_34d0])
     .goes_by_address(&[0x0040_1030, 0x006c_0150])
     .goes_by_address(&[0x0055_4650])
     .inputs(&[Input::Flag, Input::Flag])
@@ -174,6 +176,7 @@ fn listener_destruct_entry() {
         0x0080_7910,
         telekinesis::listener_destruct_entry(Ptr)
     ))
+    .goes_by_address(&[0x0062_34d0])
     .goes_by_address(&[0x006c_0150])
     .goes_by_address(&[0x0055_4650])
     .inputs(&[Input::Flag])
@@ -254,7 +257,7 @@ fn two_array_headers_init() {
         0x0080_7c50,
         telekinesis::two_array_headers_init(Ptr) -> Ptr
     ))
-    .family(&magic::MAGIC)
+    .family_with_doubles(&magic::MAGIC)
     .inputs(&[Input::Flag])
     .setup(|e, c| {
         e.mem.map(BLOCK, 0x1000);
@@ -326,7 +329,7 @@ fn array_capacity() {
 #[test]
 fn array_header_release() {
     Diff::new(entry!(0x0080_7d60, telekinesis::array_header_release(Ptr)))
-        .family(&magic::MAGIC)
+        .family_with_doubles(&magic::MAGIC)
         .goes_by_address(&[0x0044_edb0, 0x00c8_5750])
         .inputs(&[Input::Flag, Input::Word])
         .setup(|e, c| {
@@ -440,7 +443,7 @@ fn contact() {
     ];
     Diff::new(entry!(0x0080_70d0, telekinesis::contact(Ptr, u32)))
         .family(&leaf::LEAVES)
-        .family(&magic::MAGIC)
+        .family_with_doubles(&magic::MAGIC)
         .goes_by_address(&[
             0x0040_8d60,
             0x0043_6aa0,
@@ -561,6 +564,7 @@ fn contact() {
         .goes_by_address(&[0x004b_29b0])
         .goes_by_address(&[0x00a7_4410])
         .goes_by_address(&[0x0062_4b10])
+        .goes_by_address(&[0x0063_2d40])
         .run()
         .assert_same();
 }
@@ -736,7 +740,7 @@ fn effect(e: &mut Engine) -> u32 {
 #[test]
 fn copy_data_forwards() {
     Diff::new(entry!(0x0082_a650, tk::tk_copy_data(Ptr, Ptr)))
-        .family(&magic::MAGIC)
+        .family_with_doubles(&magic::MAGIC)
         .inputs(&[])
         .setup(|e, _| {
             world(e);
@@ -749,7 +753,7 @@ fn copy_data_forwards() {
 #[test]
 fn object_word_getters() {
     Diff::new(entry!(0x0082_aee0, tk::tk_object_word_18(Ptr) -> u32))
-        .family(&magic::MAGIC)
+        .family_with_doubles(&magic::MAGIC)
         .goes_by_address(&[0x004a_e750, 0x0096_11e0])
         .inputs(&[Input::Flag])
         .setup(|e, c| {
@@ -764,7 +768,7 @@ fn object_word_getters() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0082_aeb0, tk::tk_object_word_18_passed(Ptr) -> u32))
-        .family(&magic::MAGIC)
+        .family_with_doubles(&magic::MAGIC)
         .goes_by_address(&[0x004a_e750, 0x0096_11e0])
         .goes_by_address(&[0x004b_5a80])
         .inputs(&[])
@@ -782,7 +786,7 @@ fn constructor_destructors_and_factory() {
         0x0082_a460,
         tk::tk_construct(Ptr, u32, u32, u32) -> Ptr
     ))
-    .family(&magic::MAGIC)
+    .family_with_doubles(&magic::MAGIC)
     .goes_by_address(&[0x0068_15c0, 0x0082_56d0])
     .goes_by_address(&[0x0041_a250, 0x0063_3c90, 0x0066_b0d0, 0x0082_5c00])
     .goes_by_address(&[super::SETTING_FLAG])
@@ -805,7 +809,7 @@ fn constructor_destructors_and_factory() {
     .run()
     .assert_same();
     Diff::new(entry!(0x0082_a540, tk::tk_destroy(Ptr)))
-        .family(&magic::MAGIC)
+        .family_with_doubles(&magic::MAGIC)
         .goes_by_address(&[0x0045_cec0, 0x0048_3710])
         .goes_by_address(&[0x0045_cec0, 0x0048_3710])
         .inputs(&[])
@@ -818,7 +822,7 @@ fn constructor_destructors_and_factory() {
         .assert_same();
     for words in [&[0u32][..], &[1], &[3]] {
         Diff::new(entry!(0x0082_a510, tk::tk_deleting_destructor(Ptr, u32) -> Ptr))
-            .family(&magic::MAGIC)
+            .family_with_doubles(&magic::MAGIC)
             .goes_by_address(&[0x0045_cec0, 0x0048_3710])
             .goes_by_address(&[0x0040_1030])
             .goes_by_address(&[0x0045_cec0, 0x0048_3710])
@@ -832,7 +836,7 @@ fn constructor_destructors_and_factory() {
             .assert_same();
     }
     Diff::new(entry!(0x0082_b110, tk::tk_make(u32, u32, u32) -> u32))
-        .family(&magic::MAGIC)
+        .family_with_doubles(&magic::MAGIC)
         .goes_by_address(&[0x0068_15c0, 0x0082_56d0])
         .goes_by_address(&[
             0x0040_1000,
@@ -860,7 +864,7 @@ fn constructor_destructors_and_factory() {
 #[test]
 fn copy_makes_a_new_effect_and_fills_it() {
     Diff::new(entry!(0x0082_a5a0, tk::tk_copy(Ptr) -> u32))
-        .family(&magic::MAGIC)
+        .family_with_doubles(&magic::MAGIC)
         .goes_by_address(&[0x0068_15c0, 0x0082_56d0])
         .goes_by_address(&[
             0x0040_1000,
@@ -901,7 +905,7 @@ fn start_takes_the_interface_reference() {
                 0x0066_fd90,
                 0x0047_f060,
             ])
-            .family(&magic::MAGIC)
+            .family_with_doubles(&magic::MAGIC)
             .family(&leaf::LEAVES)
             .goes_by_address(&[0x0040_1170, 0x0070_3390])
             .inputs(&[])
@@ -935,8 +939,9 @@ fn create_spring_with_and_without_an_object() {
     // 256 a hit shader (its slot +0xc4 false: deleted), 512 that slot true (added).
     let words: &'static [u32] = &[0, 1, 2, 4, 8, 16, 32, 64, 128, 256, 768, 896, 928];
     Diff::new(entry!(0x0082_a6a0, tk::tk_create_spring(Ptr)))
-        .family(&magic::MAGIC)
+        .family_with_doubles(&magic::MAGIC)
         .family(&leaf::LEAVES)
+        .goes_by_address(&[0x0062_34b0])
         .goes_by_address(&[
             0x0040_1000,
             0x0040_1170,
@@ -1010,6 +1015,7 @@ fn create_spring_with_and_without_an_object() {
         .goes_by_address(&[0x004b_5260])
         .goes_by_address(&[0x00b4_dec0])
         .goes_by_address(&[0x0061_f580])
+        .goes_by_address(&[0x0095_f930])
         .run()
         .assert_same();
 }
@@ -1017,7 +1023,7 @@ fn create_spring_with_and_without_an_object() {
 #[test]
 fn small_helpers() {
     Diff::new(entry!(0x0082_aa90, tk::tk_player_slot_634(Ptr) -> u32))
-        .family(&magic::MAGIC)
+        .family_with_doubles(&magic::MAGIC)
         .family(&leaf::LEAVES)
         .inputs(&[])
         .setup(|e, _| {
@@ -1028,7 +1034,7 @@ fn small_helpers() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0082_aa50, tk::tk_offset_to_object(Ptr, u32)))
-        .family(&magic::MAGIC)
+        .family_with_doubles(&magic::MAGIC)
         .goes_by_address(&[0x0045_8620, 0x004a_e750])
         .inputs(&[])
         .setup(|e, _| {
@@ -1038,7 +1044,7 @@ fn small_helpers() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0082_aab0, tk::tk_store_player_float(Ptr, f32)))
-        .family(&magic::MAGIC)
+        .family_with_doubles(&magic::MAGIC)
         .inputs(&[Input::Word, Input::F32])
         .setup(|e, c| {
             world(e);
@@ -1048,7 +1054,7 @@ fn small_helpers() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0082_af20, tk::tk_word_63c(Ptr) -> u32))
-        .family(&magic::MAGIC)
+        .family_with_doubles(&magic::MAGIC)
         .inputs(&[Input::Word])
         .setup(|e, c| {
             let object = e.mem.alloc(0x700);
@@ -1058,7 +1064,7 @@ fn small_helpers() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0082_af40, tk::tk_float_644(Ptr) -> f32))
-        .family(&magic::MAGIC)
+        .family_with_doubles(&magic::MAGIC)
         .inputs(&[Input::Word])
         .setup(|e, c| {
             let object = e.mem.alloc(0x700);
@@ -1076,7 +1082,7 @@ fn update_follows_the_controls_and_the_countdown() {
     let words: &'static [u32] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 23, 31];
     Diff::new(entry!(0x0082_aad0, tk::tk_update(Ptr, f32)))
         .goes_by_address(&[0x0082_5c00, 0x0040_3e60])
-        .family(&magic::MAGIC)
+        .family_with_doubles(&magic::MAGIC)
         .family(&leaf::LEAVES)
         .goes_by_address(&[
             0x0040_3e20,
@@ -1141,7 +1147,7 @@ fn finish_lets_go_and_ends_the_hit_effect() {
     let words: &'static [u32] = &[0, 1, 2, 3];
     Diff::new(entry!(0x0082_af60, tk::tk_finish(Ptr)))
         .goes_by_address(&[0x0082_5c00, 0x0040_3e60])
-        .family(&magic::MAGIC)
+        .family_with_doubles(&magic::MAGIC)
         .family(&leaf::LEAVES)
         .goes_by_address(&[0x004a_e750, 0x007d_f1d0, 0x0096_11e0, 0x0097_4a50])
         .goes_by_address(&[0x0096_1280])
@@ -1160,7 +1166,7 @@ fn finish_lets_go_and_ends_the_hit_effect() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0082_afa0, tk::tk_let_go(Ptr)))
-        .family(&magic::MAGIC)
+        .family_with_doubles(&magic::MAGIC)
         .family(&leaf::LEAVES)
         .goes_by_address(&[0x004a_e750, 0x0096_11e0])
         .goes_by_address(&[0x0096_1280])

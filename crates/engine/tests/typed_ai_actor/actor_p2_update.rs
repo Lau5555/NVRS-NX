@@ -225,7 +225,7 @@ const STAND_INS: [u32; 116] = [
 
 /// The `typed_call!`s outside the leaves: the AI family's (run as their translations here, or
 /// stand-ins) and the other families' (stand-ins, or getters run as their translations).
-const BY_ADDRESS: [u32; 110] = [
+const BY_ADDRESS: [u32; 111] = [
     0x0045_cbc0,
     0x0049_64d0,
     0x0049_8910,
@@ -336,6 +336,7 @@ const BY_ADDRESS: [u32; 110] = [
     0x0068_a7d0,
     0x004a_4240,
     0x0054_7770,
+    0x0062_eb50,
 ];
 
 /// The scenarios.
@@ -649,7 +650,16 @@ fn actor_p2_update_scenarios() {
         .max_cases(SCENARIOS.len())
         .setup(|e, case| world(e, case.word(0)))
         .goes_by_address(&[0x0057_b0a0, 0x0064_8a10, 0x0064_8a50])
+        .goes_by_address(&[0x005f_92d0])
         .goes_by_address(&[0x00ad_8ce0, 0x00ad_8f20, 0x00ad_8930, 0x00ad_8830])
+        .goes_by_address(&[
+            0x004a_0c90,
+            0x004d_d150,
+            0x0068_9210,
+            0x0070_f490,
+            0x008d_5cb0,
+            0x0095_2290,
+        ])
         .run()
         .assert_same();
 }

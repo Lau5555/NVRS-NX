@@ -47,7 +47,6 @@ const COMBAT_WEAPON_TYPE: u32 = 0x0052_2c80;
 const CONTAINER_ADD_TO_CHANGES: u32 = 0x0048_2770;
 const CONTAINER_COUNT: u32 = 0x0048_2a90;
 const CONTAINER_HAS_FORM: u32 = 0x0048_1eb0;
-const CONTAINER_OBJECT_ATTACH_EXTRA: u32 = 0x0040_ea20;
 const CONTAINER_OBJECT_COPY: u32 = 0x0048_2b00;
 const CONTAINER_OBJECT_LIST: u32 = 0x0071_7e50;
 const CONTAINER_SCALE_COUNTS: u32 = 0x0048_2090;
@@ -2923,7 +2922,6 @@ fn prepare_leveled_items_of_the_container_are_expanded_once(e: &mut Engine) -> V
 fn prepare_container_objects_become_entries_with_their_own_extra_list(e: &mut Engine) -> Vec<u32> {
     saved_inventory(e);
     e.register_double(GET_FORM_AS_HEALTH_FORM, |_, a| returns(a[0] + 0x100));
-    e.register_double(CONTAINER_OBJECT_ATTACH_EXTRA, |_, _| Ret::default());
     let owner = object(e);
     let this = inventory(e, &[], owner);
     let (plain, leveled, bare) = (
@@ -2931,7 +2929,12 @@ fn prepare_container_objects_become_entries_with_their_own_extra_list(e: &mut En
         big_form(e, 0x34, 0),
         big_form(e, 0x21, 0),
     );
-    let records: Vec<u32> = [(2u32, plain, 0x99u32), (5, leveled, 0x98), (4, bare, 0)]
+    e.map(0x0101_2000, 0x1000);
+    e.map(0x0101_4000, 0x1000);
+    e.mem.set_f32(0x0101_41cc, 0.001);
+    let extra = e.mem.alloc(12);
+    e.mem.set_f32(extra + 8, 1.0);
+    let records: Vec<u32> = [(2u32, plain, extra), (5, leveled, 0x98), (4, bare, 0)]
         .iter()
         .map(|(count, form, third)| {
             let record = e.mem.alloc(0x10);
@@ -3699,6 +3702,7 @@ fn inventory_find_form_type() {
         3 => prepare_form_type_search_matches_the_form_type_byte(e, 3),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -3784,7 +3788,6 @@ fn inventory_worn_item_at_slot() {
     ))
     .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(INVENTORY_CALLS)
-    .translation_calls_plainly(&[0x004b_ddd0])
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .max_calls(4096)
     .setup(|e, c: &Case| match c.word(0) {
@@ -3837,6 +3840,7 @@ fn inventory_inventory_changes_get_best_food() {
         6 => prepare_best_food_changes_pass_also_sees_the_first_passes_alchemy_item(e),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -3860,6 +3864,7 @@ fn inventory_inventory_changes_get_gold_amount() {
         5 => prepare_gold_amount_adds_the_container_and_the_changes(e, 5),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -3881,6 +3886,7 @@ fn inventory_inventory_changes_remove_stolen_items() {
     .inputs(&[Input::Of(&[0])])
     .max_calls(4096)
     .setup(|e, _| prepare_stolen_items_are_taken_back_with_the_list_that_has_another_owner(e))
+    .goes_by_address(&[0x005a_e380])
     .run()
     .assert_same();
 }
@@ -3901,6 +3907,7 @@ fn inventory_leveled_item_form() {
         2 => prepare_leveled_item_form_is_found_by_its_position_among_the_leveled_items(e, 2),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -3924,6 +3931,7 @@ fn inventory_inventory_changes_duplicate_all_items() {
         3 => prepare_duplicating_a_scripted_item_clones_its_form_without_the_script(e),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x005a_e380, 0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -3948,6 +3956,7 @@ fn inventory_lookup_by_form_id() {
         6 => prepare_form_id_query_looks_at_the_container_and_the_references_of_the_lists(e, 6),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -3969,6 +3978,7 @@ fn inventory_find_script_on_form() {
         3 => prepare_script_query_finds_a_form_whose_virtual_says_so(e, 3),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -3991,6 +4001,7 @@ fn inventory_find_scripted_item() {
         4 => prepare_scripted_item_query_looks_at_each_form_once(e, 4),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -4018,6 +4029,7 @@ fn inventory_inventory_changes_get_inventory_item() {
         4 => prepare_inventory_item_with_an_entry_adds_the_container_count_and_copies_lists(e, 2),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x005a_e380, 0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -4039,6 +4051,7 @@ fn inventory_sum_inventory_value() {
         3 => prepare_inventory_value_sums_container_and_changes_with_the_filters(e, 3),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -4075,6 +4088,7 @@ fn inventory_collect_leveled_objects() {
     .inputs(&[Input::Of(&[0])])
     .max_calls(4096)
     .setup(|e, _| prepare_leveled_items_of_the_container_are_expanded_once(e))
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -4093,6 +4107,9 @@ fn inventory_convert_container_objects() {
     .inputs(&[Input::Of(&[0])])
     .max_calls(4096)
     .setup(|e, _| prepare_container_objects_become_entries_with_their_own_extra_list(e))
+    .goes_by_address(&[0x0048_72e0])
+    .ignore_calls(&[0x0040_eb10])
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -4130,6 +4147,7 @@ fn inventory_collect_scripted_stacks() {
         2 => prepare_stacks_of_script_forms_get_their_scripts_run(e, 2),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -4253,6 +4271,8 @@ fn inventory_visit_item_stacks() {
         2 => prepare_each_item_stack_is_offered_to_the_callback(e, 2),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0048_0db0])
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }

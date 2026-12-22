@@ -61,26 +61,53 @@
 //! [`Threads::Both`]: the code is integers (the origin's 0.0 for the vector constructor is a constant
 //! word) but for one product in [`scene`], which keeps the x87's exact helpers.
 
+pub mod anim_group;
 pub mod attach;
+pub mod auto_water;
+pub mod bgsdecalmanager;
+pub mod biped_anim;
 pub mod cell_file;
+pub mod cell_flags;
+pub mod cell_lighting;
 pub mod cell_members;
+pub mod cell_object;
+pub mod cell_queries;
+pub mod cell_renderer;
 pub mod cell_state;
+pub mod cell_updates;
 pub mod cell_walks;
 pub mod components;
+pub mod decal_picks;
 pub mod destroy;
+pub mod exterior_loader;
+pub mod extra_data_objects;
 pub mod extra_list;
 pub mod fields;
+pub mod grid_cell;
 pub mod havok_members;
+pub mod land_updates;
 pub mod lifecycle;
 pub mod lighting;
+pub mod lipsynchanim;
 pub mod load_3d;
 pub mod loader_members;
 pub mod local_map;
+pub mod mapmarkerdata;
 pub mod methods;
+pub mod model_loader;
+pub mod model_loader_queue;
+pub mod model_loader_tasks;
 pub mod model_requests;
+pub mod multiboundmarkerdata;
+pub mod niformarray;
+pub mod object_refr;
+pub mod object_refr_p2;
+pub mod object_refr_p4;
 pub mod operations;
 pub mod placeable_water;
+pub mod primitive;
 pub mod queue;
+pub mod ragdolldata;
 pub mod records;
 pub mod reference_lifecycle;
 pub mod reference_queries;
@@ -89,15 +116,25 @@ pub mod reference_updates;
 pub mod refr_animation;
 pub mod refr_lifecycle;
 pub mod refr_members;
+pub mod refr_models;
 pub mod refr_ownership;
+pub mod refr_queries;
+pub mod refr_updates;
+pub mod run_004ba280;
+pub mod run_004d50e0;
+pub mod run_004d5930;
 pub mod scene;
 pub mod scene_effects;
 pub mod scenegraph;
 pub mod script;
+pub mod teleport_data;
 pub mod tes;
 pub mod tes_p2;
+pub mod tes_rest;
 pub mod tesland;
+pub mod water;
 pub mod world_terrain;
+pub mod worldspace;
 
 use crate::{dispatch, draw, game_update, slot_target};
 use engine_core::ptr::Ptr;
@@ -129,6 +166,10 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x0044_24c0, queue::wait_first(u32) -> u32),
         entry!(0x0044_2510, queue::wait_second(u32) -> u32),
         entry!(0x0044_2530, queue::release_second(u32) -> u32),
+        entry!(0x0044_ac40, queue::cancel_task(Ptr,Ptr,u32)),
+        entry!(0x0044_cd40,queue::enqueue_task(Ptr,u32)),
+        entry!(0x0044_cec0,queue::dequeue_task(Ptr,Ptr)->bool),
+        entry!(0x0044_adb0, queue::wake_workers(Ptr)),
         entry!(0x0044_2600, queue::release_first_when_clear(u32)),
         entry!(0x005a_c190, init_action_list(u32, u32)),
         entry!(0x0044_4850, queue::queue_reference(u32, u32, u32, u8)),
@@ -458,6 +499,7 @@ entry!(0x008d_0360, answers_true(u32) -> bool),
     all.extend(cell_walks::funcs());
     all.extend(local_map::funcs());
     all.extend(cell_file::funcs());
+    all.extend(cell_lighting::funcs());
     all.extend(cell_members::funcs());
     all.extend(cell_state::funcs());
     all.extend(refr_lifecycle::funcs());
@@ -477,6 +519,42 @@ entry!(0x008d_0360, answers_true(u32) -> bool),
     all.extend(reference_streams::funcs());
     all.extend(reference_updates::funcs());
     all.extend(reference_queries::funcs());
+    all.extend(anim_group::funcs());
+    all.extend(auto_water::funcs());
+    all.extend(cell_flags::funcs());
+    all.extend(cell_object::funcs());
+    all.extend(cell_queries::funcs());
+    all.extend(cell_renderer::funcs());
+    all.extend(cell_updates::funcs());
+    all.extend(decal_picks::funcs());
+    all.extend(exterior_loader::funcs());
+    all.extend(extra_data_objects::funcs());
+    all.extend(grid_cell::funcs());
+    all.extend(land_updates::funcs());
+    all.extend(model_loader::funcs());
+    all.extend(model_loader_queue::funcs());
+    all.extend(model_loader_tasks::funcs());
+    all.extend(primitive::funcs());
+    all.extend(refr_models::funcs());
+    all.extend(refr_queries::funcs());
+    all.extend(refr_updates::funcs());
+    all.extend(teleport_data::funcs());
+    all.extend(worldspace::funcs());
+    all.extend(bgsdecalmanager::funcs());
+    all.extend(biped_anim::funcs());
+    all.extend(lipsynchanim::funcs());
+    all.extend(mapmarkerdata::funcs());
+    all.extend(multiboundmarkerdata::funcs());
+    all.extend(niformarray::funcs());
+    all.extend(ragdolldata::funcs());
+    all.extend(run_004ba280::funcs());
+    all.extend(run_004d50e0::funcs());
+    all.extend(run_004d5930::funcs());
+    all.extend(tes_rest::funcs());
+    all.extend(object_refr::funcs());
+    all.extend(object_refr_p2::funcs());
+    all.extend(object_refr_p4::funcs());
+    all.extend(water::funcs());
     all
 }
 
@@ -542,14 +620,14 @@ fn base_form(e: &mut Engine, reference: u32) -> u32 {
 
 /// The reference a list node holds (`006815c0` answers the node; its first word is the item).
 #[inline]
-fn node_item(e: &mut Engine, node: u32) -> u32 {
+pub(crate) fn node_item(e: &mut Engine, node: u32) -> u32 {
     let at = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
     e.mem.u32(at)
 }
 
 /// The node after `node` (`00726070`, the word at +4).
 #[inline]
-fn node_next(e: &mut Engine, node: u32) -> u32 {
+pub(crate) fn node_next(e: &mut Engine, node: u32) -> u32 {
     typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node))
 }
 

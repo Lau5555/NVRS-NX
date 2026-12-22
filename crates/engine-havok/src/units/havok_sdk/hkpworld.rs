@@ -21,6 +21,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 // ---------------------------------------------------------------------------------------
 // Callees outside this file, by address.
@@ -334,7 +335,7 @@ pub fn fn_00c90e60(e: &mut Engine, this: Ptr, a: f32, b: f32) {
     let a = x87_quiet(a);
     e.mem.set_f32(base + 4, a);
     let half: f64 = e.global(HALF);
-    let half_a = (half * a as f64) as f32;
+    let half_a = (x87_step(half) * a as f64).single();
     e.mem.set_f32(base + 0xc, half_a);
     let b = x87_quiet(b);
     e.mem.set_f32(base + 8, b);
@@ -2341,7 +2342,7 @@ pub fn hkp_world_add_entity_batch(
         };
         let input = e.mem.u32(world + 0x78);
         let half: f64 = e.global(HALF);
-        let half_time = (f64::from(x87_quiet(e.mem.f32(input + 8))) * half) as f32;
+        let half_time = (x87_step(f64::from(x87_quiet(e.mem.f32(input + 8)))) * half).single();
         let mut index = 0i32;
         while index < count {
             let entity = e
@@ -5007,7 +5008,7 @@ fn query_tolerance(e: &Engine, world: u32, query: u32) -> f32 {
     let wanted = f64::from(x87_quiet(e.mem.f32(query + 8)));
     let input = e.mem.u32(world + 0x78);
     let margin = f64::from(x87_quiet(e.mem.f32(input + 8)));
-    (wanted - margin * e.mem.f64(HALF)) as f32
+    (x87_step(wanted) - x87_step(margin) * e.mem.f64(HALF)).single()
 }
 
 // Translated from 00c96df0 (decompiled, FalloutNV.exe 1.4.0.525)

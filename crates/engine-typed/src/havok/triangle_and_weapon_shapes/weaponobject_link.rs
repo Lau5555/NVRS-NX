@@ -87,7 +87,7 @@ fn build_hinge(
             0
         };
         copy_words(e, rigid_b + 0xf0, transform_b, 16);
-        e.call(NI_TO_HAVOK_TRANSFORM, &args![ni_out, node_a + 0x68]);
+        engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0056_df80, crate::cell_refs::refr_updates::ni2hk(e, crate::word_as(ni_out), crate::word_as(node_a + 0x68)));
         typed_call!(FAMILY,0x00cb_2fc0, crate::havok::entity_simulation::hk_rotation_renormalize(e, Ptr::new(transform_a)));
         typed_call!(FAMILY,0x00cb_2fc0, crate::havok::entity_simulation::hk_rotation_renormalize(e, Ptr::new(transform_b)));
         let data = e.mem.u32(info + 4);
@@ -119,7 +119,7 @@ fn build_hinge(
             | (filter & 0xffff_1400)
             | (e.mem.u32(second_filter) & 0x7f)
             | 0x1400;
-        e.call(SET_COLLISION_FILTER, &args![body_a, combined]);
+        engine_core::typed_call!(crate::havok::FAMILY, 0x0062_6cb0, crate::havok::melee_casters::apply_filter(e, crate::word_as(body_a), crate::word_as(combined)); words body_a, combined);
         let body_b_world = e.vcall(body_b, 0x94, &args![]).u32();
         let mut target = engine_core::typed_call!(crate::havok::FAMILY, 0x0062_1480, crate::havok::unplaced_a_006::bhk_world_from_hk_world(e, crate::word_as(body_b_world)); registers body_b_world).u32();
         if target == 0 {
@@ -202,8 +202,6 @@ const LIMIT_MAXIMUM: u32 = 0x0101_e2bc;
 
 const LIMIT_MINIMUM: u32 = 0x0105_0de4;
 
-const NI_TO_HAVOK_TRANSFORM: u32 = 0x0056_df80;
-
 const RTTI_BLEND_COLLISION: u32 = 0x0126_7e64;
 
 const RTTI_CONSTRAINT: u32 = 0x0126_818c;
@@ -211,8 +209,6 @@ const RTTI_CONSTRAINT: u32 = 0x0126_818c;
 const RTTI_CONTROLLER: u32 = 0x0126_81f0;
 
 const RTTI_WORLD_OBJECT: u32 = 0x0126_8158;
-
-const SET_COLLISION_FILTER: u32 = 0x0062_6cb0;
 
 fn normalized_axis(e: &Engine, x: f32, y: f32, z: f32) -> Vec4 {
     let vector: Vec4 = [x, y, z, 0.0];

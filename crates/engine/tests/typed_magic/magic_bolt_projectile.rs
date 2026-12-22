@@ -483,7 +483,7 @@ fn constructor_builds_the_bolt() {
         0x0055_9450,
     ])
     .goes_by_address(&[0x0054_8230, 0x0055_32a0])
-    .goes_by_address(&[0x00a6_d2d0]).control_words(&super::ROUNDING_BY_THREAD).run()
+    .goes_by_address(&[0x00a6_d2d0]).control_words(&super::ROUNDING_BY_THREAD).goes_by_address(&[0x0057_5830, 0x0081_dd00, 0x0081_eba0]).run()
     .assert_same();
 }
 
@@ -907,6 +907,7 @@ fn hit_targets_and_makes_the_effect() {
         ]
     })
     .goes_by_address(&[0x00a6_d2d0])
+    .goes_by_address(&[0x0068_9920])
     .run()
     .assert_same();
 }
@@ -1077,7 +1078,7 @@ fn controller_setup_runs_the_steps_in_the_bolt_order() {
         .goes_by_address(&[0x004a_3a20])
         .goes_by_address(&[0x0055_3300])
         .inputs(&[Input::Flag, Input::Flag, Input::Flag])
-        .goes_by_address(&[SET_WIREFRAME])
+        .goes_by_address(&[0x0062_1ad0, SET_WIREFRAME])
         .setup(|e, case| {
             let has_world = case.word(0) != 0;
             let has_controller = case.word(1) != 0;
@@ -1152,6 +1153,7 @@ fn controller_setup_runs_the_steps_in_the_bolt_order() {
         .goes_by_address(&[0x00c6_a350])
         .goes_by_address(&[0x0054_71e0])
         .goes_by_address(&[0x00a6_d2d0])
+        .goes_by_address(&[0x0056_20e0])
         .run()
         .assert_same();
 }

@@ -3,6 +3,7 @@ use crate::havok::wind_listener::with_aligned_frame;
 use crate::havok::FAMILY;
 use engine_core::prelude::*;
 use engine_core::typed_call;
+use engine_core::x87::x87_step;
 
 const FLOAT_ZERO: u32 = 0x0101_1d78;
 
@@ -78,10 +79,7 @@ pub fn hkp_simple_constraint_contact_mgr_add_contact_point_impl(
         let squares = [0, 1, 2].map(|lane| difference[lane] * normal[lane]);
         let dot = squares[2] + (squares[1] + squares[0]);
         let event = frame + 0x4c;
-        e.call(
-            0x00cf_cba0,
-            &args![
-                Ptr::<()>::new(event),
+        engine_core::typed_call!(crate::havok::FAMILY, 0x00cf_cba0, crate::havok::handle_and_word_helpers::support_91_record_is_filled_from_the_stack_words_query::record_is_filled_from_the_stack_words(e,crate::word_as(Ptr::<()>::new(event)),crate::word_as(u16::try_from(id).unwrap()),crate::word_as(Ptr::<()>::new(mgr)),crate::word_as(info),crate::word_as(holder),crate::word_as(first),crate::word_as(second),crate::word_as(contact),crate::word_as(extra),crate::word_as(properties),crate::word_as(x87_quiet(dot))); registers Ptr::<()>::new(event),
                 u16::try_from(id).unwrap(),
                 Ptr::<()>::new(mgr),
                 info,
@@ -91,9 +89,7 @@ pub fn hkp_simple_constraint_contact_mgr_add_contact_point_impl(
                 contact,
                 extra,
                 properties,
-                x87_quiet(dot)
-            ],
-        )
+                x87_quiet(dot))
         .ptr::<()>();
         let world = e.mem.u32(mgr + 0xc);
         typed_call!(
@@ -125,7 +121,9 @@ pub fn hkp_simple_constraint_contact_mgr_add_contact_point_impl(
         let mut answered = false;
         if e.mem.u8(info + 0x6d) != 0 {
             let strength = e.mem.u8(properties + 0xd);
-            let level = store_float(rounded(f64::from(strength) * e.global::<f64>(ONE_OVER_128)));
+            let level = store_float(rounded(
+                (x87_step(f64::from(strength)) * e.global::<f64>(ONE_OVER_128)).value(),
+            ));
             let zero = x87_load32(e.global::<u32>(FLOAT_ZERO));
             if x87_load32(level) == zero
                 && e.mem.u16(body_a + 0x204) == 0
@@ -133,12 +131,15 @@ pub fn hkp_simple_constraint_contact_mgr_add_contact_point_impl(
             {
                 let mass_b = store_float(engine_core::typed_call!(crate::dispatch::FAMILY, 0x00ca_c860, crate::dispatch::methods::get_offset_5(e,crate::word_as(body_b)); registers body_b).f64());
                 let mass_a = engine_core::typed_call!(crate::dispatch::FAMILY, 0x00ca_c860, crate::dispatch::methods::get_offset_5(e,crate::word_as(body_a)); registers body_a).f64();
-                let sum = store_float(rounded(mass_a + x87_m32(mass_b)));
+                let sum = store_float(rounded((x87_step(mass_a) + x87_m32(mass_b)).value()));
                 let tiny: f64 = e.global(TINY);
-                let inverse = store_float(rounded(1.0 / rounded(x87_load32(sum) + tiny)));
+                let inverse = store_float(rounded(
+                    1.0 / rounded((x87_step(x87_load32(sum)) + tiny).value()),
+                ));
                 let scale: f64 = e.global(MINUS_ONE_FIFTH);
                 let impulse = store_float(rounded(
-                    rounded(x87_load32(inverse) * scale) * x87_m32(dot.to_bits()),
+                    rounded((x87_step(x87_load32(inverse)) * scale).value())
+                        * x87_m32(dot.to_bits()),
                 ));
                 e.mem.set_u32(properties, impulse);
                 e.mem.set_u32(properties + 4, 0);
@@ -340,6 +341,4 @@ pub fn hkp_dynamics_cp_id_mgr_get_all_used_ids(e: &mut Engine, this: Ptr, out: P
     }
 }
 
-fn store_float(v: f64) -> u32 {
-    crate::native::to_float(v).to_bits()
-}
+use engine_core::x87::x87_store32 as store_float;

@@ -16,7 +16,8 @@ trait SavedEffect {
 
 impl SavedEffect for Diff {
     fn with_save_version(self) -> Self {
-        self.family(&magic::MAGIC).goes_by_address(&[SAVE_VERSION])
+        self.family_with_doubles(&magic::MAGIC)
+            .goes_by_address(&[SAVE_VERSION])
     }
 }
 
@@ -370,3 +371,9 @@ mod summon_creature;
 mod effect_processing;
 #[path = "typed_magic/effect_updates.rs"]
 mod effect_updates;
+
+#[path = "typed_magic/item_owner.rs"]
+mod item_owner;
+
+#[path = "typed_magic/temp_effects.rs"]
+mod temp_effects;

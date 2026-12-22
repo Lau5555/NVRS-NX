@@ -1,3 +1,4 @@
+use engine_core::x87::x87_step;
 use engine_core::{args, entry, AbiFn, Engine, Ptr};
 
 use super::components::{
@@ -49,7 +50,7 @@ pub(super) fn component_form_type_of(e: &mut Engine, form: u32) -> u32 {
 pub(super) fn component_health_percentage(e: &mut Engine, health: f32, max: u32) -> u8 {
     const HUNDRED: u32 = 0x0101_7a40;
     let hundred = e.mem.f64(HUNDRED);
-    let ratio = crate::native::to_float((f64::from(health) * hundred) / f64::from(max));
+    let ratio = ((x87_step(f64::from(health)) * hundred) / f64::from(max)).single();
     let rounded = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(crate::forms::FAMILY, 0x0047_6b20, crate::forms::impact_records::round_health_up(e, crate::word_as(ratio)); inline)).f32();
     engine_core::x87::fistp_chop(f64::from(rounded)).to_le_bytes()[0]
 }
@@ -302,9 +303,11 @@ pub fn tes_data_handler_new_cell(
         engine_core::typed::leaf::word_at_c(e, world)
     );
     let save_load_game = e.mem.u32(SAVE_LOAD_GAME_SINGLETON);
-    let created_id = e
-        .call(0x0086_1640, &args![save_load_game, world_id, x, y])
-        .u32();
+    let created_id = engine_core::typed_call!(
+        super::FAMILY,
+        0x0086_1640,
+        super::save_records::take_exterior_id(e, Ptr::new(save_load_game), world_id, x, y)
+    );
     if created_id != 0 {
         e.vcall(cell, SLOT, &args![created_id, 1u32]);
     }
@@ -1313,7 +1316,11 @@ pub fn update_list_head(e: &mut Engine, this: Ptr, owner: u32, level: u16) -> u3
             0x0048_78a0,
             crate::forms::leveled_list::use_all(e, crate::word_as(list))
         ) {
-            let mut node = e.call(0x0071_7e50, &args![list]).u32();
+            let mut node = engine_core::typed_call!(
+                engine_core::typed::shared::FAMILY,
+                0x0071_7e50,
+                engine_core::typed::shared::address_plus_4(e, list)
+            );
             while node != 0 {
                 let item = engine_core::typed_call!(
                     engine_core::typed::leaf::FAMILY,
@@ -1525,7 +1532,16 @@ pub fn tes_dialogue_package_data_copy(e: &mut Engine, this: Ptr, source: Ptr) {
         let location = component_new_package_location(e);
         e.mem
             .set_u32(this.byte_add(P_TARGET_LOCATION).addr(), location.addr());
-        e.call(0x0067_f4d0, &args![location, source_location, 0u32]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0067_f4d0,
+            crate::forms::package_location::copy_location(
+                e,
+                crate::word_as(location),
+                crate::word_as(source_location),
+                false
+            )
+        );
     }
     let topic = Ptr::<()>::new(e.mem.u32(other.byte_add(PTOPIC).addr()));
     e.mem.set_u32(this.byte_add(PTOPIC).addr(), topic.addr());
@@ -1574,7 +1590,16 @@ pub fn tes_follow_package_data_copy(e: &mut Engine, this: Ptr, source: Ptr) {
         let location = component_new_package_location(e);
         e.mem
             .set_u32(this.byte_add(P_START_LOCATION).addr(), location.addr());
-        e.call(0x0067_f4d0, &args![location, source_location, 0u32]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0067_f4d0,
+            crate::forms::package_location::copy_location(
+                e,
+                crate::word_as(location),
+                crate::word_as(source_location),
+                false
+            )
+        );
     }
 }
 
@@ -1606,7 +1631,16 @@ pub fn tes_use_item_package_data_copy(e: &mut Engine, this: Ptr, source: Ptr) {
         let location = component_new_package_location(e);
         e.mem
             .set_u32(this.byte_add(P_SEARCH_LOCATION).addr(), location.addr());
-        e.call(0x0067_f4d0, &args![location, source_location, 0u32]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0067_f4d0,
+            crate::forms::package_location::copy_location(
+                e,
+                crate::word_as(location),
+                crate::word_as(source_location),
+                false
+            )
+        );
     }
 }
 
@@ -1946,8 +1980,7 @@ pub fn tessaveloadgame_invoke_map_get_at(e: &mut Engine, this: Ptr, form: Ptr, s
     }
     e.mem.free(out);
     let map = Ptr::<()>::new(e.mem.u32(this.byte_add(M_P_ANIMATION_MAP).addr()));
-    e.inline_helper()
-        .call(0x0085_efc0, &args![this, map, key, size]);
+    engine_core::typed_call!(super::FAMILY,0x0085_efc0,super::save_blocks::read_block(e,this,map,key,size);inline);
 }
 
 // Typed from 0085f150
@@ -2098,7 +2131,15 @@ pub fn tessaveloadgame_update_reference_apply_havok_block(
     );
     let value_read = u32::from(e.mem.u16(value));
     e.mem.free(value);
-    e.call(0x0056_0530, &args![reference, value_read]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0056_0530,
+        crate::cell_refs::object_refr::fn_00560530(
+            e,
+            crate::word_as(reference),
+            crate::word_as(value_read)
+        )
+    );
     e.mem
         .set_u32(this.byte_add(M_P_BUFFER).addr(), saved.addr());
 }
@@ -2566,7 +2607,11 @@ pub fn changes_map_construct(e: &mut Engine, this: Ptr, hash_size: u32) -> Ptr {
 pub fn changes_map_destruct(e: &mut Engine, this: Ptr) {
     const CHANGES_MAP_BASE_VTABLE: u32 = 0x0108_1e30;
     e.mem.set_u32(this.addr(), CHANGES_MAP_BASE_VTABLE);
-    e.call(0x0043_8af0, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     engine_core::typed_call!(
         crate::forms::FAMILY,
         0x0086_36a0,
@@ -2578,7 +2623,11 @@ pub fn changes_map_destruct_2(e: &mut Engine, this: Ptr) {
     const CHANGES_MAP_ROOT_VTABLE: u32 = 0x0108_1ef8;
     const M_PPK_HASH_TABLE: u32 = 8;
     e.mem.set_u32(this.addr(), CHANGES_MAP_ROOT_VTABLE);
-    e.call(0x0043_8af0, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     let table = e.mem.u32(this.byte_add(M_PPK_HASH_TABLE).addr());
     engine_core::typed_call!(
         crate::dispatch::FAMILY,
@@ -2597,7 +2646,11 @@ pub fn tessaveloadgame_construct(e: &mut Engine, this: Ptr, hash_size: u32) -> P
 pub fn tessaveloadgame_destruct_3(e: &mut Engine, this: Ptr) {
     const INTERIOR_MAP_BASE_VTABLE: u32 = 0x0108_1e50;
     e.mem.set_u32(this.addr(), INTERIOR_MAP_BASE_VTABLE);
-    e.call(0x0043_8af0, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     engine_core::typed_call!(
         crate::forms::FAMILY,
         0x0086_37a0,
@@ -2609,7 +2662,11 @@ pub fn tessaveloadgame_destruct_4(e: &mut Engine, this: Ptr) {
     const INTERIOR_MAP_ROOT_VTABLE: u32 = 0x0108_1f18;
     const M_PPK_HASH_TABLE: u32 = 8;
     e.mem.set_u32(this.addr(), INTERIOR_MAP_ROOT_VTABLE);
-    e.call(0x0043_8af0, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     let table = e.mem.u32(this.byte_add(M_PPK_HASH_TABLE).addr());
     engine_core::typed_call!(
         crate::dispatch::FAMILY,
@@ -2628,7 +2685,11 @@ pub fn tessaveloadgame_construct_2(e: &mut Engine, this: Ptr, hash_size: u32) ->
 pub fn tessaveloadgame_destruct_5(e: &mut Engine, this: Ptr) {
     const EXTERIOR_MAP_BASE_VTABLE: u32 = 0x0108_1e70;
     e.mem.set_u32(this.addr(), EXTERIOR_MAP_BASE_VTABLE);
-    e.call(0x0043_8af0, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     engine_core::typed_call!(
         crate::forms::FAMILY,
         0x0086_38c0,
@@ -2651,7 +2712,11 @@ pub fn tessaveloadgame_construct_3(e: &mut Engine, this: Ptr, hash_size: u32) ->
 pub fn tessaveloadgame_destruct_7(e: &mut Engine, this: Ptr) {
     const NUMERIC_ID_MAP_BASE_VTABLE: u32 = 0x0108_1e90;
     e.mem.set_u32(this.addr(), NUMERIC_ID_MAP_BASE_VTABLE);
-    e.call(0x0043_8af0, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     engine_core::typed_call!(
         crate::forms::FAMILY,
         0x0086_39c0,
@@ -2674,7 +2739,11 @@ pub fn tessaveloadgame_construct_4(e: &mut Engine, this: Ptr, hash_size: u32) ->
 pub fn tessaveloadgame_destruct_9(e: &mut Engine, this: Ptr) {
     const STATS_MAP_BASE_VTABLE: u32 = 0x0108_1eb0;
     e.mem.set_u32(this.addr(), STATS_MAP_BASE_VTABLE);
-    e.call(0x0043_8af0, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     engine_core::typed_call!(
         crate::forms::FAMILY,
         0x0086_3d30,
@@ -2697,7 +2766,11 @@ pub fn tessaveloadgame_construct_5(e: &mut Engine, this: Ptr, hash_size: u32) ->
 pub fn tessaveloadgame_destruct_11(e: &mut Engine, this: Ptr) {
     const LOCAL_MAP_VTABLE: u32 = 0x0108_1ed0;
     e.mem.set_u32(this.addr(), LOCAL_MAP_VTABLE);
-    e.call(0x0043_8af0, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     engine_core::typed_call!(
         crate::forms::FAMILY,
         0x0086_3f00,

@@ -20,6 +20,7 @@ use super::FAMILY;
 use crate::crt;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::{args, typed_call, Engine};
 
 // ---- Callees (by exe address) -----------------------------------------------------------
@@ -37,15 +38,8 @@ const RTTI_TES_OBJECT: u32 = 0x0118_3128;
 /// RTTI type descriptor of `TESValueForm` (`.?AVTESValueForm@@`).
 const RTTI_TES_VALUE_FORM: u32 = 0x0118_6b6c;
 
-/// `thiscall` on a reference: the name of the reference (the full name of its base form).
-const GET_REFERENCE_NAME: u32 = 0x0055_d520;
-
 /// `cdecl` (`p, q, r, s, v`), result in `ST0`: `((v - r) / (s - r)) * (q - p) + p`.
 const LERP: u32 = 0x004b_3ab0;
-
-/// `ImageSpaceModifierInstanceForm::Trigger` (Xbox PDB), `cdecl` (`modifier, strength, 0`).
-/// `thiscall` on a reference, no arguments (`0055f970`): unloads its 3D.
-const REFERENCE_UNLOAD_3D: u32 = 0x0055_f970;
 /// `cdecl` (`owner, 0x1156, reference, double`).
 const SEND_REFERENCE_EVENT: u32 = 0x0087_a8b0;
 
@@ -366,10 +360,19 @@ pub fn script_stop_magic_effect(e: &mut Engine, a: ScriptArgs) -> bool {
         }
     }
     if echo_enabled(e) {
-        if e.call(GET_REFERENCE_NAME, &args![this_obj]).u32() == 0 {
+        if engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_d520,
+            crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(this_obj))
+        ) == 0
+        {
             console_print(e, &args![MSG_EFFECT_REMOVED_UNNAMED]);
         } else {
-            let name = e.call(GET_REFERENCE_NAME, &args![this_obj]).u32();
+            let name = engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0055_d520,
+                crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(this_obj))
+            );
             console_print(e, &args![MSG_EFFECT_REMOVED, name]);
         }
     }
@@ -679,7 +682,11 @@ pub fn script_is_in_dangerous_water_function(e: &mut Engine, a: ScriptArgs) -> b
 /// saved animation and the saved Havok data from its extra data list. Always succeeds.
 pub fn script_reset_3d_state_function(e: &mut Engine, a: ScriptArgs) -> bool {
     if !a.this_obj.is_null() {
-        e.call(REFERENCE_UNLOAD_3D, &args![a.this_obj]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_f970,
+            crate::cell_refs::object_refr::fn_0055f970(e, crate::word_as(a.this_obj))
+        );
         let list = typed_call!(
             crate::scripts::FAMILY,
             0x005d_43c0,
@@ -901,7 +908,11 @@ pub fn script_set_item_value_function(e: &mut Engine, a: ScriptArgs) -> bool {
                     )
                 );
                 if echo_enabled(e) {
-                    let name = e.call(GET_REFERENCE_NAME, &args![a.this_obj]).u32();
+                    let name = engine_core::typed_call!(
+                        crate::cell_refs::FAMILY,
+                        0x0055_d520,
+                        crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(a.this_obj))
+                    );
                     console_print(e, &args![MSG_SET_ITEM_VALUE, name, value]);
                 }
                 typed_call!(
@@ -968,7 +979,7 @@ pub fn fn_005d3f10(e: &mut Engine, a: ScriptArgs) -> bool {
         } else if f64::from(second_local) > zero {
             e.vcall(actor, ACTOR_SLOT_41C, &args![1.0f32]);
             let hundred = e.global::<f64>(DOUBLE_HUNDRED);
-            let blend = (1.0 - f64::from(second_local) / hundred) as f32;
+            let blend = (x87_step(1.0) - x87_step(f64::from(second_local)) / hundred).single();
             let first = typed_call!(
                 crate::magic::FAMILY,
                 0x0040_df50,
@@ -995,7 +1006,11 @@ pub fn fn_005d3f10(e: &mut Engine, a: ScriptArgs) -> bool {
         }
     }
     if echo_enabled(e) {
-        let name = e.call(GET_REFERENCE_NAME, &args![this_obj]).u32();
+        let name = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_d520,
+            crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(this_obj))
+        );
         console_print(e, &args![MSG_REFRACTION_SET, name, f64::from(value)]);
     }
     true
@@ -1171,7 +1186,11 @@ pub fn script_delete_reference(e: &mut Engine, a: ScriptArgs) -> bool {
         if reference.is_null() {
             console_print(e, &args![MSG_NO_REFERENCE_TO_FLUSH]);
         } else {
-            let name = e.call(GET_REFERENCE_NAME, &args![reference]).u32();
+            let name = engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0055_d520,
+                crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(reference))
+            );
             console_print(e, &args![MSG_DELETING_REFERENCE, name]);
         }
     }

@@ -173,7 +173,6 @@ const LINE_LIST_OF: u32 = 0x0061_3790;
 
 const ISALNUM: u32 = 0x00ec_89e9;
 const STRICMP: u32 = 0x0040_4dc0;
-const STRING_PRINTF: u32 = 0x0040_6f60;
 const CONSOLE_PRINT: u32 = 0x0070_3c00;
 const SCRIPT_LOG: u32 = 0x005b_5e40;
 
@@ -659,10 +658,7 @@ fn script_error(e: &mut Engine, data: Ptr, format: u32, rest: &[u32]) {
         typed_call!(crate::magic::FAMILY, 0x0040_37b0, crate::magic::lifecycle::calendar_get_date_string(e, crate::word_as(string)));
         let line = word_at(e, base, 0x1c);
         let name = string_text(e, base.wrapping_add(0xc));
-        e.call(
-            STRING_PRINTF,
-            &args![string, TEXT_SCRIPT_LINE, name, line, buffer],
-        );
+        engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![string, TEXT_SCRIPT_LINE, name, line, buffer]); words string, TEXT_SCRIPT_LINE, name, line, buffer);
         if word_at(e, base, 8) == 1 {
             let text = string_text(e, string);
             let message = typed_call!(crate::forms::FAMILY, 0x0046_4f30, crate::forms::fields::tesdatahandler_return_self(e, crate::word_as(text)); words text; unused 0u32);
@@ -2874,8 +2870,6 @@ pub fn script_compiler_replace_variables_and_functions(
 /// may be a variable (references allowed when reading it), +1 whether it names an object.
 const PARAMETER_TYPES: u32 = 0x0118_cdd4;
 const MAP_MARKER_FORM: u32 = 0x011c_a224;
-/// `MiscStatManager::GetIDByName` (`004d5eb0`): 0x2B for none.
-const MISC_STAT_BY_NAME: u32 = 0x004d_5eb0;
 /// The name tables `StandardCompile` searches: animation groups (`011977d8`, 0xF5 entries of
 /// 0x24 bytes, the name first), the sexes, the form type names (`0118a2d8`, 0x57) with their
 /// type bytes (`0118a598`), alignments, equip types and critical stages.
@@ -3446,7 +3440,12 @@ fn compile_value_parameter(
             line_put_u16(e, line, u16::from(code));
         }
         0x29 => {
-            let stat = e.call(MISC_STAT_BY_NAME, &args![word]).u32();
+            let stat = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x004d_5eb0,
+                crate::forms::miscstats::misc_stat_manager_get_id_by_name(e, crate::word_as(word))
+            ))
+            .u32();
             if stat == 0x2b {
                 return Some(p.fail(e, TEXT_INVALID_MISC_STAT));
             }

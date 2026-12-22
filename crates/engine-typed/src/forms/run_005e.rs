@@ -1305,9 +1305,6 @@ const NOTE_ICON_VTABLE: u32 = 0x0104_681c;
 const NOTE_SOUNDS_VTABLE: u32 = 0x0104_6808;
 /// The form vtable slot that answers the name the note's node takes.
 const NAME_SLOT: u32 = 0x130;
-/// The note's own members the load calls by address: the type, the data as a file, as a
-/// description, and the sound, speaker and topic setters.
-const NOTE_SET_TYPE: u32 = 0x005e_8f90;
 /// The note's chunk tags.
 const CHUNK_FULL: u32 = 0x4c4c_5546;
 const CHUNK_MODL: u32 = 0x4c44_4f4d;
@@ -1320,8 +1317,6 @@ const CHUNK_ONAM: u32 = 0x4d41_4e4f;
 const CHUNK_XNAM: u32 = 0x4d41_4e58;
 const CHUNK_SNAM: u32 = 0x4d41_4e53;
 const CHUNK_TNAM: u32 = 0x4d41_4e54;
-const LOAD_MODEL_CHUNK: u32 = 0x0048_92d0;
-const LOAD_TEXTURE_CHUNK: u32 = 0x0048_e3d0;
 
 /// The component at `this + offset`, or 0 for a null note.
 fn component(this: Ptr, offset: u32) -> u32 {
@@ -1536,10 +1531,26 @@ pub fn note_load(e: &mut Engine, this: Ptr, file: Ptr) -> bool {
                 );
             }
             CHUNK_MODL | CHUNK_MODT => {
-                e.call(LOAD_MODEL_CHUNK, &args![component(this, 0x30), file]);
+                engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0048_92d0,
+                    crate::forms::models::load_model(
+                        e,
+                        crate::word_as(component(this, 0x30)),
+                        crate::word_as(file)
+                    )
+                );
             }
             CHUNK_ICON => {
-                e.call(LOAD_TEXTURE_CHUNK, &args![component(this, 0x54), file]);
+                engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0048_e3d0,
+                    crate::forms::record_loaders::load_texture(
+                        e,
+                        crate::word_as(component(this, 0x54)),
+                        crate::word_as(file)
+                    )
+                );
             }
             CHUNK_YNAM => {
                 let sound = read_word(e, file);
@@ -1570,7 +1581,7 @@ pub fn note_load(e: &mut Engine, this: Ptr, file: Ptr) -> bool {
                     e.mem.set_u8(byte.addr(), 0);
                     engine_core::typed_call!(crate::forms::FAMILY, 0x0047_2890, crate::forms::plugin_loading::read_sized_chunk(e, crate::word_as(file), crate::word_as(byte), crate::word_as(1u32)); registers file, byte, 1u32);
                     let note_type = u32::from(e.mem.u8(byte.addr()));
-                    e.call(NOTE_SET_TYPE, &args![this, note_type]);
+                    engine_core::typed_call!(crate::forms::FAMILY, 0x005e_8f90, crate::forms::bgsnote::fn_005e8f90(e, crate::word_as(this), crate::word_as(note_type)));
                 });
             }
             CHUNK_ONAM => {
@@ -1672,7 +1683,15 @@ pub fn note_load(e: &mut Engine, this: Ptr, file: Ptr) -> bool {
                             )
                         );
                         if texture != 0 {
-                            e.call(LOAD_TEXTURE_CHUNK, &args![texture, file]);
+                            engine_core::typed_call!(
+                                crate::forms::FAMILY,
+                                0x0048_e3d0,
+                                crate::forms::record_loaders::load_texture(
+                                    e,
+                                    crate::word_as(texture),
+                                    crate::word_as(file)
+                                )
+                            );
                         }
                     }
                 }

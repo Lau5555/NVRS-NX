@@ -46,7 +46,6 @@ const EDITOR_WARNING: u32 = 0x005b_5e40;
 const TEXT_NO_LIGHT: u32 = 0x0107_a328;
 /// `255.0` (`float`, `01023cd8`).
 const COLOR_SCALE: u32 = 0x0102_3cd8;
-const LIGHT_SET_TRANSLATE: u32 = 0x004b_c1f0;
 /// The player (`011dea3c`) and the player's node getter `00950bb0` (`thiscall`, `RET 4`).
 const PLAYER: u32 = 0x011d_ea3c;
 
@@ -451,7 +450,17 @@ pub fn light_effect_attach_light(e: &mut Engine, this: Ptr) {
     ));
     let z = x87_store32(x87_add(x87_mul(scale, x87_m32(e.mem.u32(z_value))), height));
     let current = light(e, this);
-    e.call(LIGHT_SET_TRANSLATE, &args![current, x, y, z]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004b_c1f0,
+        crate::forms::run_004baf10::fn_004bc1f0(
+            e,
+            crate::word_as(current),
+            crate::word_as(x),
+            crate::word_as(y),
+            crate::word_as(z)
+        )
+    );
     let parent = if actor == e.mem.u32(PLAYER) {
         let player = e.mem.u32(PLAYER);
         typed_call!(

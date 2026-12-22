@@ -126,7 +126,6 @@ const TYPE_TES_PACKAGE: u32 = 0x0118_46a0;
 const LOCATION_TYPE_LINKED_REFERENCE: i32 = 6;
 /// `PackageLocation`: its size, deleting destructor (flags) and copy (source, 0).
 const LOCATION_SIZE: u32 = 0xc;
-const LOCATION_COPY: u32 = 0x0067_f4d0;
 /// The location type for which the search location is the package's own location.
 const LOCATION_TYPE_SEVEN: i32 = 7;
 /// `PackageTarget`: its size and deleting destructor (flags).
@@ -160,7 +159,6 @@ const WARNING: u32 = 0x005b_5e40;
 const TEXT_NO_COMBAT_STYLE: u32 = 0x0106_8688;
 const TEXT_WARNINGS_GENERATED: u32 = 0x0106_8620;
 const SLOT_FORM_NAME: u32 = 0x130;
-const EVENT_ACTION_INIT_ITEM: u32 = 0x0067_e190;
 /// The location type `InitItem` gives the types that decide their location as they run.
 const LOCATION_TYPE_SIX: u32 = 6;
 /// The form's flags (+8) and their bit 8 (initialised); the flags' never-to-run and script bits;
@@ -301,7 +299,16 @@ fn replace_location(e: &mut Engine, slot: u32, source: u32) {
             e.mem.set_u32(slot, made);
         }
         let held = e.mem.u32(slot);
-        e.call(LOCATION_COPY, &args![held, source, 0u32]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0067_f4d0,
+            crate::forms::package_location::copy_location(
+                e,
+                crate::word_as(held),
+                crate::word_as(source),
+                false
+            )
+        );
     }
 }
 
@@ -1338,7 +1345,15 @@ pub fn init_item(e: &mut Engine, this: u32) {
         );
     }
     for action in EVENT_ACTIONS {
-        e.call(EVENT_ACTION_INIT_ITEM, &args![at(this, action), this]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0067_e190,
+            crate::forms::packageeventaction::package_event_action_init_item(
+                e,
+                crate::word_as(at(this, action)),
+                crate::word_as(this)
+            )
+        );
     }
 
     if engine_core::typed_call!(

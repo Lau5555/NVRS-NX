@@ -3,13 +3,13 @@ use super::{component_parts, FAMILY};
 use crate::native::{self, Real};
 use crate::{ai, crt, dispatch, draw_f, extra_data, magic, pathing, scene};
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::x87::{x87_quiet_bits, x87_store32};
 use engine_core::{args, typed_call, Engine, Ptr};
 
 const SECOND_WORD: u32 = 4;
 const POINT_VALUE: u32 = 8;
 const TOLERANCE: u32 = 0x0101_7d00;
-const NEAR_EQUAL: u32 = 0x0040_eb10;
 const OVERRIDE: u32 = 4;
 const IGNORE: u32 = 5;
 const PRIORITY: u32 = 6;
@@ -42,13 +42,11 @@ const IGNORE_CASE: bool = true;
 const TEXTURE: u32 = 8;
 const TEXTURE_SIZE: u32 = 0xc;
 const LANDSCAPE_SIZE: u32 = 0xc;
-const WEATHER_LIST_MERGE: u32 = 0x0058_25a0;
 const WEATHER_SIZE: u32 = 0x10;
 const SOUND_LIST: u32 = 4;
 const INCIDENTAL_SOUND_LIST: u32 = 0x10;
 const DATA_LIST_OWNS: u32 = 8;
 const DATA_LIST_SIZE: u32 = 0xc;
-const LIST_COUNT: u32 = 0x005a_e380;
 const COPY_SLOT: u32 = 0x14;
 const GRASS_DELETE_SLOT: u32 = 8;
 const GRASS_OBJECT_VTABLE: u32 = 0x0102_3ec4;
@@ -70,7 +68,6 @@ const WORD_MASK: u32 = 0xffff;
 const SHIFT_MASK: u32 = 0x1f;
 const ICON: u32 = 0x4e4f_4349;
 const MAP_CHUNK: u32 = 0x504d_4452;
-const LOAD_TEXTURE: u32 = 0x0048_e3d0;
 const COMPARE_NO_CASE: u32 = 0x0040_4dc0;
 const EMPTY_STRING: u32 = 0x0101_1584;
 const PIXEL_REVISION: u32 = 0x68;
@@ -95,7 +92,6 @@ const OWNING_REGION_LISTS: u32 = 0x011c_7fc8;
 const REGION_DELETE_SLOT: u32 = 0x10;
 const CAST_FORM: u32 = 0x0118_3028;
 const CAST_LIST_FORM: u32 = 0x0118_6350;
-const SAVE_WEATHER: u32 = 0x0058_2380;
 const HEADER_SIZE: u32 = 8;
 const HEADER_PRIORITY_BYTE: u32 = 5;
 const DATA_CHUNK: u32 = 0x5441_4452;
@@ -103,7 +99,6 @@ const WEATHER_CHUNK: u32 = 0x5457_4452;
 const PLAYER_REGION_LIST: u32 = 0x764;
 const WORLD_SPACE: u32 = 0x20;
 const TES: u32 = 0x011c_3f2c;
-const LOAD_WEATHER: u32 = 0x0058_2940;
 const FORM_TEXT_SLOT: u32 = 0x130;
 const WARNING: u32 = 0x005b_5e40;
 const WEATHER_WARNING: u32 = 0x0102_3e40;
@@ -720,7 +715,12 @@ pub fn save_sound_data(e: &mut Engine, this: Ptr) {
         (SOUND_INCIDENTALS, SOUND_BATTLE_CHUNK),
         (SOUND_MEMBERS + SOUND_LIST, SOUND_CHUNK),
     ] {
-        let count = e.call(LIST_COUNT, &args![this.byte_add(offset)]).u32();
+        let count = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x005a_e380,
+            crate::ai::vats::vats_get_count(e, crate::word_as(this.byte_add(offset)))
+        ))
+        .u32();
         if count == 0 {
             continue;
         }
@@ -1137,9 +1137,15 @@ pub fn derived_data(e: &mut Engine, this: Ptr, kind: u32, point: u32, world: u32
             }
         } else if !overriding {
             if result != 0 {
-                let count = e
-                    .call(LIST_COUNT, &args![new_list.wrapping_add(LIST_HEAD)])
-                    .u32();
+                let count = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+                    crate::ai::FAMILY,
+                    0x005a_e380,
+                    crate::ai::vats::vats_get_count(
+                        e,
+                        crate::word_as(new_list.wrapping_add(LIST_HEAD))
+                    )
+                ))
+                .u32();
                 e.vcall(result, BLEND_SLOT, &args![data, count]);
             } else {
                 result = e.vcall(data, COPY_SLOT, &[]).u32();
@@ -1696,13 +1702,15 @@ pub fn blend_weather_data(e: &mut Engine, this: Ptr, source: Ptr, enabled: u32) 
         }
         Blend::Merge => true,
     };
-    e.call(
-        WEATHER_LIST_MERGE,
-        &args![
-            this.addr().wrapping_add(DATA_LIST),
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0058_25a0,
+        crate::forms::weather_lists::copy_list(
+            e,
+            this.byte_add(DATA_LIST),
             source.addr().wrapping_add(DATA_LIST),
-            merge
-        ],
+            u8::from(merge)
+        )
     );
     if merge {
         blend_priority(e, this, source);
@@ -1912,7 +1920,12 @@ pub fn save_region_game(e: &mut Engine) {
 // Typed from 004f20b0
 pub fn save_imposter_data(e: &mut Engine, this: Ptr) {
     typed_call!(FAMILY, 0x004f_14c0, save_data(e, this));
-    let count = e.call(LIST_COUNT, &args![this.byte_add(DATA_LIST)]).u32();
+    let count = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x005a_e380,
+        crate::ai::vats::vats_get_count(e, crate::word_as(this.byte_add(DATA_LIST)))
+    ))
+    .u32();
     if count == 0 {
         return;
     }
@@ -2562,7 +2575,11 @@ pub fn load_weather_data(e: &mut Engine, this: Ptr, file: Ptr, form: Ptr) {
         .to_ne_bytes(),
     );
     typed_call!(crate::cell_refs::FAMILY, 0x0043_b2b0, crate::cell_refs::methods::message_handler_inc_disable_warning_count(e, 1u8); words 1u32);
-    e.call(LOAD_WEATHER, &args![this.byte_add(DATA_LIST), file, form]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0058_2940,
+        crate::forms::weather_lists::load_list(e, this.byte_add(DATA_LIST), file, form)
+    );
     typed_call!(crate::cell_refs::FAMILY, 0x0043_b2b0, crate::cell_refs::methods::message_handler_inc_disable_warning_count(e, 0u8); words 0u32);
     let after = i32::from_ne_bytes(
         engine_core::typed_call!(
@@ -2639,7 +2656,7 @@ pub fn blend_grass_list(e: &mut Engine, this: Ptr, weight: f32, source: Ptr, oth
             let divided = if native::float_precision() {
                 f64::from(value / 100.0)
             } else {
-                f64::from(value) / 100.0
+                (x87_step(f64::from(value)) / 100.0).value()
             };
             native::to_float(divided)
         } else {
@@ -3187,9 +3204,10 @@ pub fn save_map_data(e: &mut Engine, this: Ptr) {
 // Typed from 004f51c0
 pub fn save_weather_data(e: &mut Engine, this: Ptr) {
     typed_call!(FAMILY, 0x004f_14c0, save_data(e, this));
-    e.call(
-        SAVE_WEATHER,
-        &args![this.byte_add(DATA_LIST), WEATHER_CHUNK],
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0058_2380,
+        crate::forms::weather_lists::save_list(e, this.byte_add(DATA_LIST), WEATHER_CHUNK)
     );
 }
 
@@ -3205,7 +3223,15 @@ pub fn load_landscape_data(e: &mut Engine, this: Ptr, file: Ptr) -> bool {
     ) == ICON
     {
         let texture = e.mem.u32(this.addr().wrapping_add(TEXTURE));
-        e.call(LOAD_TEXTURE, &args![texture, file]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0048_e3d0,
+            crate::forms::record_loaders::load_texture(
+                e,
+                crate::word_as(texture),
+                crate::word_as(file)
+            )
+        );
     }
     true
 }
@@ -3626,7 +3652,14 @@ pub fn add_data(e: &mut Engine, this: Ptr, data: u32) -> bool {
 
 // Typed from 004f3400
 pub fn clear_data_list(e: &mut Engine, this: Ptr) {
-    while e.call(LIST_COUNT, &args![this]).u32() != 0 {
+    while engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x005a_e380,
+        crate::ai::vats::vats_get_count(e, crate::word_as(this))
+    ))
+    .u32()
+        != 0
+    {
         let item = node_item(e, this.addr());
         typed_call!(
             crate::sky::FAMILY,
@@ -4291,9 +4324,15 @@ pub fn copy_construct_weather_data(e: &mut Engine, this: Ptr, source: Ptr) -> Pt
         0x0058_22c0,
         crate::forms::lifecycle::construct_11(e, crate::word_as(list))
     );
-    e.call(
-        WEATHER_LIST_MERGE,
-        &args![list, source.addr().wrapping_add(DATA_LIST), 0u32],
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0058_25a0,
+        crate::forms::weather_lists::copy_list(
+            e,
+            Ptr::new(list),
+            source.addr().wrapping_add(DATA_LIST),
+            0u8
+        )
     );
     this
 }
@@ -4480,7 +4519,16 @@ pub fn points_match(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
         let tolerance = x87_quiet_bits(e.global::<u32>(TOLERANCE));
         let theirs = point_coordinate(e, other, second);
         let mine = point_coordinate(e, this, second);
-        if !e.call(NEAR_EQUAL, &args![mine, theirs, tolerance]).bool() {
+        if !engine_core::typed_call!(
+            engine_core::typed::shared::FAMILY,
+            0x0040_eb10,
+            engine_core::typed::shared::approx_equal(
+                e,
+                f32::from_bits(mine),
+                f32::from_bits(theirs),
+                f32::from_bits(tolerance)
+            )
+        ) {
             return false;
         }
     }
@@ -4495,6 +4543,14 @@ pub fn point_and_value_match(e: &mut Engine, this: Ptr, other: Ptr, value: f32) 
     let tolerance = x87_quiet_bits(e.global::<u32>(TOLERANCE));
     let own = x87_quiet_bits(e.mem.u32(this.addr().wrapping_add(POINT_VALUE)));
     let value = x87_quiet_bits(value.to_bits());
-    e.call(NEAR_EQUAL, &args![value, own, tolerance]).bool()
-        && typed_call!(FAMILY, 0x004f_70b0, points_match(e, other, this))
+    engine_core::typed_call!(
+        engine_core::typed::shared::FAMILY,
+        0x0040_eb10,
+        engine_core::typed::shared::approx_equal(
+            e,
+            f32::from_bits(value),
+            f32::from_bits(own),
+            f32::from_bits(tolerance)
+        )
+    ) && typed_call!(FAMILY, 0x004f_70b0, points_match(e, other, this))
 }

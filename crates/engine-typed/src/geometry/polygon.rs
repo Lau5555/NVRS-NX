@@ -27,7 +27,6 @@ const INTERLOCKED_INCREMENT: u32 = 0x00fd_f1c0;
 const INTERLOCKED_DECREMENT: u32 = 0x00fd_f1c4;
 const MEMORY_MANAGER: u32 = 0x011f_6238;
 const MEMORY_MANAGER_ALLOCATE: u32 = 0x00aa_3e40;
-const POINT_EQUALS: u32 = 0x0043_90c0;
 const INDEX_ARRAY_VTABLE: u32 = 0x0106_abe4;
 const ORDER_ARRAY_VTABLE: u32 = 0x0101_6024;
 const SLOT_ATTACH: u32 = 0xdc;
@@ -508,7 +507,18 @@ pub fn triangulate(e: &mut Engine, this: Ptr) {
         // 00c4d029: the first point is copied once, before the loop (whose head is 00c4d04c).
         copy_point(e, first, 0);
         loop {
-            if e.call(POINT_EQUALS, &args![current, first]).u8() != 0 {
+            if engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0043_90c0,
+                crate::cell_refs::multiboundmarkerdata::multi_bound_marker_data_extents_equal(
+                    e,
+                    crate::word_as(current),
+                    crate::word_as(first)
+                )
+            ))
+            .u8()
+                != 0
+            {
                 break;
             }
             if e.get(order_ptr, SimpleArray::size) <= 3 {

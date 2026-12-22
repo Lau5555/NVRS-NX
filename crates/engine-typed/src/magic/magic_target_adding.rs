@@ -62,7 +62,6 @@ const ENTRY_POINT_WITHDRAWAL_DURATION: u32 = 0x18;
 const ENTRY_POINT_CHEM_DURATION: u32 = 0x19;
 
 const COMPARE_EFFECTS: u32 = 0x0082_5270;
-const REFERENCE_NAME: u32 = 0x0055_d520;
 /// `Script::SetActionFlag` (cdecl: form, extra data list, flag), which an extender may replace, and the
 /// flag of a magic effect that hits.
 const SET_ACTION_FLAG: u32 = 0x005a_c750;
@@ -256,7 +255,11 @@ fn log_refusal(
         NULL_NAME
     } else {
         let stats = stats_object(e, this);
-        e.call(REFERENCE_NAME, &args![stats]).u32()
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_d520,
+            crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(stats))
+        )
     };
     let item = item_of(e, effect);
     with_effect_name(e, item, |e, effect_name| {
@@ -497,7 +500,11 @@ fn log_added(e: &mut Engine, stats: u32, spell: u32, effect: u32) {
     let target = if stats == 0 {
         NULL_NAME
     } else {
-        e.call(REFERENCE_NAME, &args![stats]).u32()
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_d520,
+            crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(stats))
+        )
     };
     let item = item_of(e, effect);
     let item_duration = e.call(ITEM_GET_DURATION, &args![item]).u32();

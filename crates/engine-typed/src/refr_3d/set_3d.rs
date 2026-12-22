@@ -279,7 +279,11 @@ pub fn tes_object_refr_set_3d(e: &mut Engine, this: Ptr, new_node: u32, log_unlo
                 );
                 let count = typed_call!(super::FAMILY, 0x0057_0f60, fn_00570f60(e));
                 if (count as i32) > 0 {
-                    e.call(0x008c_ddd0, &args![me, 1u32]);
+                    typed_call!(
+                        crate::ai::FAMILY,
+                        0x008c_ddd0,
+                        crate::ai::attached_arrows::delete_attached(e, crate::word_as(me), true)
+                    );
                 }
             }
             if actor == 0 || actor == e.global::<u32>(GLOBAL_PLAYER) {
@@ -545,8 +549,16 @@ fn unload_old_3d(e: &mut Engine, f: &Frame, me: u32, actor: u32, old: u32) {
             crate::cell_refs::scene_effects::visit_valid_nodes(e, crate::word_as(name))
         ));
     }
-    e.call(0x0056_8480, &args![me]);
-    e.call(0x009c_9e90, &args![0x011f_2250u32, me]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0056_8480,
+        crate::cell_refs::object_refr_p2::fn_00568480(e, crate::word_as(me))
+    );
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x009c_9e90,
+        crate::ai::vats::fn_009c9e90(e, crate::word_as(0x011f_2250u32), crate::word_as(me))
+    );
     if !typed_call!(leaf::FAMILY, 0x0044_0d80, leaf::form_flag_20(e, me)) {
         let loading = e.global::<u32>(GLOBAL_LOADING_OBJECT);
         if typed_call!(
@@ -986,7 +998,11 @@ fn attach_creature_models(e: &mut Engine, me: u32, base: u32, node: u32) {
         0x005f_a0a0,
         crate::forms::methods::tes_creature_init_worn(e, crate::word_as(base), crate::word_as(me))
     );
-    let mut list = e.call(0x0071_7e50, &args![base + 0x114]).u32();
+    let mut list = engine_core::typed_call!(
+        engine_core::typed::shared::FAMILY,
+        0x0071_7e50,
+        engine_core::typed::shared::address_plus_4(e, base + 0x114)
+    );
     while list != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, list)) {
         with_frame(e, |e, f| {
             let path = typed_call!(
@@ -1131,11 +1147,30 @@ fn attach_creature_models(e: &mut Engine, me: u32, base: u32, node: u32) {
                         let parent = e.call(NODE_PARENT, &args![found]).u32();
                         e.vcall(parent, 0xdc, &args![cloned, 1u32]);
                     }
-                    e.call(0x004a_de40, &args![node, cloned, 0u32, 1u32]);
+                    engine_core::typed_call!(
+                        crate::cell_refs::FAMILY,
+                        0x004a_de40,
+                        crate::cell_refs::biped_anim::biped_anim_attach_to_skeleton(
+                            e,
+                            crate::word_as(node),
+                            crate::word_as(cloned),
+                            crate::word_as(0u32),
+                            crate::word_as(1u32)
+                        )
+                    );
                 } else {
-                    e.call(
+                    engine_core::typed_call!(
+                        crate::cell_refs::FAMILY,
                         0x004a_e250,
-                        &args![node, cloned, 0u32, 0u32, 0xffff_ffffu32, 0u32],
+                        crate::cell_refs::biped_anim::biped_anim_attach_to_parent(
+                            e,
+                            crate::word_as(node),
+                            crate::word_as(cloned),
+                            crate::word_as(0u32),
+                            crate::word_as(0u32),
+                            crate::word_as(0xffff_ffffu32),
+                            crate::word_as(0u32)
+                        )
                     );
                 }
                 typed_call!(
@@ -1305,7 +1340,12 @@ pub fn tes_object_refr_get_tes_model(e: &mut Engine, this: Ptr) -> u32 {
     }
     if model == 0 {
         let base = base_form(e, me);
-        let biped_form = e.call(0x0048_0db0, &args![base]).u32();
+        let biped_form = engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0048_0db0,
+            crate::forms::biped::model_of(e, crate::word_as(base))
+        )
+        .addr();
         if biped_form != 0 {
             let mut sex = 0u32;
             let owner = typed_call!(

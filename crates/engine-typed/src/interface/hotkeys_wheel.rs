@@ -19,6 +19,7 @@ use super::interface_cpp::in_place;
 use super::interface_cpp_p3;
 use super::menu_manager_p2::child_by_name as get_child_by_name;
 use crate::dispatch;
+use engine_core::args;
 use engine_core::prelude::*;
 use engine_core::typed_call;
 
@@ -50,15 +51,9 @@ const SKIPPED_HOTKEY: i32 = 1;
 /// Trait ids (the `Tile::enumTrait` numbers the PC build uses).
 const TRAIT_VISIBLE: i32 = 0xfa3;
 const TRAIT_STRING: i32 = 0xfc4;
-
-/// The calls no family types (the strings, the inventory changes, the models, the menu buttons).
-const STRING_FORMAT: u32 = 0x0040_6f60;
-const CHECK_MENU_BUTTON: u32 = 0x0071_7a40;
 /// The tick count's field in the tick object (the word at +0x14, `00825c00`), done in place.
 const TICK_COUNT_FIELD: u32 = 0x14;
 const PRINT_MESSAGE: u32 = 0x005b_5e40;
-const HOTKEY_ENTRY: u32 = 0x004b_f4b0;
-const HOTKEY_ENTRIES: u32 = 0x004b_f660;
 const GET_EQUIP_TYPE_ICON_FILENAME: u32 = 0x0047_9540;
 const QUEUE_EQUIP_OBJECT: u32 = 0x0088_c650;
 const QUEUE_UNEQUIP_OBJECT: u32 = 0x0088_c790;
@@ -86,7 +81,7 @@ const EMPTY_STRING: u32 = 0x0101_1584;
 
 /// A `float` copied through `FLD` / `FSTP`: a signaling NaN comes out quiet.
 #[inline]
-fn through_x87(value: f32) -> f32 {
+pub(crate) fn through_x87(value: f32) -> f32 {
     if value.is_nan() {
         f32::from_bits(value.to_bits() | 0x0040_0000)
     } else {
@@ -96,7 +91,7 @@ fn through_x87(value: f32) -> f32 {
 
 /// The tile of hotkey `index` (the pointer array has no bounds check).
 #[inline]
-fn hotkey_tile(e: &Engine, this: Ptr, index: u32) -> u32 {
+pub(crate) fn hotkey_tile(e: &Engine, this: Ptr, index: u32) -> u32 {
     e.mem.u32(
         this.addr()
             .wrapping_add(TILES)
@@ -147,7 +142,15 @@ fn is_trait_true(e: &mut Engine, tile: u32, trait_id: i32) -> bool {
 
 /// `InterfaceManager::CheckMenuButton` (cdecl: button, flag).
 fn check_menu_button(e: &mut Engine, button: u32) -> i32 {
-    e.call(CHECK_MENU_BUTTON, &args![button, 0u32]).i32()
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0071_7a40,
+        crate::interface::interface_manager_p2::interface_manager_check_menu_button(
+            e,
+            crate::word_as(button),
+            crate::word_as(0u32)
+        )
+    )
 }
 
 /// The first extra data list of an inventory entry: the first item of the list its first word
@@ -212,7 +215,7 @@ pub fn hotkeys_wheel_initialize(e: &mut Engine, this: Ptr, parent: Ptr) {
         e.mem
             .set_u32(this.addr().wrapping_add(P_WHEEL), parent.addr());
         for index in 0..HOTKEY_COUNT {
-            e.call(STRING_FORMAT, &args![text, ITEM_NAME_FORMAT, index]);
+            engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, ITEM_NAME_FORMAT, index]); words text, ITEM_NAME_FORMAT, index);
             let name = e.mem.u32(text);
             let wheel = e.mem.u32(this.addr().wrapping_add(P_WHEEL));
             let tile = get_child_by_name(e, wheel, name);
@@ -304,13 +307,12 @@ pub fn hotkeys_wheel_update_hotkey_list(e: &mut Engine, this: Ptr) {
         let text = frame.addr() + 0x2c;
         in_place::empty_string(e, text);
         if inventory != 0 {
-            let entries = e.call(HOTKEY_ENTRIES, &args![inventory, 0u32, 7u32]).u32();
+            let entries = engine_core::typed_call!(crate::forms::FAMILY, 0x004b_f660, crate::forms::inventory_changes::fn_004bf660(e, crate::word_as(inventory), crate::word_as(0u32), crate::word_as(7u32)));
             for index in 0..HOTKEY_COUNT {
                 if index as i32 == SKIPPED_HOTKEY {
                     continue;
                 }
                 let entry = e.mem.u32(entries.wrapping_add(4 * index));
-                let tile = hotkey_tile(e, this, index);
                 if entry != 0 {
                     typed_call!(
                         crate::extra_data::FAMILY,
@@ -345,6 +347,7 @@ pub fn hotkeys_wheel_update_hotkey_list(e: &mut Engine, this: Ptr) {
                         0x00a0_1860,
                         crate::dispatch::text_traits::lookup(e, crate::word_as(HOTKEY_ICON_NAME))
                     );
+                    let tile = hotkey_tile(e, this, index);
                     set_string(e, tile, icon_trait, path);
                     let assigned = engine_core::typed_call!(
                         crate::dispatch::FAMILY,
@@ -354,6 +357,7 @@ pub fn hotkeys_wheel_update_hotkey_list(e: &mut Engine, this: Ptr) {
                             crate::word_as(HOTKEY_ASSIGNED_NAME)
                         )
                     );
+                    let tile = hotkey_tile(e, this, index);
                     set_trait_from_int(e, tile, assigned, 1);
                     let count = e.mem.u32(entry.wrapping_add(4)) as i32;
                     if count > 1 {
@@ -366,10 +370,7 @@ pub fn hotkeys_wheel_update_hotkey_list(e: &mut Engine, this: Ptr) {
                                 crate::word_as(entry)
                             )
                         );
-                        e.call(
-                            STRING_FORMAT,
-                            &args![text, NAME_AND_COUNT_FORMAT, name, count],
-                        );
+                        engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, NAME_AND_COUNT_FORMAT, name, count]); words text, NAME_AND_COUNT_FORMAT, name, count);
                     } else {
                         let name = typed_call!(
                             crate::forms::FAMILY,
@@ -390,6 +391,7 @@ pub fn hotkeys_wheel_update_hotkey_list(e: &mut Engine, this: Ptr) {
                         );
                     }
                     let shown = e.mem.u32(text);
+                    let tile = hotkey_tile(e, this, index);
                     set_string(e, tile, TRAIT_STRING, shown);
                 } else {
                     let assigned = engine_core::typed_call!(
@@ -400,7 +402,9 @@ pub fn hotkeys_wheel_update_hotkey_list(e: &mut Engine, this: Ptr) {
                             crate::word_as(HOTKEY_ASSIGNED_NAME)
                         )
                     );
+                    let tile = hotkey_tile(e, this, index);
                     set_trait_from_int(e, tile, assigned, 0);
+                    let tile = hotkey_tile(e, this, index);
                     set_string(e, tile, TRAIT_STRING, EMPTY_STRING);
                 }
             }
@@ -447,7 +451,15 @@ pub fn fn_007019e0(e: &mut Engine, this: Ptr, entry: u32) {
         return;
     }
     let hotkey = e.mem.i32(this.addr().wrapping_add(LAST_HIGHLIGHTED));
-    let old = e.call(HOTKEY_ENTRY, &args![inventory, hotkey]).u32();
+    let old = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004b_f4b0,
+        crate::forms::inventory_changes::fn_004bf4b0(
+            e,
+            crate::word_as(inventory),
+            crate::word_as(hotkey)
+        )
+    );
     let extra = first_extra_data(e, entry);
     if old != 0 {
         let hotkey = e.mem.i32(this.addr().wrapping_add(LAST_HIGHLIGHTED));
@@ -655,7 +667,15 @@ pub fn fn_00701e80(e: &mut Engine, this: Ptr) {
     );
     let entry = if inventory != 0 {
         let hotkey = e.mem.i32(this.addr().wrapping_add(LAST_HIGHLIGHTED));
-        e.call(HOTKEY_ENTRY, &args![inventory, hotkey]).u32()
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004b_f4b0,
+            crate::forms::inventory_changes::fn_004bf4b0(
+                e,
+                crate::word_as(inventory),
+                crate::word_as(hotkey)
+            )
+        )
     } else {
         0
     };

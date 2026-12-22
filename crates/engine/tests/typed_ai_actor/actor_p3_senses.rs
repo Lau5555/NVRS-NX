@@ -59,6 +59,7 @@ fn actor_p3_speeds_and_percentages() {
     ))
     .goes_by_address(&[0x004b_f220])
     .in_world(0x008a_0c60, &[Arg::This])
+    .goes_by_address(&[0x004d_1180])
     .run()
     .assert_same();
     Diff::new(entry!(0x008a_0cd0, actor_p3::fn_008a0cd0(u32) -> f64))
@@ -208,6 +209,7 @@ fn actor_p3_head_tracking_and_dialogue() {
     ))
     .family_with_doubles(&engine_typed::forms::FORMS)
     .in_world(0x008a_3ed0, &[Arg::This])
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
     Diff::new(entry!(
@@ -236,7 +238,7 @@ fn actor_p3_head_tracking_and_dialogue() {
         0x008a_46c0,
         actor_p3::fn_008a46c0(Ptr<Actor>, Ptr<Actor>) -> f32
     ))
-    .family(&engine_typed::ai::AI)
+    .family_with_doubles(&engine_typed::ai::AI)
     .goes_by_address(GOES_BY_ADDRESS)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {

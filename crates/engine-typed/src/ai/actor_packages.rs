@@ -57,7 +57,6 @@ const EVP_BUFFERED: u32 = 0x145;
 const RESET_AI: u32 = 0x146;
 /// The VATS state (its mode at +8, `0044ddc0`) and its playback's end (`009c8950`).
 const VATS_STATE: u32 = 0x011f_2250;
-const VATS_END_PLAYBACK: u32 = 0x009c_8950;
 /// The calendar and its hour (`00867da0`, in ST0); the exe's 1.0 (a double), -1.0 (a float) and
 /// the doors' search radius (a float).
 const CALENDAR: u32 = 0x011d_e7b8;
@@ -362,7 +361,16 @@ pub fn is_weapon_out(e: &mut Engine, this: Ptr) -> u8 {
         if actor == e.mem.u32(PLAYER)
             && typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, VATS_STATE)) == 4
         {
-            e.call(VATS_END_PLAYBACK, &args![VATS_STATE, 0u32, 0u32]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x009c_8950,
+                crate::ai::vats::vats_quit_vats_playback(
+                    e,
+                    crate::word_as(VATS_STATE),
+                    crate::word_as(0u32),
+                    crate::word_as(0u32)
+                )
+            );
         }
         return 0;
     }
@@ -925,7 +933,17 @@ pub fn start_back_up_package(e: &mut Engine, this: Ptr) {
     if back_up != 0 {
         let player = e.mem.u32(PLAYER);
         let cell = parent_cell(e, actor);
-        e.call(0x009e_d0d0, &args![back_up, actor, cell, player]);
+        engine_core::typed_call!(
+            super::FAMILY,
+            0x009e_d0d0,
+            super::back_up::initialize(
+                e,
+                crate::word_as(back_up),
+                crate::word_as(actor),
+                crate::word_as(cell),
+                crate::word_as(player)
+            )
+        );
     }
     install_package(e, actor, package, 0x30);
 }

@@ -16,6 +16,7 @@ use crate::{culling, scene, shader};
 use engine_core::ptr::Ptr;
 use engine_core::stage_time::{self, Column};
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::{args, typed_call, Engine};
 
 /// The renderer (`011f4748`), the image-space manager (`011f91ac`), the root `NiPointer`
@@ -360,7 +361,8 @@ pub fn world_frame(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
         let aspect = e.call(0x0070_6e70, &args![]).f32();
         let scale: f64 = e.global(0x0101_1588);
         #[allow(clippy::cast_possible_truncation)] // the exe's float stores
-        let factor = ((f64::from(aspect) * f64::from(e.mem.f32(aspect_setting))) * scale) as f32;
+        let factor =
+            ((x87_step(f64::from(aspect)) * f64::from(e.mem.f32(aspect_setting))) * scale).single();
         #[allow(clippy::cast_possible_truncation)]
         let inner_width = (f64::from(width) * f64::from(factor)) as f32;
         #[allow(clippy::cast_possible_truncation)]
@@ -852,7 +854,16 @@ pub fn water_stages(e: &mut Engine, _this: Ptr) {
             let sky = child(e, root(e));
             let world = e.mem.u32(WORLD);
             let water = e.call(0x0070_ec90, &args![world]).u32();
-            e.call(0x004e_1bc0, &args![water, sky, scene]);
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x004e_1bc0,
+                crate::forms::run_004e0540::fn_004e1bc0(
+                    e,
+                    crate::word_as(water),
+                    crate::word_as(sky),
+                    crate::word_as(scene)
+                )
+            );
             engine_core::typed_call!(crate::forms::FAMILY, 0x005f_9af0, crate::forms::unplaced_a_006::creature_set_byte_130(e, crate::word_as(scene), crate::word_as(u32::from(saved_flag))); registers scene, u32::from(saved_flag));
         } else {
             e.set_global(0x011f_f104, 0u8);

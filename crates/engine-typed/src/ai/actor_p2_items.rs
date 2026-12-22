@@ -71,17 +71,11 @@ const FORM_TYPE_WEAPON: u32 = 0x28;
 const FORM_TYPE_ARMOR: u32 = 0x18;
 const OBJECT_TYPE_NO_DAMAGE_A: i32 = 8;
 const OBJECT_TYPE_NO_DAMAGE_B: i32 = 0x10;
-/// The callees by address.
-const FLAG_WORD_SET_OR_CLEAR: u32 = 0x0062_0760;
-const FORM_WEIGHT: u32 = 0x0048_ebc0;
 const SHOW_MESSAGE: u32 = 0x0070_52f0;
 const WEAPON_AMMO_FOR_ACTOR: u32 = 0x0052_5a90;
 const HANDLE_ENTRY_POINT: u32 = 0x005e_58f0;
 const PRINT_LINE: u32 = 0x0070_3c00;
 const ARMOR_LOCATION_NAME: u32 = 0x0040_8da0;
-const REFERENCE_FULL_NAME: u32 = 0x0055_d520;
-const LAUNCH_PROJECTILE: u32 = 0x009a_c9c0;
-const TRIGGER_FOLLOWER_BARK: u32 = 0x008d_5cb0;
 
 /// The actor's slots: its 3D (0x1d0), the weight source test (0x21c), the player test (0x360), the
 /// step after an equipment change (0x3c4), the biped (0x1e8), the position (0x1f4), the item's
@@ -225,10 +219,8 @@ pub fn subtract_spread_product(e: &mut Engine, this: Ptr, x: Ptr, y: Ptr) {
 // Typed from 00891130
 /// Bit 0 of the flag word at +0x10 set (`flag` not 0) or cleared (`00620760`; `RET 4`).
 pub fn set_flag_1(e: &mut Engine, this: Ptr, flag: u8) {
-    e.call(
-        FLAG_WORD_SET_OR_CLEAR,
-        &args![this.addr() + 0x10, 1u32, flag],
-    );
+    let link = Ptr::new(this.addr() + 0x10);
+    engine_core::typed_call!(crate::havok::FAMILY,0x0062_0760,crate::havok::zone_target::update_link_flags(e, link, 1u32, crate::word_as(flag)); words link, 1u32, flag);
 }
 
 // Typed from 00891150
@@ -492,7 +484,11 @@ pub fn damage_equipment(e: &mut Engine, this: Ptr, entry: Ptr, amount: f32, _unu
         let location = e
             .call(ARMOR_LOCATION_NAME, &args![armor.wrapping_add(0x30)])
             .u32();
-        let name = e.call(REFERENCE_FULL_NAME, &args![this]).u32();
+        let name = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_d520,
+            crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(this))
+        );
         e.call(
             PRINT_LINE,
             &args![
@@ -736,7 +732,7 @@ fn drop_destroyed_weapon(e: &mut Engine, this: Ptr, entry: Ptr, weapon: u32, arm
             for word in 0..9 {
                 words.push(e.mem.u32(matrix + 4 * word));
             }
-            e.call(LAUNCH_PROJECTILE, &words);
+            engine_core::typed_call!(crate::ai::FAMILY, 0x009a_c9c0, crate::ai::explosion::fn_009ac9c0(e, crate::word_as(words[0]), crate::word_as(words[1]), crate::word_as(words[2]), crate::word_as(words[3]), crate::word_as(words[4]), crate::word_as(words[5]), crate::word_as(words[6]), crate::word_as(words[7]), crate::word_as(words[8]), crate::word_as(words[9]), crate::word_as(words[10]), crate::word_as(words[11]), crate::word_as(words[12]), crate::word_as(words[13]), crate::word_as(words[14]), crate::word_as(words[15])));
         } else if typed_call!(
             FAMILY,
             0x008a_16d0,
@@ -772,7 +768,7 @@ fn drop_destroyed_weapon(e: &mut Engine, this: Ptr, entry: Ptr, weapon: u32, arm
                 );
             }
             if typed_call!(FAMILY, 0x0056_6950, movement::force_next_update(e, this)) != 0 {
-                e.call(TRIGGER_FOLLOWER_BARK, &args![this, 8u32]);
+                engine_core::typed_call!(crate::ai::FAMILY, 0x008d_5cb0, crate::ai::followerbarks::follower_barks_trigger_follower_bark(e, crate::word_as(this), crate::word_as(8u32)));
             }
         }
         if typed_call!(
@@ -858,7 +854,11 @@ pub fn item_weight(e: &mut Engine, this: Ptr, item: Ptr) -> u32 {
         game_update::readers::weight_mode_one(e, player)
     );
     let form = form_of(e, item.addr());
-    let weight = e.call(FORM_WEIGHT, &args![form, u32::from(flag)]).f64();
+    let weight = engine_core::typed_call!(
+        crate::forms::FAMILY, 0x0048_ebc0,
+        crate::forms::record_values::form_weight(e, crate::word_as(form), crate::word_as(u32::from(flag)));
+        registers form, u32::from(flag)
+    ).f64();
     middle_low_process::truncate(e, weight)
 }
 

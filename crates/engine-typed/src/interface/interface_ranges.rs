@@ -367,9 +367,6 @@ pub fn fn_00700650(e: &mut Engine, _unused_this: Ptr) {
 
 /// The object at `011dea3c` whose inventory `00701520` walks.
 const PLAYER_CHARACTER: u32 = 0x011d_ea3c;
-/// `004bf4b0` (`thiscall` on the inventory: the hot key): a new copy of the item change with
-/// that hot key, or 0.
-const ITEM_WITH_HOT_KEY: u32 = 0x004b_f4b0;
 /// `__RTDynamicCast`'s type descriptors `.?AVTESBoundObject@@` (`01183108`) and
 /// `.?AVTESModelTextureSwap@@` (`011831c4`).
 const TYPE_TES_BOUND_OBJECT: u32 = 0x0118_3108;
@@ -398,7 +395,15 @@ pub fn fn_00701520(e: &mut Engine, _unused_this: Ptr) {
         )
     );
     for hot_key in 0..8u32 {
-        let item = e.call(ITEM_WITH_HOT_KEY, &args![inventory, hot_key]).u32();
+        let item = engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004b_f4b0,
+            crate::forms::inventory_changes::fn_004bf4b0(
+                e,
+                crate::word_as(inventory),
+                crate::word_as(hot_key)
+            )
+        );
         if item != 0 && e.mem.u32(item.wrapping_add(8)) != 0 {
             let owner = e.mem.u32(PLAYER_CHARACTER);
             let form = e.mem.u32(item.wrapping_add(8));
@@ -1279,7 +1284,6 @@ const NI_POINTER_ELEMENT_CONSTRUCT: u32 = 0x0066_94e0;
 /// The object whose slot `+0xB4` receives the colour (`0043c4b0`, no words).
 const COLOR_OWNER_SLOT: u32 = 0xb4;
 const FLAG_ZERO_SOURCE: u32 = 0x011a_0294;
-const CALC_LOAD_SCREEN_TYPE_TEXT_WINDOW_FACES: u32 = 0x0078_b9b0;
 
 // Typed from 00788390
 pub fn fn_00788390(e: &mut Engine, this: Ptr) {
@@ -1393,10 +1397,7 @@ pub fn fn_00788440(e: &mut Engine, this: Ptr) -> Ptr {
             crate::ai::movement::word_at_34(e, crate::word_as(word))
         );
         if object != 0 {
-            e.call(
-                CALC_LOAD_SCREEN_TYPE_TEXT_WINDOW_FACES,
-                &args![this, object.wrapping_add(0x18)],
-            );
+            engine_core::typed_call!(crate::interface::FAMILY, 0x0078_b9b0, crate::interface::loading_menu::loading_menu_calc_load_screen_type_text_window_faces(e, crate::word_as(this), crate::word_as(object.wrapping_add(0x18))));
         }
     }
     this

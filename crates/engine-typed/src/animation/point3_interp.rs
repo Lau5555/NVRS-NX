@@ -59,7 +59,6 @@ const BASE_GET_SEQUENCE_INTERPOLATOR: u32 = 0x00a5_7050;
 /// (`00a59af0`) and the viewer-string array's grow (`0096ad30`) and store (`0096ae90`).
 const VIEWER_STRING_POINTER: u32 = 0x00a7_d5a0;
 const POINT_VIEWER_STRING: u32 = 0x00a5_9af0;
-const STRINGS_GROW: u32 = 0x0096_ad30;
 const STRINGS_SET_AT: u32 = 0x0096_ae90;
 
 /// Releases a reference to `object` (non-null): the count at +4 one less, and at zero its vtable's
@@ -496,12 +495,20 @@ pub fn create_clone(e: &mut Engine, this: Ptr, cloning: Ptr) -> Ptr {
 /// Appends `text` to a viewer-string array as the exe's inlined `Add` does: when the 16-bit size
 /// (+0xa) has reached the capacity (+0x8) the array grows to the step (+0xe) plus the size, then
 /// the string is stored at the old size through the stack slot holding it.
-fn push_viewer_string(e: &mut Engine, strings: u32, slot: u32, text: u32) {
+pub(crate) fn push_viewer_string(e: &mut Engine, strings: u32, slot: u32, text: u32) {
     let size = u32::from(e.mem.u16(strings.wrapping_add(0xa)));
     e.mem.set_u32(slot, text);
     if size >= u32::from(e.mem.u16(strings.wrapping_add(8))) {
         let step = u32::from(e.mem.u16(strings.wrapping_add(0xe)));
-        e.call(STRINGS_GROW, &args![strings, step.wrapping_add(size)]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step.wrapping_add(size))
+            )
+        );
     }
     e.call(STRINGS_SET_AT, &args![strings, size, slot]);
 }

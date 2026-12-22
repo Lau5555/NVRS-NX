@@ -28,9 +28,6 @@ const SLOT_22C: u32 = 0x22c;
 /// written to the out point, whose address it returns; `004a7290` (`thiscall` on a point): its
 /// length in `ST0`.
 const POINT_DIFFERENCE: u32 = 0x0043_9ef0;
-/// The `MagicShaderHitEffect` constructor `0081f580` (`thiscall`, three words: target,
-/// shader word, float).
-const SHADER_HIT_EFFECT_CONSTRUCTOR: u32 = 0x0081_f580;
 /// The float pushed to that constructor (`01012054`).
 const HIT_EFFECT_FLOAT: u32 = 0x0101_2054;
 /// The new effect's vtable slot +0xC4: a byte saying it can be added.
@@ -128,11 +125,18 @@ pub fn shader_hit_distance_test(e: &mut Engine, reference: u32, flag: u8) -> boo
                 0
             } else {
                 let float = x87_quiet_bits(e.global::<u32>(HIT_EFFECT_FLOAT));
-                e.call(
-                    SHADER_HIT_EFFECT_CONSTRUCTOR,
-                    &args![block, reference, shader, float],
+                engine_core::typed_call!(
+                    crate::magic::FAMILY,
+                    0x0081_f580,
+                    crate::magic::shader_hit_effect::fn_0081f580(
+                        e,
+                        crate::word_as(block),
+                        crate::word_as(reference),
+                        crate::word_as(shader),
+                        crate::word_as(float)
+                    )
                 )
-                .u32()
+                .addr()
             };
             if e.vcall(effect, SLOT_C4, &args![]).bool() {
                 engine_core::typed_call!(

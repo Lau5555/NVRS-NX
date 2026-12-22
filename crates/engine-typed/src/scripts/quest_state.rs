@@ -30,16 +30,8 @@ const CHANGE_QUEST_STAGES: u32 = 0x8000_0000;
 const CHANGE_SCRIPT_LOCALS: u32 = 0x4000_0000;
 /// `0077a480`: `HUDMainMenu::ShowQuestName` (cdecl, one stack word).
 const SHOW_QUEST_NAME: u32 = 0x0077_a480;
-/// The scriptable form (+0x18): save (`0048cca0`), InitItem (`0048cd90`), the script setter
-/// (`006ecd40`).
-const SCRIPTABLE_SAVE: u32 = 0x0048_cca0;
-const ICON_LOAD_CHUNK: u32 = 0x0048_e3d0;
 /// The INI setting object (`011cb81c`) read through `00408d60` (its +4, a bool).
 const SETTING_OBJECT: u32 = 0x011c_b81c;
-/// The stage item list of a stage (`00717e50`), the item's script (`0048d150`) and the script's
-/// header (`00500940`, `this + 0x18`).
-const STAGE_ITEM_LIST: u32 = 0x0071_7e50;
-const OBJECTIVE_LOAD: u32 = 0x005e_c370;
 /// `TESForm::iFormFlags` bit 3 test (`004013e0`) - the same as `FORM_FLAG_TEST_BIT_3`.
 /// The form type of a quest record (`QUST`).
 const FORM_TYPE_QUEST: u8 = 0x47;
@@ -273,7 +265,11 @@ pub fn tes_quest_save(e: &mut Engine, this: Ptr) {
         0x0048_55a0,
         crate::forms::tesform::start_form(e, crate::word_as(this))
     );
-    e.call(SCRIPTABLE_SAVE, &args![base + 0x18]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0048_cca0,
+        crate::forms::record_loaders::save_script(e, crate::word_as(base + 0x18))
+    );
     typed_call!(
         crate::forms::FAMILY,
         0x0048_7010,
@@ -511,7 +507,15 @@ pub fn quest_load(e: &mut Engine, this: Ptr, file: Ptr) -> bool {
             }
             CHUNK_ICON => {
                 let component = if base == 0 { 0 } else { base + 0x24 };
-                e.call(ICON_LOAD_CHUNK, &args![component, file]);
+                engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0048_e3d0,
+                    crate::forms::record_loaders::load_texture(
+                        e,
+                        crate::word_as(component),
+                        crate::word_as(file)
+                    )
+                );
             }
             CHUNK_DATA => {
                 typed_call!(
@@ -529,7 +533,15 @@ pub fn quest_load(e: &mut Engine, this: Ptr, file: Ptr) -> bool {
             CHUNK_QOBJ => {
                 let objective = new_objective(e);
                 e.mem.set_u32(objective_cell, objective);
-                e.call(OBJECTIVE_LOAD, &args![objective, file]);
+                engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x005e_c370,
+                    crate::forms::bgsquestobjective::bgs_quest_objective_load(
+                        e,
+                        crate::word_as(objective),
+                        crate::word_as(file)
+                    )
+                );
                 let list = typed_call!(
                     crate::scripts::FAMILY,
                     0x005d_43e0,
@@ -710,7 +722,11 @@ pub fn quest_load(e: &mut Engine, this: Ptr, file: Ptr) -> bool {
                     );
                     stage_item_index = stage_item_index.wrapping_add(1);
                     let stage = e.mem.u32(stage_cell);
-                    let items = e.call(STAGE_ITEM_LIST, &args![stage]).u32();
+                    let items = engine_core::typed_call!(
+                        engine_core::typed::shared::FAMILY,
+                        0x0071_7e50,
+                        engine_core::typed::shared::address_plus_4(e, stage)
+                    );
                     engine_core::typed_call!(
                         crate::ai::FAMILY,
                         0x0090_5820,
@@ -757,9 +773,17 @@ pub fn quest_load(e: &mut Engine, this: Ptr, file: Ptr) -> bool {
                 let item = e.mem.u32(item_cell);
                 let target = e.mem.u32(target_cell);
                 let conditions = if item != 0 {
-                    e.call(STAGE_ITEM_LIST, &args![item]).u32()
+                    engine_core::typed_call!(
+                        engine_core::typed::shared::FAMILY,
+                        0x0071_7e50,
+                        engine_core::typed::shared::address_plus_4(e, item)
+                    )
                 } else if target != 0 {
-                    e.call(STAGE_ITEM_LIST, &args![target]).u32()
+                    engine_core::typed_call!(
+                        engine_core::typed::shared::FAMILY,
+                        0x0071_7e50,
+                        engine_core::typed::shared::address_plus_4(e, target)
+                    )
                 } else {
                     typed_call!(
                         crate::forms::FAMILY,
@@ -987,7 +1011,11 @@ pub fn quest_stage_construct(e: &mut Engine, this: Ptr) -> Ptr {
 /// `0060fa10` (quest, stage) and clears the byte at +0x10 of the item's script data. Null
 /// items are skipped. The exe also counts the items in a local it never reads.
 pub fn stage_init_items(e: &mut Engine, this: Ptr, quest: Ptr) {
-    let mut node = e.call(STAGE_ITEM_LIST, &args![this]).u32();
+    let mut node = engine_core::typed_call!(
+        engine_core::typed::shared::FAMILY,
+        0x0071_7e50,
+        engine_core::typed::shared::address_plus_4(e, this)
+    );
     while node != 0 {
         let item = node_item(e, node);
         if item != 0 {
@@ -1130,7 +1158,11 @@ pub fn quest_stage_mark_done(e: &mut Engine, this: Ptr, quest: Ptr, force: u8) {
         }
     }
     e.mem.set_u8(this.addr() + 1, 1);
-    let mut node = e.call(STAGE_ITEM_LIST, &args![this]).u32();
+    let mut node = engine_core::typed_call!(
+        engine_core::typed::shared::FAMILY,
+        0x0071_7e50,
+        engine_core::typed::shared::address_plus_4(e, this)
+    );
     while node != 0 {
         let first = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
         let item = e.mem.u32(first);

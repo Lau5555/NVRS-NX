@@ -419,7 +419,6 @@ pub fn save_binary(e: &mut Engine, this: Ptr<NiPalette>, stream: Ptr) {
 /// `NiGetViewerString` (`00a7d330`), its `unsigned int` overload (`00a7d350`?), and the
 /// viewer-string array's grow (`0096ad30`) and set-at (`0096ae90`).
 const CLASS_NAME_POINTER: u32 = 0x011f_5c08;
-const STRINGS_GROW: u32 = 0x0096_ad30;
 
 // Typed from 00a8b460
 /// `NiPalette::GetViewerStrings` (Xbox PDB): runs the parent class's `GetViewerStrings`
@@ -438,7 +437,15 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr<NiPalette>, strings: Ptr) {
     let size = u32::from(e.mem.u16(strings.addr() + 0xa));
     if size >= u32::from(e.mem.u16(strings.addr() + 8)) {
         let step = u32::from(e.mem.u16(strings.addr() + 0xe));
-        e.call(STRINGS_GROW, &args![strings, step + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step + size)
+            )
+        );
     }
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), text);

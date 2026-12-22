@@ -6,10 +6,6 @@ pub(super) use super::bhk_constraint::enter_scope;
 pub(super) use super::bhk_constraint::leave_scope;
 pub(super) use super::convex_transform_shape::copy_bytes;
 use engine_core::{args, Engine};
-
-/// The `NiTArray` growth (`0096ad30`, one stack word) and store (`0096ae90`,
-/// `(index, &value)`) the viewer-string list uses.
-const ARRAY_GROW: u32 = 0x0096_ad30;
 /// A transfer through a stream's reader or writer object: the cdecl function pointer in the
 /// object's `slot` (`+8` reads, `+0xC` writes) is called as `(object, buffer, size, length, flag)`
 /// where `length` is a stack cell holding `initial` (or the null pointer) and `flag` the last
@@ -64,7 +60,15 @@ pub(crate) fn add_viewer_string(e: &mut Engine, list: u32, text: u32) {
     let capacity = e.mem.u16(list + 8) as u32;
     if index >= capacity {
         let grow_by = e.mem.u16(list + 0xe) as u32;
-        e.call(ARRAY_GROW, &args![list, grow_by + index]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(list),
+                crate::word_as(grow_by + index)
+            )
+        );
     }
     e.with_stack(4, |e, value| {
         e.mem.set_u32(value.addr(), text);

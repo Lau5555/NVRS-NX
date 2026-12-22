@@ -38,16 +38,12 @@ const ENABLED_TRAIT: u32 = 0x011d_9f48;
 const ITEM_MOD_TRAIT: u32 = 0x011d_9f4c;
 /// A byte static the constructor clears (the Xbox PDB has one `bool` static, `bIsEquipped`).
 const MODDING_UNEQUIPPED: u32 = 0x011d_9f40;
-/// The check that all fourteen tiles from +0x28 are set (`007273f0`).
-const ALL_TILES_SET: u32 = 0x0072_73f0;
 
 const TILE_GET_CHILD_BY_NAME: u32 = 0x00a0_3da0;
 const PRINT_MESSAGE: u32 = 0x005b_5e40;
 const ITEM_GET_MOD_SLOTS: u32 = 0x004b_d820;
 const WEAPON_MOD: u32 = 0x004b_d570;
 const LIST_ADD_ITEM: u32 = 0x0071_a320;
-const GET_ITEM_MOD_GROUP: u32 = 0x004d_4ca0;
-const MOVE_KNOB: u32 = 0x007f_8610;
 const KNOB_STEP_SETTING: u32 = 0x011d_b2f0;
 const KNOB_TIME_SETTING: u32 = 0x011d_b358;
 /// `DoEnter`'s static: the last highlighted row.
@@ -64,7 +60,6 @@ const ROUND_TO_MULTIPLE: u32 = 0x004b_d510;
 /// value `004be060` of an object.
 const CALC_WEAPON_DAMAGE: u32 = 0x0064_50f0;
 const CALC_ARMOR_RATING: u32 = 0x0064_6360;
-const SET_FOCUS_TARGET: u32 = 0x0071_5860;
 /// The `100.0` double.
 const FULL_HEALTH: u32 = 0x0101_7a40;
 /// `TESObjectWEAP::GetModEffectValue` (this, effect, flag; ST0).
@@ -293,7 +288,11 @@ fn finish_create(e: &mut Engine, root: u32) -> u32 {
         crate::save::calendar::fn_00867a20(e, crate::word_as(menu))
     );
     let menu = me(e);
-    if !e.call(ALL_TILES_SET, &args![menu]).bool() {
+    if !engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0072_73f0,
+        crate::interface::recipemenu::fn_007273f0(e, crate::word_as(menu))
+    ) {
         e.call(PRINT_MESSAGE, &args![MISSING_TILE_MESSAGE]);
         return 0;
     }
@@ -674,7 +673,18 @@ pub fn item_mod_menu_do_enter(e: &mut Engine, this: Ptr, id: i32, _unused_2: u32
             0x0070_4370,
             crate::interface::interface_ranges::fn_00704370(e, crate::word_as(manager))
         );
-        e.call(MOVE_KNOB, &args![pipboy, 0u32, step, time, 1u32]);
+        engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x007f_8610,
+            crate::interface::pipboy::move_knob(
+                e,
+                crate::word_as(pipboy),
+                0u32,
+                crate::word_as(step),
+                crate::word_as(time),
+                1u8
+            )
+        );
         e.set_global(LAST_ROW, row);
     }
     let description = e.mem.u32(base + 0x5c);
@@ -833,7 +843,16 @@ pub fn item_mod_menu_update(e: &mut Engine) {
             )
         );
         let object = word_at_8(e, mod_item(e));
-        e.call(GET_ITEM_MOD_GROUP, &args![changes, object, group]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004d_4ca0,
+            crate::forms::inventorychanges::inventory_changes_get_item_mod_group(
+                e,
+                crate::word_as(changes),
+                crate::word_as(object),
+                crate::word_as(group)
+            )
+        );
         let mut node = group.addr();
         while node != 0 && node_item(e, node) != 0 {
             let mut k = 0i32;
@@ -1125,7 +1144,17 @@ pub fn item_mod_menu_init_item_mod_menu(e: &mut Engine, item: u32, flag: u8) {
         // the 0xfc3 and 1 pushed first are the last two words of `00715860` (RET 0xc).
         let first = e.vcall(me(e) + MOD_LIST, 0x14, &args![1u32, 0u32]).u32();
         let manager = in_place::manager(e);
-        e.call(SET_FOCUS_TARGET, &args![manager, first, 0xfc3u32, 1u32]);
+        engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0071_5860,
+            crate::interface::interface_manager::interface_manager_set_current_focus_target(
+                e,
+                crate::word_as(manager),
+                crate::word_as(first),
+                crate::word_as(0xfc3u32),
+                crate::word_as(1u32)
+            )
+        );
     }
     let highlighted = e.vcall(me(e) + MOD_LIST, 4, &args![]).u32();
     e.vcall(me(e), 0x10, &args![0xfu32, highlighted]);

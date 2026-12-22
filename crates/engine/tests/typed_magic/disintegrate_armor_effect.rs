@@ -139,6 +139,7 @@ fn start_damages_a_worn_armor_and_reports_it() {
         e.register(super::DELETE_ITEM, ok);
         vec![super::effect_with_magnitude(e, 0x4c, magnitude)]
     })
+    .goes_by_address(&[0x0055_d520])
     .run()
     .assert_same();
 }
@@ -200,6 +201,7 @@ fn save_game_writes_the_first_filled_slot() {
         e.register(0x0048_0af0, |_, a| u8::from(a[1] >= 3).into_ret());
         vec![this, 0x77]
     })
+    .goes_by_address(&[0x0048_0af0])
     .run()
     .assert_same();
 }

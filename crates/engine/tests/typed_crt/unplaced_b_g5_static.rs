@@ -229,6 +229,7 @@ fn unplaced_b_g5_static_floats_and_simd() {
             e.register_double(0x0040_3e20, move |_, _| ret(slot));
             vec![]
         })
+        .translation_calls_plainly(&[0x00ec_a9b8])
         .run()
         .assert_same();
 
@@ -236,7 +237,6 @@ fn unplaced_b_g5_static_floats_and_simd() {
     Diff::new(entry!(0x00fb_6bd0, s::init_half_neg_log_two_pi()))
         .family(&crt::CRT)
         .family(&engine_core::typed::leaf::LEAVES)
-        .translation_calls_plainly(&[0x00ec_a9b8, 0x00ed_bafe])
         .control_words(ROUNDING_BY_THREAD)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
@@ -257,6 +257,7 @@ fn unplaced_b_g5_static_floats_and_simd() {
             e.set_global::<u64>(0x010a_2f48, pi);
             vec![]
         })
+        .translation_calls_plainly(&[0x00ec_a9b8])
         .run()
         .assert_same();
 
@@ -290,6 +291,7 @@ fn unplaced_b_g5_static_floats_and_simd() {
             }
             vec![]
         })
+        .translation_calls_plainly(&[0x00ec_a9b8])
         .run()
         .assert_same();
 
@@ -310,6 +312,7 @@ fn unplaced_b_g5_static_floats_and_simd() {
             }
             vec![]
         })
+        .translation_calls_plainly(&[0x00ec_a9b8])
         .run()
         .assert_same();
 
@@ -320,6 +323,7 @@ fn unplaced_b_g5_static_floats_and_simd() {
             map_sentinel(e, 0x0126_8000, 0x1000);
             vec![]
         })
+        .translation_calls_plainly(&[0x00ec_a9b8])
         .run()
         .assert_same();
 }

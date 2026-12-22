@@ -34,11 +34,6 @@ const INFO_LAST_UPDATE: u32 = 0x14;
 const VTABLE: u32 = 0x010b_e604;
 const RTTI: u32 = 0x0120_2688;
 const POINT_ZERO: u32 = 0x011f_426c;
-/// `NiPoint3::UnitCross` (`0053d1a0`), the point equality (`004390c0`), `NiTransform::Invert`
-/// (`004b4880`), the transform product (`0062c250`), the matrix-times-point (`004b4500`),
-/// `NiPoint3::Unitize` (`004a0c10`), `NiPoint3::Length` (`00457990`), `NiPoint3::operator*=`
-/// (`00439180`) and `NiPoint3::operator+=` (`0063c8a0`).
-const POINT_EQUALS: u32 = 0x0043_90c0;
 /// The square-root helper (`00ec6040`) and `_CIpow` (`00ec9b00`).
 const SQRT: u32 = 0x00ec_6040;
 const CI_POW: u32 = 0x00ec_9b00;
@@ -398,7 +393,18 @@ pub fn update(e: &mut Engine, this: Ptr, time: u32, data: Ptr) {
     if f32::from_bits(e.mem.u32(t + MAGNITUDE)) == 0.0 || e.mem.u16(d + DATA_ACTIVE) == 0 {
         return;
     }
-    if e.call(POINT_EQUALS, &args![t + DIRECTION, POINT_ZERO]).u8() != 0 {
+    if engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_90c0,
+        crate::cell_refs::multiboundmarkerdata::multi_bound_marker_data_extents_equal(
+            e,
+            crate::word_as(t + DIRECTION),
+            crate::word_as(POINT_ZERO)
+        )
+    ))
+    .u8()
+        != 0
+    {
         return;
     }
     if e.mem.u32(t + FIELD_OBJECT) == 0 {

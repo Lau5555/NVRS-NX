@@ -17,6 +17,7 @@
 
 use crate::scene;
 use crate::{crt, dispatch};
+use engine_core::args;
 use engine_core::prelude::*;
 use engine_core::typed_call;
 use engine_core::Ptr;
@@ -265,9 +266,6 @@ const DOUBLE_ZERO: u32 = 0x0101_2060;
 const SET_NODE_FLAG: u32 = 0x0045_0f90;
 /// Offset of that sub-object in the manager.
 const MANAGER_SUBOBJECT: u32 = 0x4c4;
-
-/// `InterfaceManager::Initialize` (Xbox PDB), `cdecl`: two words.
-const MANAGER_INITIALIZE: u32 = 0x0070_9fd0;
 /// Scope guard constructor (`00404eb0`, `thiscall`: 0xd, 1, file, line) and
 /// destructor (`00404ee0`); the guard is a 4-byte local.
 const SCOPE_GUARD_CTOR: u32 = 0x0040_4eb0;
@@ -287,22 +285,12 @@ const MENU_STATE_HIDDEN: u32 = 4;
 /// tabs last made visible (`0x1771`); the visibility functions write the id
 /// they show.
 const TRAIT_CURRENT_MENU: i32 = 0x1771;
-/// Takes the object and a tab number.
-/// `BSString::dtor` (`004037d0`) of the 8-byte string local.
-/// Message creation of the message menu (`007a8e60`): fifteen words, the
-/// seventh a `va_list`.
-const MESSAGE_CREATE: u32 = 0x007a_8e60;
 /// The byte the message-box loop of `00704010` waits on (`-1` until the
 /// callback `00704130` stores the button).
 const MESSAGE_RESULT: u32 = 0x0119_f349;
 /// `FaderManager::RemoveFader` (Xbox PDB) and the global holding the fader
 /// manager.
-const REMOVE_FADER: u32 = 0x0070_10e0;
 const FADER_MANAGER_GLOBAL: u32 = 0x011d_8804;
-/// `InterfaceManager::PopFromEnterStack` and `AddToEnterStack` (Xbox PDB),
-/// both on the manager.
-const POP_FROM_ENTER_STACK: u32 = 0x0071_4fd0;
-const ADD_TO_ENTER_STACK: u32 = 0x0071_4d90;
 const SPRINTF: u32 = 0x00ec_623a;
 /// `Controls::Poll` (Xbox PDB), on the controls object.
 /// Imports of the message pump: `PeekMessageA`, `TranslateMessage`,
@@ -370,7 +358,15 @@ pub fn interface_init(e: &mut Engine, flag: u8) {
             SCOPE_GUARD_CTOR,
             &args![guard, 0xdu32, 1u32, INTERFACE_SOURCE_NAME, 0xb0u32],
         );
-        e.call(MANAGER_INITIALIZE, &args![1u32, flag]);
+        engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0070_9fd0,
+            crate::interface::interface_manager::interface_manager_initialize(
+                e,
+                crate::word_as(1u32),
+                crate::word_as(flag)
+            )
+        );
         e.call(SCOPE_GUARD_DTOR, &args![guard]);
     });
 }
@@ -383,7 +379,15 @@ pub fn fn_007022c0(e: &mut Engine) {
             SCOPE_GUARD_CTOR,
             &args![guard, 0xdu32, 1u32, INTERFACE_SOURCE_NAME, 0xbdu32],
         );
-        e.call(MANAGER_INITIALIZE, &args![2u32, 1u32]);
+        engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0070_9fd0,
+            crate::interface::interface_manager::interface_manager_initialize(
+                e,
+                crate::word_as(2u32),
+                crate::word_as(1u32)
+            )
+        );
         e.call(SCOPE_GUARD_DTOR, &args![guard]);
     });
 }
@@ -623,7 +627,11 @@ pub fn fn_007027e0(e: &mut Engine) {
 /// When the manager is ready: `InterfaceManager::Idle` (Xbox PDB).
 pub fn fn_00702810(e: &mut Engine) {
     if let Some(manager) = ready_manager(e) {
-        e.call(0x0070_c4a0, &args![manager]);
+        engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0070_c4a0,
+            crate::interface::interface_manager::interface_manager_idle(e, crate::word_as(manager))
+        );
     }
 }
 
@@ -680,7 +688,16 @@ pub fn interface_click(e: &mut Engine, x: u32, y: u32) {
     let mut handled = false;
     if let Some(manager) = ready_manager(e) {
         if !movie_playing(e) {
-            e.call(0x0071_3fb0, &args![manager, x, y]);
+            engine_core::typed_call!(
+                crate::interface::FAMILY,
+                0x0071_3fb0,
+                crate::interface::interface_manager::fn_00713fb0(
+                    e,
+                    crate::word_as(manager),
+                    crate::word_as(x),
+                    crate::word_as(y)
+                )
+            );
             handled = true;
         }
     }
@@ -895,7 +912,16 @@ pub fn fn_00703060(e: &mut Engine, this: u32, value: u8) {
 /// When the manager is ready: `007151b0(manager, a, b)` with two floats.
 pub fn fn_00703080(e: &mut Engine, a: f32, b: f32) {
     if let Some(manager) = ready_manager(e) {
-        e.call(0x0071_51b0, &args![manager, a, b]);
+        engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0071_51b0,
+            crate::interface::interface_manager::fn_007151b0(
+                e,
+                crate::word_as(manager),
+                crate::word_as(a),
+                crate::word_as(b)
+            )
+        );
     }
 }
 
@@ -973,8 +999,8 @@ pub fn fn_007031e0(e: &mut Engine, reference: u32) {
         in_place::empty_string(e, text.addr());
         if reference != 0 {
             let form_id = e.mem.u32(reference.wrapping_add(0xc));
-            let name = e.call(0x0055_d520, &args![reference]).u32();
-            e.call(0x0040_6f60, &args![text, 0x0103_a1c8u32, name, form_id]);
+            let name = engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0055_d520, crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(reference)));
+            engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, 0x0103_a1c8u32, name, form_id]); words text, 0x0103_a1c8u32, name, form_id);
             let y = e.mem.i32(DEBUG_TEXT_Y);
             let characters = e.mem.u32(text.addr());
             let x: f32 = e.global(0x0103_a1c4);
@@ -1293,7 +1319,7 @@ pub fn interface_hide_menus(e: &mut Engine) {
 /// manager's method of the same name, when the manager is ready.
 pub fn interface_emergency_close_all_menus_and_break_stuff(e: &mut Engine) {
     if let Some(manager) = ready_manager(e) {
-        e.call(0x0071_4c60, &args![manager]);
+        engine_core::typed_call!(crate::interface::FAMILY, 0x0071_4c60, crate::interface::interface_manager::interface_manager_emergency_close_all_menus_and_break_stuff(e, crate::word_as(manager)));
     }
 }
 
@@ -1327,7 +1353,11 @@ pub fn fn_007038a0(e: &mut Engine) -> u32 {
 // Typed from 007038b0
 /// `Interface::SetEnemyActor` (Xbox PDB): `HUDMainMenu::SetEnemyActor`.
 pub fn interface_set_enemy_actor(e: &mut Engine, actor: u32) {
-    e.call(0x0077_3190, &args![actor]);
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0077_3190,
+        crate::interface::hud_main_menu::hud_main_menu_set_enemy_actor(e, crate::word_as(actor))
+    );
 }
 
 // Typed from 007038d0
@@ -1671,7 +1701,16 @@ pub fn interface_close_console(e: &mut Engine) {
             0x0071_d580,
             crate::interface::menu_console::menu_console_toggle_visible(e, crate::word_as(console))
         );
-        e.call(POP_FROM_ENTER_STACK, &args![manager, 3u32, 0u32]);
+        engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0071_4fd0,
+            crate::interface::interface_manager::interface_manager_pop_from_enter_stack(
+                e,
+                crate::word_as(manager),
+                crate::word_as(3u32),
+                crate::word_as(0u32)
+            )
+        );
     }
 }
 
@@ -1713,7 +1752,15 @@ pub fn interface_open_console(e: &mut Engine) {
         0x0071_d580,
         crate::interface::menu_console::menu_console_toggle_visible(e, crate::word_as(console))
     );
-    e.call(ADD_TO_ENTER_STACK, &args![manager, 3u32]);
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0071_4d90,
+        crate::interface::interface_manager::interface_manager_add_to_enter_stack(
+            e,
+            crate::word_as(manager),
+            crate::word_as(3u32)
+        )
+    );
 }
 
 /// Creates a message (`cdecl`, varargs): when the manager is ready,
@@ -1738,14 +1785,28 @@ pub fn show_message(
         return false;
     }
     with_va_list_cell(e, va, |e, list| {
-        e.call(
-            MESSAGE_CREATE,
-            &args![
-                arg0, arg1, arg2, 0u32, arg3, arg4, arg5, arg8, list, 1u32, -1i32, -1i32, 0.0f32,
-                arg6, arg7
-            ],
+        engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x007a_8e60,
+            crate::interface::messagemenu::fn_007a8e60(
+                e,
+                crate::word_as(arg0),
+                crate::word_as(arg1),
+                crate::word_as(arg2),
+                crate::word_as(0u32),
+                crate::word_as(arg3),
+                crate::word_as(arg4),
+                crate::word_as(arg5),
+                crate::word_as(arg8),
+                crate::word_as(list),
+                crate::word_as(1u32),
+                crate::word_as(-1i32),
+                crate::word_as(-1i32),
+                crate::word_as(0.0f32),
+                crate::word_as(arg6),
+                crate::word_as(arg7)
+            ); words arg0, arg1, arg2, 0u32, arg3, arg4, arg5, arg8, list, 1u32, -1i32, -1i32, 0.0f32, arg6, arg7
         )
-        .bool()
     })
 }
 
@@ -1798,14 +1859,28 @@ pub fn show_message_full(
         return false;
     }
     with_va_list_cell(e, va, |e, list| {
-        e.call(
-            MESSAGE_CREATE,
-            &args![
-                arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg9, list, 1u32, -1i32, -1i32, 0.0f32,
-                arg7, arg8
-            ],
+        engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x007a_8e60,
+            crate::interface::messagemenu::fn_007a8e60(
+                e,
+                crate::word_as(arg0),
+                crate::word_as(arg1),
+                crate::word_as(arg2),
+                crate::word_as(arg3),
+                crate::word_as(arg4),
+                crate::word_as(arg5),
+                crate::word_as(arg6),
+                crate::word_as(arg9),
+                crate::word_as(list),
+                crate::word_as(1u32),
+                crate::word_as(-1i32),
+                crate::word_as(-1i32),
+                crate::word_as(0.0f32),
+                crate::word_as(arg7),
+                crate::word_as(arg8)
+            ); words arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg9, list, 1u32, -1i32, -1i32, 0.0f32, arg7, arg8
         )
-        .bool()
     })
 }
 
@@ -1851,7 +1926,11 @@ pub fn interface_get_message_menu_result(e: &mut Engine) -> u8 {
 // Typed from 00703fd0
 /// `007aa5c0` (the message menu's), no arguments.
 pub fn fn_00703fd0(e: &mut Engine) {
-    e.call(0x007a_a5c0, &[]);
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x007a_a5c0,
+        crate::interface::messagemenu::fn_007aa5c0(e)
+    );
 }
 
 // Typed from 00703fe0
@@ -1889,30 +1968,35 @@ pub fn show_message_and_wait(
 ) -> u8 {
     e.mem.set_u8(MESSAGE_RESULT, 0xff);
     let fader_manager = e.global::<u32>(FADER_MANAGER_GLOBAL);
-    e.call(REMOVE_FADER, &args![fader_manager, 1u32, 1u32]);
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0070_10e0,
+        crate::interface::faders::remove(e, engine_core::Ptr::new(fader_manager), 1, true)
+    );
     let created = ready_manager(e).is_some()
         && with_va_list_cell(e, va, |e, list| {
-            e.call(
-                MESSAGE_CREATE,
-                &args![
-                    arg0,
-                    0u32,
-                    0u32,
-                    0u32,
-                    0x0070_4130u32,
-                    arg1,
-                    arg2,
-                    arg3,
-                    list,
-                    1u32,
-                    -1i32,
-                    -1i32,
-                    0.0f32,
-                    0.0f32,
-                    0.0f32
-                ],
+            engine_core::typed_call!(
+                crate::interface::FAMILY,
+                0x007a_8e60,
+                crate::interface::messagemenu::fn_007a8e60(
+                    e,
+                    crate::word_as(arg0),
+                    crate::word_as(0u32),
+                    crate::word_as(0u32),
+                    crate::word_as(0u32),
+                    crate::word_as(0x0070_4130u32),
+                    crate::word_as(arg1),
+                    crate::word_as(arg2),
+                    crate::word_as(arg3),
+                    crate::word_as(list),
+                    crate::word_as(1u32),
+                    crate::word_as(-1i32),
+                    crate::word_as(-1i32),
+                    crate::word_as(0.0f32),
+                    crate::word_as(0.0f32),
+                    crate::word_as(0.0f32)
+                ); words arg0, 0u32, 0u32, 0u32, 0x0070_4130u32, arg1, arg2, arg3, list, 1u32, -1i32, -1i32, 0.0f32, 0.0f32, 0.0f32
             )
-            .bool()
         });
     if !created {
         return 0;
@@ -2415,25 +2499,15 @@ const CONTAINER_MENU_FIELD: u32 = 0x80;
 const OWNER_GLOBAL: u32 = 0x011d_ea3c;
 /// Slot `0x100` of a reference (a getter answering a byte).
 const REFR_SLOT_100: u32 = 0x100;
-const RECIPE_MENU_CREATE: u32 = 0x0072_6ff0;
 /// `BSTimer::SetGlobalTimeMultiplier` (Xbox PDB) on the timer at
 /// `011f6394`: a float and a flag.
 const GLOBAL_TIMER: u32 = 0x011f_6394;
 /// The byte set while a dialog is open (`011d9514`).
 const IN_DIALOG_FLAG: u32 = 0x011d_9514;
-/// `HUDMainMenu::ShowSubtitle` (Xbox PDB) and `00775920`, on the HUD main menu.
-const HUD_SHOW_SUBTITLE: u32 = 0x0077_4fd0;
 /// `HUDMainMenu::SetRegionText` (Xbox PDB, `cdecl`): a pointer to a
 /// 0x10c-byte request (a word, a 260-byte text, a flag byte at `+0x108`).
 /// `StartMenu::Create(first, second)` (Xbox PDB, `cdecl`).
 const START_MENU_CREATE: u32 = 0x007c_b7d0;
-/// `SleepWaitMenu::Create` (`cdecl`, one word), `SleepWaitMenu::
-/// UpdateSleeping` (on the menu) and `SleepWaitMenu::Close` (Xbox PDB).
-const SLEEP_MENU_CREATE: u32 = 0x007b_fc30;
-const SLEEP_UPDATE_SLEEPING: u32 = 0x007c_0580;
-/// `VATSMenu::Create` and `VATSMenu::Close` (Xbox PDB).
-const VATS_MENU_CREATE: u32 = 0x007e_9200;
-const VATS_MENU_CLOSE: u32 = 0x007e_bd50;
 /// The pending menu kind (`011d8950`) and its argument (`011d8960`).
 const PENDING_MENU_KIND: u32 = 0x011d_8950;
 const PENDING_MENU_ARGUMENT: u32 = 0x011d_8960;
@@ -2441,7 +2515,6 @@ const PENDING_MENU_ARGUMENT: u32 = 0x011d_8960;
 const PENDING_RACE_SEX: u32 = 5;
 /// The counter `0043d4d0` finds on `011c3ea4`: its `+4`.
 const MENU_COUNTER: u32 = 0x011c_3ea8;
-const MANAGER_CALL_A: u32 = 0x0071_33f0;
 
 /// The menu of class `menu_id` cast to `target_type`: `GetMenuByClass`,
 /// `Tile::GetMenu` and `__RTDynamicCast`. 0 when there is no such menu or
@@ -2663,7 +2736,15 @@ pub fn fn_00704f80(e: &mut Engine, first: u32, second: u32) {
 /// `RecipeMenu::Create(a, b)` (`cdecl`) when the manager is ready.
 pub fn fn_00704fc0(e: &mut Engine, first: u32, second: u32) {
     if ready_manager(e).is_some() {
-        e.call(RECIPE_MENU_CREATE, &args![first, second]);
+        engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0072_6ff0,
+            crate::interface::recipemenu::recipe_menu_create(
+                e,
+                crate::word_as(first),
+                crate::word_as(second)
+            )
+        );
     }
 }
 
@@ -2795,12 +2876,22 @@ pub fn interface_show_subtitle(
         let hud = e.global::<u32>(in_place::HUD_MAIN_MENU);
         if ready_manager(e).is_some() && hud != 0 {
             let copy_b = u32::from(text_b.to_le_bytes()[0]);
-            e.call(
-                HUD_SHOW_SUBTITLE,
-                &args![
-                    hud, speaker, text_a, copy_b, text_c, position_a, position_b, position_c, word,
-                    flag
-                ],
+            engine_core::typed_call!(
+                crate::interface::FAMILY,
+                0x0077_4fd0,
+                crate::interface::hud_main_menu::hud_main_menu_show_subtitle(
+                    e,
+                    crate::word_as(hud),
+                    crate::word_as(speaker),
+                    crate::word_as(text_a),
+                    crate::word_as(copy_b),
+                    crate::word_as(text_c),
+                    crate::word_as(position_a),
+                    crate::word_as(position_b),
+                    crate::word_as(position_c),
+                    crate::word_as(word),
+                    crate::word_as(flag)
+                )
             );
         }
         e.call(SCOPE_GUARD_DTOR, &args![guard]);
@@ -2901,7 +2992,11 @@ pub fn interface_create_sleep_menu(e: &mut Engine, flag: u8) {
     if menu != 0 {
         e.vcall(menu, 0, &args![1u32]);
     }
-    e.call(SLEEP_MENU_CREATE, &args![flag]);
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x007b_fc30,
+        crate::interface::sleepwaitmenu::sleep_wait_menu_create(e, crate::word_as(flag))
+    );
 }
 
 // Typed from 007055c0
@@ -2932,7 +3027,11 @@ pub fn interface_create_vats_menu(e: &mut Engine) {
     if menu != 0 {
         e.vcall(menu, 0, &args![1u32]);
     }
-    e.call(VATS_MENU_CREATE, &[]);
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x007e_9200,
+        crate::interface::vatsmenu::vats_menu_create(e)
+    );
 }
 
 // Typed from 007056f0
@@ -2956,7 +3055,14 @@ pub fn interface_update_sleeping(e: &mut Engine) -> u8 {
     u8::from(
         ready_manager(e).is_some()
             && menu != 0
-            && e.call(SLEEP_UPDATE_SLEEPING, &args![menu]).bool(),
+            && engine_core::typed_call!(
+                crate::interface::FAMILY,
+                0x007c_0580,
+                crate::interface::sleepwaitmenu::sleep_wait_menu_update_sleeping(
+                    e,
+                    crate::word_as(menu)
+                )
+            ),
     )
 }
 
@@ -2974,7 +3080,11 @@ pub fn interface_close_vats_menu(e: &mut Engine) {
         return;
     }
     if menu_cast(e, MENU_VATS, VATS_MENU_TYPE) != 0 {
-        e.call(VATS_MENU_CLOSE, &[]);
+        engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x007e_bd50,
+            crate::interface::vatsmenu::vats_menu_close(e)
+        );
     }
 }
 
@@ -3082,7 +3192,11 @@ pub fn interface_get_pipboy(e: &mut Engine) -> u32 {
 /// `007133f0` on the manager when it is ready.
 pub fn fn_007059d0(e: &mut Engine) {
     if let Some(manager) = ready_manager(e) {
-        e.call(MANAGER_CALL_A, &args![manager]);
+        engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0071_33f0,
+            crate::interface::interface_manager::fn_007133f0(e, crate::word_as(manager))
+        );
     }
 }
 
@@ -3148,9 +3262,19 @@ pub fn fn_007052f0(
             } else {
                 value
             };
-            e.call(
-                HUD_SHOW_SUBTITLE_TIMED,
-                &args![hud, first, second, third, fourth, value.to_bits(), flag],
+            engine_core::typed_call!(
+                crate::interface::FAMILY,
+                0x0077_5380,
+                crate::interface::hud_main_menu::fn_00775380(
+                    e,
+                    crate::word_as(hud),
+                    crate::word_as(first),
+                    crate::word_as(second),
+                    crate::word_as(third),
+                    crate::word_as(fourth),
+                    crate::word_as(value.to_bits()),
+                    crate::word_as(flag)
+                )
             );
         }
         typed_call!(
@@ -3164,8 +3288,6 @@ pub fn fn_007052f0(
 
 /// The interface unit's source path string, which the scope guard is given.
 const INTERFACE_UNIT_PATH: u32 = 0x0106_eb78;
-/// `HUDMainMenu::ShowSubtitleTimed` (cdecl: the HUD, four words, the time's bits, a flag).
-const HUD_SHOW_SUBTITLE_TIMED: u32 = 0x0077_5380;
 
 /// This file's typed functions, by exe address.
 pub fn funcs() -> Vec<(u32, AbiFn)> {

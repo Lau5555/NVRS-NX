@@ -7,7 +7,6 @@ const NI_INTERSECTOR_VTABLE: u32 = 0x010f_1a84;
 const NO_CONTACT_FLOAT: u32 = 0x010f_1a7c;
 const TOUCHING_THRESHOLD: u32 = 0x0104_da4c;
 const ZERO_FLOAT: u32 = 0x0101_1d78;
-const POINTS_EQUAL: u32 = 0x0043_90c0;
 
 const FIELD_MAX_TIME: u32 = 0x04;
 const FIELD_TIME_STEP: u32 = 0x08;
@@ -137,7 +136,15 @@ pub fn find(e: &mut Engine, this: Ptr, velocity0: Ptr, velocity1: Ptr) {
         finish(e, base, INTERSECTION_TOUCH, 0, velocity0, velocity1);
         return;
     }
-    if e.call(POINTS_EQUAL, &args![velocity0, velocity1]).bool() {
+    if engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_90c0,
+        crate::cell_refs::multiboundmarkerdata::multi_bound_marker_data_extents_equal(
+            e,
+            crate::word_as(velocity0),
+            crate::word_as(velocity1)
+        )
+    ) {
         finish(e, base, INTERSECTION_NONE, no_contact, velocity0, velocity1);
         return;
     }

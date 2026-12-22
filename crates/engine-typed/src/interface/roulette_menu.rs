@@ -10,6 +10,7 @@
 use super::blackjack_menu::load_model;
 use crate::interface::interface_cpp::in_place as cpp_in_place;
 use crate::interface::interface_ranges::in_place;
+use engine_core::args;
 use engine_core::prelude::*;
 use engine_core::typed_call;
 use engine_core::Ptr;
@@ -110,9 +111,6 @@ const WHEEL_STEP: u32 = 0x0107_6360;
 const WHEEL_SCALE: u32 = 0x0102_3128;
 const IDENTITY_MATRIX: u32 = 0x011a_9448;
 const WHEEL_NODE_NAME: u32 = 0x0107_6348;
-/// `004a0c90` (`RET 4`: a rotation by an angle), `0043fa80` (`RET 4`: the rotation set) and
-/// `004aae30` (`cdecl`: a child by name).
-const ROTATION: u32 = 0x004a_0c90;
 const CAMERA_VALUE: u32 = 0x0103_0ff4;
 /// `BSAudio` (`00453a70`), `GetSoundHandleByName` (`00ad7550`, `RET 0xc`) and
 /// `BSSoundHandle::Play` (`00ad8830`, `RET 4`).
@@ -143,7 +141,6 @@ const LAST_STATE: u32 = 0x011a_081c;
 const SPIN_TIME: u32 = 0x011d_a904;
 const INVALID_SOUND_PLAYED: u32 = 0x011d_a900;
 const MOUSE: u32 = 0x00a2_39e0;
-const SCREEN_WIDTH: u32 = 0x0071_5d40;
 /// The idle's `double`s and `float`s: 1000.0 (`01017b70`), the stick dead zone
 /// (`010718f0`), the stick and mouse scales (`01029790`, `01020758`), 2.0 (`01011590`), the
 /// cursor speed (`01021f44`), the cursor limits (`010762f8`/`010762f0`,
@@ -169,8 +166,6 @@ const CURSOR_MAX_Y_SET: u32 = 0x0107_62d0;
 const PAYOUT_STEP: u32 = 0x0102_90b0;
 const GET_PICK_UP_SOUND_NAME: u32 = 0x008a_dcf0;
 const SHOW_MESSAGE_FN: u32 = 0x0070_52f0;
-/// The `BSString` helpers: destroy (`004037d0`) and format (`00406f60`, `cdecl`).
-const STRING_FORMAT: u32 = 0x0040_6f60;
 /// The message box's icon (`01049638`) and the float it is given (`010162c0`).
 const MESSAGE_ICON: u32 = 0x0104_9638;
 const MESSAGE_VALUE: u32 = 0x0101_62c0;
@@ -208,14 +203,6 @@ const CONTROLLER_RTTI: u32 = 0x011f_36ac;
 const SEQUENCE_NAME_A: u32 = 0x0107_603c;
 const SEQUENCE_NAME_B: u32 = 0x0107_6034;
 const SEQUENCE_NAME_C: u32 = 0x0107_602c;
-/// `ModelLoader::LoadFile` (`00447080`, `RET 0x18`), `NiObject::Clone` (`00a5d680`), the
-/// Gamebryo allocation (`00aa13e0`, `cdecl`), the node constructor (`00a5ecb0`, `RET 4`),
-/// `NiObjectNET::GetController` (`00a5c570`, `RET 4`), the bound's radius (`0084d030`,
-/// `ST0`), `NiControllerManager::GetSequenceByName`-like `0047a520` (`RET 4`),
-/// `NiControllerManager::DeactivateAll` (`0048fef0`, `RET 4`), `NiTimeController::StartAnimations`
-/// (`00a6d2d0`, `cdecl`), `ShadowSceneNode::AddAllLightsFromNode_Recurse` (`00b5ca70`,
-/// `RET 8`) and the slot machine's camera maker (`007c2180`, `thiscall`).
-const SEQUENCE_BY_NAME: u32 = 0x0047_a520;
 
 /// The raised geometry height (`0101e2bc`) and the light radius scale (`0101db80`).
 const RAISED_HEIGHT: u32 = 0x0101_e2bc;
@@ -276,9 +263,6 @@ const SOUND_SPIN: u32 = 0x0107_6310;
 const SOUND_WIN: u32 = 0x0107_6300;
 const SOUND_INVALID: u32 = 0x0107_62ac;
 const SOUND_REFUSE: u32 = 0x0102_5cc4;
-/// `004bc1f0` (`RET 0xc`, three floats: a node's local translation) and `00a59c60` (`RET 4`:
-/// the translation from a point).
-const SET_TRANSLATE: u32 = 0x004b_c1f0;
 /// Paths (`.rdata`): the grid and cursor models and the shadow suffix.
 const GRID_MODEL_PATH: u32 = 0x0107_5fc4;
 const CURSOR_MODEL_PATH: u32 = 0x0107_5ff8;
@@ -309,7 +293,7 @@ fn casino_model_path(e: &mut Engine, index: u32) -> u32 {
 }
 
 /// `0045a5e0(path)` on the loader at `011c3b3c`.
-fn release_model(e: &mut Engine, path: u32) {
+pub(crate) fn release_model(e: &mut Engine, path: u32) {
     let loader = e.global::<u32>(MODEL_LOADER);
     typed_call!(
         crate::cell_refs::FAMILY,
@@ -320,7 +304,17 @@ fn release_model(e: &mut Engine, path: u32) {
 
 /// `004bc1f0(x, y, z)` on a node (its local translation).
 fn set_translate(e: &mut Engine, node: u32, x: u32, y: u32, z: u32) {
-    e.call(SET_TRANSLATE, &args![node, x, y, z]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004b_c1f0,
+        crate::forms::run_004baf10::fn_004bc1f0(
+            e,
+            crate::word_as(node),
+            crate::word_as(x),
+            crate::word_as(y),
+            crate::word_as(z)
+        )
+    );
 }
 
 /// The model node moved to the origin: a point from (0.0, 0, 0) (`0043d410`) given to
@@ -953,7 +947,15 @@ pub fn roulette_menu_shift_wheel_texture(e: &mut Engine, this: Ptr, number: u32)
             let value = e.global::<u32>(IDENTITY_MATRIX + 4 * word);
             e.mem.set_u32(matrix.addr() + 4 * word, value);
         }
-        e.call(ROTATION, &args![matrix, x87_quiet_bits(angle)]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_0c90,
+            crate::cell_refs::bgsdecalmanager::fn_004a0c90(
+                e,
+                crate::word_as(matrix),
+                crate::word_as(x87_quiet_bits(angle))
+            )
+        );
         let table = e.mem.u32(base.wrapping_add(TABLE_GEOMETRY));
         let wheel = typed_call!(
             crate::dispatch::FAMILY,
@@ -1826,7 +1828,12 @@ fn input(e: &Engine) -> u32 {
 /// call's `ST0` kept as a `double`).
 fn mouse_axis(e: &mut Engine, value: i32) -> u32 {
     let value = f64::from(value);
-    let width = e.call(SCREEN_WIDTH, &args![]).f64();
+    let width = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0071_5d40,
+        crate::interface::interface_manager::interface_manager_get_screen_width(e)
+    ))
+    .f64();
     let other = f64::from(typed_call!(
         crate::interface::FAMILY,
         0x0070_6e50,
@@ -1918,17 +1925,7 @@ fn idle_closing(e: &mut Engine, this: Ptr) {
                 crate::forms::methods::tes_full_name_get_full_name(e, crate::word_as(item))
             )
             .addr();
-            e.call(
-                STRING_FORMAT,
-                &[
-                    text.addr(),
-                    LOST_FORMAT,
-                    difference.wrapping_neg() as u32,
-                    name,
-                    middle,
-                    last,
-                ],
-            );
+            engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text.addr(), LOST_FORMAT, difference.wrapping_neg() as u32, name, middle, last]); words text.addr(), LOST_FORMAT, difference.wrapping_neg() as u32, name, middle, last);
             let casino = e.global::<u32>(CASINO);
             let item = typed_call!(
                 crate::interface::FAMILY,
@@ -1992,18 +1989,7 @@ fn idle_closing(e: &mut Engine, this: Ptr) {
                         crate::forms::methods::tes_full_name_get_full_name(e, crate::word_as(item))
                     )
                     .addr();
-                    e.call(
-                        STRING_FORMAT,
-                        &[
-                            text.addr(),
-                            WON_FORMAT,
-                            difference as u32,
-                            name,
-                            third,
-                            fourth,
-                            last,
-                        ],
-                    );
+                    engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text.addr(), WON_FORMAT, difference as u32, name, third, fourth, last]); words text.addr(), WON_FORMAT, difference as u32, name, third, fourth, last);
                     let casino = e.global::<u32>(CASINO);
                     let item = typed_call!(
                         crate::interface::FAMILY,
@@ -2881,7 +2867,15 @@ pub fn roulette_menu_prepare_3d_elements(e: &mut Engine, this: Ptr) {
                 )
                 .addr();
                 let manager = e.mem.u32(base.wrapping_add(TABLE_ANIM_MANAGER));
-                let sequence = e.call(SEQUENCE_BY_NAME, &args![manager, made]).u32();
+                let sequence = engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0047_a520,
+                    crate::forms::bgsopencloseform::fn_0047a520(
+                        e,
+                        crate::word_as(manager),
+                        crate::word_as(made)
+                    )
+                );
                 e.mem.set_u32(
                     base.wrapping_add(TABLE_ANIMATIONS + 4 * super::word(index)),
                     sequence,

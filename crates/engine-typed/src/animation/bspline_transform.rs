@@ -75,7 +75,6 @@ const BINARY_STREAM_WRITE: u32 = 0xc;
 /// `NiGetViewerString` (`00a7d330`), `NiGetViewerString_ov8` (`00a7d510`) and the
 /// viewer-string array's grow (`0096ad30`) and store (`0096ae90`).
 const NI_GET_VIEWER_STRING_VALUE: u32 = 0x00a7_d510;
-const STRINGS_GROW: u32 = 0x0096_ad30;
 const STRINGS_SET_AT: u32 = 0x0096_ae90;
 /// The class's `NiRTTI` record (`011f3fe4`, its first word the name pointer) and the labels
 /// `"m_kTransCPHandle"` (`010996bc`), `"m_kRotCPHandle"` (`010996ac`) and `"m_kScaleCPHandle"`
@@ -539,11 +538,19 @@ pub fn load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
 
 /// Appends `text` to the viewer-string array at `strings` (grown by its step when full), through
 /// a stack word holding it.
-fn add_viewer_string(e: &mut Engine, strings: u32, text: u32) {
+pub(crate) fn add_viewer_string(e: &mut Engine, strings: u32, text: u32) {
     let size = u32::from(e.mem.u16(strings.wrapping_add(0xa)));
     if size >= u32::from(e.mem.u16(strings.wrapping_add(8))) {
         let step = u32::from(e.mem.u16(strings.wrapping_add(0xe)));
-        e.call(STRINGS_GROW, &args![strings, step + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step + size)
+            )
+        );
     }
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), text);

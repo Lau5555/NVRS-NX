@@ -40,9 +40,6 @@ const SLOT_ON_VISIBLE: u32 = 0xd4;
 const SLOT_PURGE_RENDERER_DATA: u32 = 0xd8;
 /// The RTTI record whose class name the viewer strings add (`011f5f64`).
 const VIEWER_NAME_RTTI: u32 = 0x011f_5f64;
-/// `NiGetViewerString` (`00a7d330`), and the `NiTArray<char *>` resize (`0096ad30`) and
-/// `SetAt` (`0096ae90`).
-const STRING_ARRAY_SET_SIZE: u32 = 0x0096_ad30;
 
 /// The object the meshes forward to (model data +0xb8, then its +0x70).
 fn mesh_data(e: &Engine, this: Ptr<NiParticleMeshes>) -> u32 {
@@ -305,7 +302,15 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr<NiParticleMeshes>, strings: 
     let index = u32::from(e.mem.u16(list + 0xa));
     if index >= u32::from(e.mem.u16(list + 8)) {
         let grow = u32::from(e.mem.u16(list + 0xe));
-        e.call(STRING_ARRAY_SET_SIZE, &args![strings, grow + index]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(grow + index)
+            )
+        );
     }
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), text);

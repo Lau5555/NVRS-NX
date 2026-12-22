@@ -70,7 +70,6 @@ const QUATERNION_FROM_ROTATION: u32 = 0x00a6_df40;
 /// `NiGetViewerString` and `NiGetViewerString_ov6`, the viewer-string array's growth and store,
 /// and the `"m_usNumInterps"` text.
 const GET_VIEWER_STRING_OV6: u32 = 0x00a7_d490;
-const VIEWER_STRINGS_GROW: u32 = 0x0096_ad30;
 const VIEWER_STRINGS_SET_AT: u32 = 0x0096_ae90;
 const TEXT_NUM_INTERPS: u32 = 0x0109_652c;
 /// The class's `NiRTTI` record.
@@ -150,7 +149,15 @@ fn append_viewer_string(e: &mut Engine, strings: u32, text: u32) {
     let size = u32::from(e.mem.u16(strings.wrapping_add(0xa)));
     if size >= u32::from(e.mem.u16(strings.wrapping_add(8))) {
         let step = u32::from(e.mem.u16(strings.wrapping_add(0xe)));
-        e.call(VIEWER_STRINGS_GROW, &args![strings, step + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step + size)
+            )
+        );
     }
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), text);

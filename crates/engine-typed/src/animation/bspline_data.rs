@@ -10,6 +10,7 @@
 //! **Floats.** None: these functions move words and compare counts; the control points' floats
 //! are only ever copied as bytes, so both threads' x87 precision gives the same words.
 
+use crate::animation::bspline_color::push_viewer_string;
 use crate::image;
 use engine_core::ptr::Ptr;
 use engine_core::{args, Engine};
@@ -37,10 +38,6 @@ const OBJECT_SIZE: u32 = 0x18;
 const OBJECT_SAVE_BINARY: u32 = 0x00a8_9af0;
 /// `NiGetViewerString` (`cdecl`, the text) and its unsigned overload (`cdecl`, name, value).
 const NI_GET_VIEWER_STRING_UNSIGNED: u32 = 0x00a7_d510;
-/// The viewer-string array's grow (`0096ad30`, `thiscall` (array, new capacity)) and store
-/// (`0096ae90`, `thiscall` (array, index, address of the string)).
-const STRINGS_GROW: u32 = 0x0096_ad30;
-const STRINGS_SET_AT: u32 = 0x0096_ae90;
 /// `"m_uiControlPointCount"` and `"m_uiCompactControlPointCount"`.
 const NAME_CONTROL_POINT_COUNT: u32 = 0x0109_9f08;
 const NAME_COMPACT_CONTROL_POINT_COUNT: u32 = 0x0109_9ee8;
@@ -227,21 +224,6 @@ pub fn save_binary(e: &mut Engine, this: Ptr<NiBSplineData>, stream: Ptr) {
         let compact = e.get(this, NiBSplineData::m_pasCompactControlPoints);
         stream_write(e, stream, compact, count.wrapping_add(count), 2);
     }
-}
-
-/// Appends `text` to a viewer-string array as the exe's inlined `Add` does: when the 16-bit
-/// size (+0xA) has reached the capacity (+8) the array grows to the step (+0xE) plus the size,
-/// then the string is stored at the old size (through a stack slot holding it).
-fn push_viewer_string(e: &mut Engine, strings: Ptr, text: u32) {
-    let size = u32::from(e.mem.u16(strings.addr().wrapping_add(0xa)));
-    if size >= u32::from(e.mem.u16(strings.addr().wrapping_add(8))) {
-        let step = u32::from(e.mem.u16(strings.addr().wrapping_add(0xe)));
-        e.call(STRINGS_GROW, &args![strings, step + size]);
-    }
-    e.with_stack(4, |e, slot| {
-        e.mem.set_u32(slot.addr(), text);
-        e.call(STRINGS_SET_AT, &args![strings, size, slot]);
-    });
 }
 
 // Typed from 00a52a20

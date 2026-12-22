@@ -6,6 +6,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 layout! {
     /// `MobileObject` (Xbox PDB), 0x88 bytes on PC after the TESForm size
@@ -1795,10 +1796,10 @@ pub fn mobile_object_set_heading(e: &mut Engine, this: Ptr<MobileObject>, angle:
     if e.vcall(this.addr(), 0x100, &args![]).bool() && e.call(0x0087_eeb0, &args![this]).bool() {
         heading = ((heading as f64) - (e.mem.f32(this.addr() + 0x2c) as f64)) as f32;
         while (heading as f64) < e.global::<f64>(0x0101_ff58) {
-            heading = ((heading as f64) + e.global::<f64>(0x0101_ff48)) as f32;
+            heading = (x87_step(heading as f64) + e.global::<f64>(0x0101_ff48)).single();
         }
         while (heading as f64) >= e.global::<f64>(0x0101_ff40) {
-            heading = ((heading as f64) - e.global::<f64>(0x0101_ff48)) as f32;
+            heading = (x87_step(heading as f64) - e.global::<f64>(0x0101_ff48)).single();
         }
         e.call(0x0057_57a0, &args![this, quiet_f32(heading)]);
     } else {
@@ -1822,7 +1823,7 @@ pub fn fn_00931cc0(e: &mut Engine, this: Ptr<MobileObject>, other: Ptr) {
 /// Adds an angle to the virtual heading getter and sets the result.
 pub fn fn_00931d30(e: &mut Engine, this: Ptr<MobileObject>, increment: f32) {
     let heading = e.vcall(this.addr(), 0x2bc, &args![0u32]).f64();
-    let updated = (heading + increment as f64) as f32;
+    let updated = (x87_step(heading) + increment as f64).single();
     e.vcall(this.addr(), 0x2c4, &args![updated]);
 }
 
@@ -1842,8 +1843,9 @@ pub fn mobile_object_set_looking(e: &mut Engine, this: Ptr<MobileObject>, angle:
         let state = e.vcall(this.addr(), 0x214, &args![]).i32();
         if (1..=5).contains(&state) {
             let limit = e.call(0x0040_3e20, &args![0x011c_d8ccu32]).ptr::<u8>();
-            upper =
-                ((quiet_f32(e.mem.f32(limit.addr())) as f64) * e.global::<f64>(0x0102_3128)) as f32;
+            upper = (x87_step(quiet_f32(e.mem.f32(limit.addr())) as f64)
+                * e.global::<f64>(0x0102_3128))
+            .single();
         }
     }
     let lower = e.global::<f64>(0x0108_a7f0);
@@ -1861,7 +1863,10 @@ pub fn mobile_object_set_looking(e: &mut Engine, this: Ptr<MobileObject>, angle:
 /// Adds to the current looking angle, then applies the usual clamp.
 pub fn fn_00931e50(e: &mut Engine, this: Ptr<MobileObject>, increment: f32) {
     let angle = e.call(0x0093_1d70, &args![this]).f64();
-    e.call(0x0093_1d90, &args![this, (angle + increment as f64) as f32]);
+    e.call(
+        0x0093_1d90,
+        &args![this, (x87_step(angle) + increment as f64).single()],
+    );
 }
 
 // Translated from 00931e80 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2109,7 +2114,7 @@ pub fn mobile_object_finish_init_load_game(
         if can_demote {
             e.vcall(this.addr(), 0x248, &args![]);
             let hour = e.call(0x0086_7da0, &args![0x011d_e7b8u32]).f64();
-            let elapsed = (hour - e.global::<f64>(0x0101_1588)) as f32;
+            let elapsed = (x87_step(hour) - e.global::<f64>(0x0101_1588)).single();
             let process = e.get(this, MobileObject::pCurrentProcess);
             e.call(0x0069_3d50, &args![process, elapsed]);
             e.call(0x0096_f400, &args![0x011e_0e80u32, this]);
@@ -2350,7 +2355,7 @@ pub fn fn_00932d60(e: &mut Engine, this: Ptr<MobileObject>, buffer: Ptr) {
                             &args![],
                         );
                         let hour = e.call(0x0086_7da0, &args![0x011d_e7b8u32]).f64();
-                        let elapsed = (hour - e.global::<f64>(0x0101_1588)) as f32;
+                        let elapsed = (x87_step(hour) - e.global::<f64>(0x0101_1588)).single();
                         let process = e.get(this, MobileObject::pCurrentProcess);
                         e.call(0x0069_3d50, &args![process, elapsed]);
                         e.call(0x0096_f400, &args![0x011e_0e80u32, this]);
@@ -3320,7 +3325,7 @@ pub fn fn_009344d0(
                 if !lip.is_null() {
                     let frames = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, lip));
                     let divisor: f64 = e.global(0x0101_db88);
-                    lip_time = (frames as f64 / divisor) as f32;
+                    lip_time = (x87_step(frames as f64) / divisor).single();
                     let interval: f32 = e.global(0x0101_df44);
                     e.call(0x004d_5930, &args![lip, follow_object, quiet_f32(interval)]);
                 }
@@ -3397,7 +3402,7 @@ pub fn fn_009344d0(
                 } else {
                     let setting = e.call(0x0040_3e20, &args![0x011e_060cu32]).u32();
                     let factor: f64 = e.global(0x0101_7a40);
-                    let attenuation_float = e.mem.f32(setting) as f64 * factor;
+                    let attenuation_float = (x87_step(e.mem.f32(setting) as f64) * factor).value();
                     let attenuation = e.call(0x00ec_62c0, &args![attenuation_float]).u32();
                     e.call(0x00ad_89b0, &args![output, attenuation]);
                 }
@@ -3405,23 +3410,25 @@ pub fn fn_009344d0(
                     let first = e.call(0x004d_5a90, &args![lip]).f64();
                     let second = e.call(0x008a_2d20, &args![]).f64();
                     let thousand: f64 = e.global(0x0101_7b70);
-                    let delay = ((first + second) * thousand) as f32;
+                    let delay = ((x87_step(first) + second) * thousand).single();
                     let delay_ms = e.call(0x00ec_62c0, &args![delay as f64]).u32();
                     e.call(0x00ad_8870, &args![output, delay_ms, 0u32]);
                     let first = e.call(0x004d_5a90, &args![lip]).f64();
                     let second = e.call(0x008a_2d20, &args![]).f64();
-                    let mut duration = (first + second) as f32;
+                    let mut duration = (x87_step(first) + second).single();
                     let zero: f64 = e.global(0x0101_2060);
                     if (lip_time as f64) > zero {
                         duration = (duration as f64 + lip_time as f64) as f32;
                     } else if e.call(0x00ad_8b30, &args![output]).u32() != 0 {
                         let milliseconds = e.call(0x00ad_8b30, &args![output]).i32();
                         let divisor: f64 = e.global(0x0101_7b70);
-                        duration = (milliseconds as f64 / divisor + duration as f64) as f32;
+                        duration =
+                            (x87_step(milliseconds as f64) / divisor + duration as f64).single();
                     } else {
                         let setting = e.call(0x0040_3e20, &args![0x011c_d0bcu32]).u32();
-                        duration = (e.mem.f32(setting) as f64 * duration_scale as f64
-                            + duration as f64) as f32;
+                        duration = (x87_step(e.mem.f32(setting) as f64) * duration_scale as f64
+                            + duration as f64)
+                            .single();
                     }
                     let process = typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, this))
                         .into_ret()
@@ -3790,9 +3797,9 @@ pub fn fn_00935820(
             e.call(0x0043_9ef0, &args![origin, difference, target]);
             let elevation = e.mem.f32(origin.addr() + 8);
             let band: f64 = e.global(0x0101_db88);
-            let below = (elevation as f64 - band) as f32;
+            let below = (x87_step(elevation as f64) - band).single();
             let above_offset: f32 = e.global(0x0101_e704);
-            let above = (elevation as f64 + above_offset as f64 + band) as f32;
+            let above = (x87_step(elevation as f64) + above_offset as f64 + band).single();
             let target_z = e.mem.f32(target.addr() + 8);
             if (below as f64) < target_z as f64 && (target_z as f64) < above as f64 {
                 e.mem.set_f32(difference.addr() + 8, 0.0);
@@ -4062,7 +4069,7 @@ fn dialogue_face_action(
     } else {
         let converted = e.call(0x0065_3cf0, &args![node]).u32();
         let divisor: f64 = e.global(0x0101_7a40);
-        let fraction = ((amount as f64) / divisor) as f32;
+        let fraction = (x87_step(amount as f64) / divisor).single();
         e.vcall(face, 0x114, &args![converted, quiet_f32(fraction)]);
     }
 }
@@ -4425,7 +4432,7 @@ pub fn fn_00936b20(e: &mut Engine, this: Ptr<MobileObject>, _unused_1: u32) {
     e.vcall(refreshed_activator.addr(), 0x1e0, &args![]);
     let clock = e.call(0x0082_5c00, &args![0x011f_6394u32]).u32();
     let divisor: f64 = e.global(0x0101_7b70);
-    let seconds = (clock as f64 / divisor) as f32;
+    let seconds = (x87_step(clock as f64) / divisor).single();
     e.with_stack(12, |e, temporary| {
         e.call(
             0x0043_d410,

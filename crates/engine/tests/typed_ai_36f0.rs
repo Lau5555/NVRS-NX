@@ -604,6 +604,7 @@ fn grenade_update() {
         .goes_by_address(&[0x00c6_a3d0])
         .goes_by_address(&[0x004e_75d0])
         .goes_by_address(&[0x00ad_8830])
+        .goes_by_address(&[0x0057_5830])
         .run()
         .assert_same();
 }
@@ -701,6 +702,7 @@ fn grenade_impact() {
         vec![this, target_word, 2, 3, 4, 5, 6]
     })
     .goes_by_address(&[0x004b_4d50])
+    .goes_by_address(&[0x0062_b8d0])
     .run()
     .assert_same();
 }
@@ -753,6 +755,7 @@ fn bounce_grenade() {
             e.register(SHOOTER, |_, _| ret(0x55));
             e.register(SHOOTER_VALUE_A, |_, _| st0(3.0));
             e.register(SHOOTER_VALUE_B, |_, _| st0(2.0));
+            e.register_double(0x0062_b8d0, |_, _| Ret::default());
             stub(
                 e,
                 &[
@@ -763,7 +766,6 @@ fn bounce_grenade() {
                     0x0043_9f50,
                     0x0043_9180,
                     0x0052_5340,
-                    0x0062_b8d0,
                 ],
             );
             let this = object(e, &[(0x1d0, 0x71d0)]);
@@ -775,6 +777,7 @@ fn bounce_grenade() {
         .goes_by_address(&[0x0052_5340])
         .goes_by_address(&[0x00c6_9f50])
         .goes_by_address(&[0x0043_9f50])
+        .goes_by_address(&[0x0062_b8d0])
         .run()
         .assert_same();
 }
@@ -798,6 +801,7 @@ fn contact_callback() {
     .goes_by_address(&[ARRAY_COUNT, NODE_ITEM, NODE_NEXT])
     .goes_by_address(&[0x0043_9180, 0x0045_8620, 0x0046_0140, 0x0056_f930])
     .goes_by_address(&[0x004b_59f0, 0x004b_5a20])
+    .goes_by_address(&[0x0062_4020])
     .inputs(&[Input::Flag, Input::Flag])
     .setup(|e, case| {
         constants(e);
@@ -851,6 +855,7 @@ fn contact_report() {
     ))
     .goes_by_address(&[0x0046_0140, 0x0056_f930, 0x0081_0660])
     .inputs(&[Input::Of(&[0, 1])])
+    .goes_by_address(&[0x0062_1a90])
     .setup(|e, case| {
         let argument = case.word(0);
         e.register(CONTACT_NODE, |_, a| ret(a[0] + 1));
@@ -1007,6 +1012,7 @@ fn ray_test() {
         .goes_by_address(&[0x0052_4ac0])
         .goes_by_address(&[0x0043_9f50])
         .control_words(ROUNDING_BY_THREAD)
+        .goes_by_address(&[0x004a_0c90, 0x004a_3c20, 0x004a_3da0])
         .run()
         .assert_same();
 }

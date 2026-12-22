@@ -91,7 +91,6 @@ const AUDIO_GET_SOUND_HANDLE_BY_NAME: u32 = 0x00ad_7550;
 /// `Interface::IsTopMenuID` (`00702450`, `cdecl`, one word) and
 /// `InterfaceManager::PlayMenuSound` (`00717280`, `cdecl`, one word).
 const IS_TOP_MENU_ID: u32 = 0x0070_2450;
-const PLAY_MENU_SOUND: u32 = 0x0071_7280;
 /// The object at `011ddf38` and its test (`0042ce10`, `thiscall`, a byte), and
 /// `ProcessLists::Update3DAfterResting` (`00975d10`) on the process lists (`011e0e80`).
 const FLAGGED_OBJECT: u32 = 0x011d_df38;
@@ -108,12 +107,6 @@ const TYPE_TESTOPIC: u32 = 0x0118_4720;
 const DO_USE_STIM: u32 = 0x0075_6490;
 /// The bounded formatter (`00406d00`, `cdecl`: buffer, size, format, ...).
 const FORMAT_STRING: u32 = 0x0040_6d00;
-/// `TESTopic::GetMatchingInfo` (`0061a720`, two words), `TESTopicInfo::GetResultScript`
-/// (`0061eb60`, one word), `00500940` (the script's data), the companion's extra list
-/// (`005d43c0`), `ExtraDataList::GetScriptLocals` (`00418830`) and `Script::Run`
-/// (`005ac1e0`, four words).
-const TOPIC_GET_MATCHING_INFO: u32 = 0x0061_a720;
-const INFO_GET_RESULT_SCRIPT: u32 = 0x0061_eb60;
 const SCRIPT_RUN: u32 = 0x005a_c1e0;
 const DIALOGUE_ITEM_GET_CURRENT_RESPONSE: u32 = 0x0083_c820;
 const ACTOR_SPEECH_HANDLE: u32 = 0x0093_3150;
@@ -594,7 +587,14 @@ pub fn companion_wheel_menu_do_click(
             true
         }
         11 => {
-            e.call(PLAY_MENU_SOUND, &args![1u32]);
+            engine_core::typed_call!(
+                crate::interface::FAMILY,
+                0x0071_7280,
+                crate::interface::interface_manager_p2::interface_manager_play_menu_sound(
+                    e,
+                    crate::word_as(1u32)
+                )
+            );
             typed_call!(super::FAMILY, 0x0075_5270, companion_wheel_menu_close(e, 1));
             return;
         }
@@ -607,7 +607,14 @@ pub fn companion_wheel_menu_do_click(
             companion_wheel_menu_set_button_as_highlighted(e, this, id, 1)
         );
     }
-    e.call(PLAY_MENU_SOUND, &args![1u32]);
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0071_7280,
+        crate::interface::interface_manager_p2::interface_manager_play_menu_sound(
+            e,
+            crate::word_as(1u32)
+        )
+    );
 }
 
 // Typed from 00755660
@@ -1296,8 +1303,16 @@ pub fn companion_wheel_menu_play_reactivity_bark(
     let player: u32 = e.global(PLAYER);
     let companion = e.mem.u32(base + 0x68);
     let info = if topic != 0 {
-        e.call(TOPIC_GET_MATCHING_INFO, &args![topic, companion, player])
-            .u32()
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0061_a720,
+            crate::forms::operations::matching_info(
+                e,
+                crate::word_as(topic),
+                crate::word_as(companion),
+                crate::word_as(player)
+            )
+        )
     } else {
         0
     };
@@ -1415,8 +1430,16 @@ pub fn companion_wheel_menu_run_follower_command_script(
     let player: u32 = e.global(PLAYER);
     let companion = e.mem.u32(base + 0x68);
     let info = if topic != 0 {
-        e.call(TOPIC_GET_MATCHING_INFO, &args![topic, companion, player])
-            .u32()
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0061_a720,
+            crate::forms::operations::matching_info(
+                e,
+                crate::word_as(topic),
+                crate::word_as(companion),
+                crate::word_as(player)
+            )
+        )
     } else {
         0
     };
@@ -1424,7 +1447,11 @@ pub fn companion_wheel_menu_run_follower_command_script(
         return;
     }
     for which in [0u32, 1] {
-        let script = e.call(INFO_GET_RESULT_SCRIPT, &args![info, which]).u32();
+        let script = engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0061_eb60,
+            crate::forms::topic_info::result_script(e, crate::word_as(info), crate::word_as(which))
+        );
         if script == 0 {
             continue;
         }
@@ -1549,11 +1576,6 @@ pub fn companion_wheel_menu_display_companion_wheel_subtitle(
 /// `VATS::QuitVATSPlayback` (`009c8950`, two words, on `011f2250`) and
 /// `Interface::QueueMenuCreate` (`00709470`, `cdecl`, six words).
 const VATS: u32 = 0x011f_2250;
-const VATS_QUIT_PLAYBACK: u32 = 0x009c_8950;
-/// The item's `0084e3a0` object and its `00619df0` (a byte), `DialogueItem::NextResponse`
-/// (`0083c7e0`), the speaker's `0057b7c0` (three words) and the item's deleting destructor
-/// (`005c90d0`, one word).
-const REFERENCE_NAME: u32 = 0x0055_d520;
 const SPRINTF: u32 = 0x00ec_623a;
 const SHOW_MESSAGE: u32 = 0x0070_52f0;
 const MESSAGE_SETTING: u32 = 0x011c_f594;
@@ -1622,7 +1644,16 @@ fn package_word_free(e: &mut Engine, package: u32) -> bool {
 /// The dialogue menu queued for `target` (`VATS::QuitVATSPlayback(0, 0)`, then
 /// `Interface::QueueMenuCreate(4, target, word, 0, 1, 0)`).
 fn queue_dialogue(e: &mut Engine, target: u32, word: u32) {
-    e.call(VATS_QUIT_PLAYBACK, &args![VATS, 0u32, 0u32]);
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x009c_8950,
+        crate::ai::vats::vats_quit_vats_playback(
+            e,
+            crate::word_as(VATS),
+            crate::word_as(0u32),
+            crate::word_as(0u32)
+        )
+    );
     typed_call!(crate::interface::FAMILY, 0x0070_9470, crate::interface::interface_cpp_p2::interface_queue_menu_create(e, 4u32, crate::word_as(target), crate::word_as(word), 0u32, 1u32); words 4u32, target, word, 0u32, 1u32; unused 0u32);
 }
 
@@ -1734,7 +1765,11 @@ fn fallback_message(e: &mut Engine, companion: u32, speaker: u32) {
         return;
     }
     let text = setting_string(e, MESSAGE_SETTING);
-    let name = e.call(REFERENCE_NAME, &args![companion]).u32();
+    let name = engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0055_d520,
+        crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(companion))
+    );
     e.with_stack(0xc8, |e, buffer| {
         e.call(SPRINTF, &args![buffer, TWO_STRINGS_FORMAT, name, text]);
         let seconds = x87_quiet_bits(e.mem.u32(MESSAGE_SECONDS));

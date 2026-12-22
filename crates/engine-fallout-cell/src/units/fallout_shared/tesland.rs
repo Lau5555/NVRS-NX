@@ -85,6 +85,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 // ---- Data of the exe ------------------------------------------------------
 
@@ -1014,7 +1015,7 @@ pub fn tes_object_land_initialize_statics(e: &mut Engine) {
             tiling = e.global(SIXTEEN_F32);
         }
         let four: f64 = e.global(F64_FOUR);
-        let scale = (four / tiling as f64) as f32;
+        let scale = (x87_step(four) / tiling as f64).single();
 
         // The blocks of 0x121 colours, normals, flags and coordinates.
         let colors = allocate_vector(
@@ -1452,8 +1453,10 @@ pub fn fn_00534780(e: &mut Engine, this: Ptr, index: i32, out: Ptr) {
         let alpha = (word >> 24) & 0xff;
         let divisor: f64 = e.global(F64_255);
         for (i, channel) in [red, green, blue, alpha].into_iter().enumerate() {
-            e.mem
-                .set_f32(out.addr() + 4 * i as u32, (channel as f64 / divisor) as f32);
+            e.mem.set_f32(
+                out.addr() + 4 * i as u32,
+                (x87_step(channel as f64) / divisor).single(),
+            );
         }
     } else {
         copy_words(e, vertex, out.addr(), 4);
@@ -1687,7 +1690,7 @@ fn read_height_chunk(e: &mut Engine, this: Ptr<TESObjectLAND>, buffer: u32) {
     let lowest = e.get(data, LoadedLandData::HeightExtentsMin);
     let highest = e.get(data, LoadedLandData::HeightExtentsMax);
     let half: f64 = e.global(F64_HALF);
-    let base_height = ((lowest as f64 + highest as f64) * half) as f32;
+    let base_height = ((x87_step(lowest as f64) + highest as f64) * half).single();
     e.set(data, LoadedLandData::fBaseHeight, base_height);
     for quadrant in 0..QUADRANTS {
         for k in 0..QUADRANT_VERTICES {
@@ -1712,7 +1715,7 @@ fn read_normal_chunk(e: &mut Engine, this: Ptr<TESObjectLAND>, buffer: u32) {
             let normal = element(e, normals, quadrant) + 12 * k;
             for component in 0..3u32 {
                 let divisor: f64 = e.global(F64_127);
-                let value = e.mem.i8(sample + component) as f64 / divisor;
+                let value = (x87_step(e.mem.i8(sample + component) as f64) / divisor).value();
                 e.mem.set_f32(normal + 4 * component, value as f32);
             }
             e.call(NI_POINT3_NORMALIZE, &args![normal]);
@@ -1730,9 +1733,9 @@ fn read_color_chunk(e: &mut Engine, this: Ptr<TESObjectLAND>, buffer: u32) {
         for k in 0..QUADRANT_VERTICES {
             let sample = buffer + grid_index(origin, k) * 3;
             let divisor: f64 = e.global(F64_255);
-            let r = (e.mem.u8(sample) as f64 / divisor) as f32;
-            let g = (e.mem.u8(sample + 1) as f64 / divisor) as f32;
-            let b = (e.mem.u8(sample + 2) as f64 / divisor) as f32;
+            let r = (x87_step(e.mem.u8(sample) as f64) / divisor).single();
+            let g = (x87_step(e.mem.u8(sample + 1) as f64) / divisor).single();
+            let b = (x87_step(e.mem.u8(sample + 2) as f64) / divisor).single();
             let color = ni_color(e, r, g, b, 1.0);
             let at = element(e, colors, quadrant) + 0x10 * k;
             write_words(e, at, &color);
@@ -1888,7 +1891,8 @@ fn read_vertex_texture_chunk(
                     let opacity = e.mem.f32(entry + 4);
                     if opacity as f64 > one {
                         let hundred: f64 = e.global(F64_HUNDRED);
-                        e.mem.set_f32(entry + 4, (opacity as f64 / hundred) as f32);
+                        e.mem
+                            .set_f32(entry + 4, (x87_step(opacity as f64) / hundred).single());
                     }
                 }
                 let position = e.mem.u16(entry) as u32;
@@ -2109,10 +2113,10 @@ pub fn tes_object_land_get_world_offset_for_block(
     e.with_stack(12, |e, local| {
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, local));
         let offset: f64 = e.global(F64_2048);
-        let x = (e.call(0x00534050, &args![this]).f64() + offset) as f32;
+        let x = (x87_step(e.call(0x00534050, &args![this]).f64()) + offset).single();
         e.mem.set_f32(local.addr(), x);
         let offset: f64 = e.global(F64_2048);
-        let y = (e.call(0x00534080, &args![this]).f64() + offset) as f32;
+        let y = (x87_step(e.call(0x00534080, &args![this]).f64()) + offset).single();
         e.mem.set_f32(local.addr() + 4, y);
         let z = e.call(LAND_BASE_HEIGHT, &args![this]).f32();
         e.mem.set_f32(local.addr() + 8, z);
@@ -2628,7 +2632,8 @@ pub fn fn_005374f0(e: &mut Engine, this: Ptr<TESObjectLAND>) {
                     e.call(LAND_QUADRANT_EXTENTS, &args![this, extents, quadrant]);
                     (e.mem.f32(extents.addr()), e.mem.f32(extents.addr() + 4))
                 });
-                let half_height = ((high as f64 - low as f64) / e.global::<f64>(F64_TWO)) as f32;
+                let half_height =
+                    ((x87_step(high as f64) - low as f64) / e.global::<f64>(F64_TWO)).single();
                 let size: f32 = e.global(F32_1024);
                 e.with_stack(12, |e, local| {
                     let point = typed_call!(
@@ -2638,11 +2643,15 @@ pub fn fn_005374f0(e: &mut Engine, this: Ptr<TESObjectLAND>) {
                     );
                     e.call(ROOT_SET_LOCAL_TRANSLATE, &args![root, point]);
                 });
-                let corner_x = e.call(0x00534050, &args![this]).f64() + e.global::<f64>(F64_1024);
-                let x = (corner_x + ((quadrant % 2) << 11) as f64) as f32;
-                let corner_y = e.call(0x00534080, &args![this]).f64() + e.global::<f64>(F64_1024);
-                let y = (corner_y + ((quadrant / 2) << 11) as f64) as f32;
-                let z = ((low as f64 + high as f64) / e.global::<f64>(F64_TWO)) as f32;
+                let corner_x = (x87_step(e.call(0x00534050, &args![this]).f64())
+                    + e.global::<f64>(F64_1024))
+                .value();
+                let x = (x87_step(corner_x) + ((quadrant % 2) << 11) as f64).single();
+                let corner_y = (x87_step(e.call(0x00534080, &args![this]).f64())
+                    + e.global::<f64>(F64_1024))
+                .value();
+                let y = (x87_step(corner_y) + ((quadrant / 2) << 11) as f64).single();
+                let z = ((x87_step(low as f64) + high as f64) / e.global::<f64>(F64_TWO)).single();
                 e.with_stack(12, |e, translation| {
                     e.mem.set_f32(translation.addr(), x);
                     e.mem.set_f32(translation.addr() + 4, y);
@@ -3079,7 +3088,9 @@ fn save_heights_and_normals(e: &mut Engine, this: Ptr<TESObjectLAND>) {
             let normal = element(e, normals, quadrant as u32) + vertex * 12;
             e.call(NI_POINT3_NORMALIZE, &args![normal]);
             for axis in 0..3 {
-                let scaled = e.mem.f32(normal + 4 * axis) as f64 * e.global::<f64>(F64_127);
+                let scaled = (x87_step(e.mem.f32(normal + 4 * axis) as f64)
+                    * e.global::<f64>(F64_127))
+                .value();
                 normal_bytes[grid * 3 + axis as usize] = e.call(FTOL2, &args![scaled]).u32() as u8;
             }
         }
@@ -3143,7 +3154,9 @@ fn save_colors(e: &mut Engine, this: Ptr<TESObjectLAND>) {
         for (vertex, grid) in quadrant_grid_cells(quadrant) {
             let color = element(e, colors, quadrant as u32) + vertex * 16;
             for axis in 0..3 {
-                let scaled = e.mem.f32(color + 4 * axis) as f64 * e.global::<f64>(F64_255);
+                let scaled = (x87_step(e.mem.f32(color + 4 * axis) as f64)
+                    * e.global::<f64>(F64_255))
+                .value();
                 bytes[grid * 3 + axis as usize] = x87_truncate(scaled) as u8;
             }
         }
@@ -4130,8 +4143,8 @@ fn sum_f32(a: f32, b: f32) -> f32 {
 /// the `NiPoint3` constructor.
 fn cell_centre_vector(e: &mut Engine, this: Ptr<TESObjectLAND>) -> Vec<u32> {
     let two_thousand = e.global::<f64>(F64_2048);
-    let y = (e.call(0x00534080, &args![this]).f64() + two_thousand) as f32;
-    let x = (e.call(0x00534050, &args![this]).f64() + two_thousand) as f32;
+    let y = (x87_step(e.call(0x00534080, &args![this]).f64()) + two_thousand).single();
+    let x = (x87_step(e.call(0x00534050, &args![this]).f64()) + two_thousand).single();
     ni_point3(e, x, y, 0.0)
 }
 
@@ -4710,7 +4723,7 @@ pub fn fn_0053a940(e: &mut Engine, this: Ptr<TESObjectLAND>) {
             let total = e
                 .call(0x0053_ae30, &args![this, quadrant as u8, layer as u16])
                 .f32();
-            let share = (total as f64 / e.global::<f64>(F64_289)) as f32;
+            let share = (x87_step(total as f64) / e.global::<f64>(F64_289)).single();
             if (share as f64) < e.global::<f64>(F64_THOUSANDTH) {
                 e.mem.set_u32(layers + 4 * layer, 0);
             }
@@ -4968,7 +4981,8 @@ pub fn fn_0053aeb0(e: &mut Engine, this: Ptr<TESObjectLAND>) {
                 e.mem.set_f32(row, share);
                 if (e.mem.f32(totals.addr() + 4 * vertex) as f64) > e.global::<f64>(F64_ONE) {
                     for slot in (1..=6u32).rev() {
-                        let scaled = e.mem.f32(row + 4 * slot) as f64 / sum as f64;
+                        let scaled =
+                            (x87_step(e.mem.f32(row + 4 * slot) as f64) / sum as f64).value();
                         e.mem.set_f32(row + 4 * slot, scaled as f32);
                     }
                 }
@@ -5029,7 +5043,7 @@ pub fn fn_0053b450(
 /// boundary: when the integer part of `value` is a non-zero multiple of
 /// `modulus`, the block is the one below.
 fn block_index(value: f32, divisor: f64, modulus: i32) -> i32 {
-    let mut index = x87_truncate(value as f64 / divisor);
+    let mut index = x87_truncate((x87_step(value as f64) / divisor).value());
     let integer = x87_truncate(value as f64);
     if integer % modulus == 0 && integer != 0 {
         index = index.wrapping_sub(1);
@@ -5058,8 +5072,8 @@ pub fn tes_object_land_get_coord_data(
     recurse: bool,
 ) -> bool {
     let cell_size = e.global::<f64>(F64_4096);
-    let corner_x = (e.call(0x00533fd0, &args![this]).i32() as f64 * cell_size) as f32;
-    let corner_y = (e.call(0x00534010, &args![this]).i32() as f64 * cell_size) as f32;
+    let corner_x = (x87_step(e.call(0x00533fd0, &args![this]).i32() as f64) * cell_size).single();
+    let corner_y = (x87_step(e.call(0x00534010, &args![this]).i32() as f64) * cell_size).single();
     let data = loaded_data(e, this);
     if data.is_null() {
         return false;
@@ -5074,13 +5088,13 @@ pub fn tes_object_land_get_coord_data(
     if corner_x > x {
         return false;
     }
-    if x > (corner_x as f64 + cell_size) as f32 {
+    if x > (x87_step(corner_x as f64) + cell_size).single() {
         return false;
     }
     if corner_y > y {
         return false;
     }
-    if y > (corner_y as f64 + cell_size) as f32 {
+    if y > (x87_step(corner_y as f64) + cell_size).single() {
         return false;
     }
     let cell_offset_x = (x as f64 - corner_x as f64) as f32;
@@ -5250,7 +5264,7 @@ fn fill_grass_record(e: &mut Engine, record: u32, form: u32) -> f32 {
     let value = e.vcall(form, GRASS_SLOT_BYTE_AT_1D, &args![]).u8();
     e.mem.set_u8(record + 0x1d, value);
     let fraction = e.vcall(form, GRASS_SLOT_PERCENT, &args![]).u8();
-    (fraction as f64 / e.global::<f64>(F64_HUNDRED)) as f32
+    (x87_step(fraction as f64) / e.global::<f64>(F64_HUNDRED)).single()
 }
 
 /// After the nine samples of a grass record (floats at +0x20 to +0x40) are
@@ -5549,10 +5563,12 @@ pub fn fn_0053caf0(
                     let grid_x = e.mem.f32(grid.addr());
                     let grid_y = e.mem.f32(grid.addr() + 4);
                     let block: f32 = e.global(F32_128);
-                    let u = (e.call(FLOAT_MODULO, &args![grid_x, block]).f32() as f64
-                        / e.global::<f64>(F64_128)) as f32;
-                    let v = (e.call(FLOAT_MODULO, &args![grid_y, block]).f32() as f64
-                        / e.global::<f64>(F64_128)) as f32;
+                    let u = (x87_step(e.call(FLOAT_MODULO, &args![grid_x, block]).f32() as f64)
+                        / e.global::<f64>(F64_128))
+                    .single();
+                    let v = (x87_step(e.call(FLOAT_MODULO, &args![grid_y, block]).f32() as f64)
+                        / e.global::<f64>(F64_128))
+                    .single();
                     triangle_normal(e, this, info, quadrant, u, v, out_position, out_normal);
                 });
             });
@@ -5702,9 +5718,9 @@ pub fn ni_point3_unit_cross(e: &mut Engine, this: Ptr, out: Ptr, other: Ptr) -> 
         e.mem.f32(other.addr() + 4),
         e.mem.f32(other.addr() + 8),
     ];
-    let z = (a[0] as f64 * b[1] as f64 - a[1] as f64 * b[0] as f64) as f32;
-    let y = (a[2] as f64 * b[0] as f64 - a[0] as f64 * b[2] as f64) as f32;
-    let x = (a[1] as f64 * b[2] as f64 - a[2] as f64 * b[1] as f64) as f32;
+    let z = (x87_step(a[0] as f64) * b[1] as f64 - x87_step(a[1] as f64) * b[0] as f64).single();
+    let y = (x87_step(a[2] as f64) * b[0] as f64 - x87_step(a[0] as f64) * b[2] as f64).single();
+    let x = (x87_step(a[1] as f64) * b[2] as f64 - x87_step(a[2] as f64) * b[1] as f64).single();
     e.with_stack(12, |e, cross| {
         typed_call!(
             leaf::FAMILY,
@@ -5865,7 +5881,16 @@ pub fn fn_0053d8f0(e: &mut Engine, this: Ptr<TESObjectLAND>, lands: Ptr, bounds:
                     }
                     let normals = e.get(data, LoadedLandData::ppNormals);
                     let at = element(e, normals, quadrant) + vertex * 12;
-                    fn_0053e290(e, this, quadrant as i32, vertex as i32, Ptr::new(at), lands);
+                    e.call(
+                        0x0053_e290,
+                        &args![
+                            this,
+                            quadrant as i32,
+                            vertex as i32,
+                            Ptr::<()>::new(at),
+                            lands
+                        ],
+                    );
                 }
             }
             let all_present = (0..8).all(|index| e.mem.u32(lands.addr() + 4 * index) != 0);
@@ -5953,11 +5978,14 @@ pub fn fn_0053db20(e: &mut Engine, this: Ptr<TESObjectLAND>) -> bool {
                         let mut bytes = [0i8; 3];
                         for (axis, byte) in bytes.iter_mut().enumerate() {
                             let component = e.mem.f32(normal + 4 * axis as u32);
-                            *byte = x87_truncate(component as f64 * scale) as i8;
+                            *byte =
+                                x87_truncate((x87_step(component as f64) * scale).value()) as i8;
                         }
                         for (axis, byte) in bytes.into_iter().enumerate() {
-                            e.mem
-                                .set_f32(normal + 4 * axis as u32, (byte as f64 / scale) as f32);
+                            e.mem.set_f32(
+                                normal + 4 * axis as u32,
+                                (x87_step(byte as f64) / scale).single(),
+                            );
                         }
                         e.call(NI_POINT3_NORMALIZE, &args![normal]);
                     }
@@ -6196,13 +6224,10 @@ fn blend_quadrant(
     let block = element(e, normals, neighbour_quadrant as u32);
     let at = block.wrapping_add((neighbour_vertex as u32).wrapping_mul(12));
     copy_words(e, at, blend.candidate.addr(), 3);
-    if e.call(
-        0x0053_e260,
-        &engine_core::args![this, neighbour_quadrant, neighbour_vertex],
-    )
-    .u8()
-        != 0
-    {
+    let data = loaded_data(e, this);
+    let set = e.get(data, LoadedLandData::ppNormalsSet);
+    let block = element(e, set, neighbour_quadrant as u32);
+    if e.mem.u8(block.wrapping_add(neighbour_vertex as u32)) != 0 {
         copy_words(e, blend.candidate.addr(), out.addr(), 3);
         mark_normal_set(e, this, quadrant, vertex);
         return true;
@@ -6474,7 +6499,7 @@ pub fn tes_object_land_get_land_height(
             e.mem.set_f32(out.addr(), height);
             return false;
         }
-        fn_0053f1e0(e, this, info, out)
+        e.call(0x0053_f1e0, &args![this, info, out]).bool()
     })
 }
 
@@ -6688,9 +6713,11 @@ pub fn fn_0053f570(e: &mut Engine, this: Ptr<TESObjectLAND>, position: Ptr, out:
             let block = e.global::<f32>(F32_128);
             let divisor = e.global::<f64>(F64_128);
             let x = e.mem.f32(position.addr());
-            let s = (e.call(FLOAT_MODULO, &args![x, block]).f32() as f64 / divisor) as f32;
+            let s =
+                (x87_step(e.call(FLOAT_MODULO, &args![x, block]).f32() as f64) / divisor).single();
             let y = e.mem.f32(position.addr() + 4);
-            let t = (e.call(FLOAT_MODULO, &args![y, block]).f32() as f64 / divisor) as f32;
+            let t =
+                (x87_step(e.call(FLOAT_MODULO, &args![y, block]).f32() as f64) / divisor).single();
             let quadrant = e.get(info, CoordData::Quadrant) as u32;
             for (color, field) in colors.into_iter().zip([
                 CoordData::TriangleVertex2,
@@ -6827,13 +6854,13 @@ pub fn fn_0053fa40(e: &mut Engine, this: Ptr<TESObjectLAND>, build: bool) {
                 let mut components = [0.0f32; 3];
                 for (component, setting) in components.iter_mut().zip([blue, green, red]) {
                     let address = e.call(SETTING_GET_INT_ADDRESS, &args![setting]).u32();
-                    *component = (e.mem.i32(address) as f64 / color_scale) as f32;
+                    *component = (x87_step(e.mem.i32(address) as f64) / color_scale).single();
                 }
                 let color = ni_color(e, components[2], components[1], components[0], 1.0);
                 write_words(e, colors + index * 16, &color);
                 e.mem.set_u8(flags + index, 1);
-                let step_x = (column as i32 as f64 * step_size) as f32;
-                let step_y = (row as i32 as f64 * step_size) as f32;
+                let step_x = (x87_step(column as i32 as f64) * step_size).single();
+                let step_y = (x87_step(row as i32 as f64) * step_size).single();
                 let offset = typed_call!(
                     leaf::FAMILY,
                     0x0041_6870,
@@ -6841,7 +6868,7 @@ pub fn fn_0053fa40(e: &mut Engine, this: Ptr<TESObjectLAND>, build: bool) {
                 );
                 e.call(NI_POINT3_ADD, &args![origin, sum, offset]);
                 e.call(0x0053_f180, &args![this, sum, height]).bool();
-                let lifted = (e.mem.f32(height.addr()) as f64 + height_offset) as f32;
+                let lifted = (x87_step(e.mem.f32(height.addr()) as f64) + height_offset).single();
                 e.mem.set_f32(sum.addr() + 8, lifted);
                 let point = e
                     .call(NI_POINT3_SUBTRACT, &args![sum, relative, origin])
@@ -6941,11 +6968,13 @@ pub fn tes_object_land_init_distant_texture_blending(e: &mut Engine, this: Ptr<T
     // overwrites before it is read.)
     e.with_stack(12, |e, position| {
         copy_words(e, DEFAULT_NORMAL_WORDS, position.addr(), 3);
-        e.mem
-            .set_f32(position.addr(), ((cell_x as f64 + half) * cell_size) as f32);
+        e.mem.set_f32(
+            position.addr(),
+            ((x87_step(cell_x as f64) + half) * cell_size).single(),
+        );
         e.mem.set_f32(
             position.addr() + 4,
-            ((cell_y as f64 + half) * cell_size) as f32,
+            ((x87_step(cell_y as f64) + half) * cell_size).single(),
         );
         for quadrant in 0..4u32 {
             let data = loaded_data(e, this);
@@ -7053,16 +7082,16 @@ pub fn tes_object_land_init_distant_texture_blending(e: &mut Engine, this: Ptr<T
             let one = e.global::<f64>(F64_ONE);
             let zero = e.global::<f64>(F64_ZERO);
             while fraction_x as f64 > one {
-                fraction_x = (fraction_x as f64 - one) as f32;
+                fraction_x = (x87_step(fraction_x as f64) - one).single();
             }
             while (fraction_x as f64) < zero {
-                fraction_x = (fraction_x as f64 + one) as f32;
+                fraction_x = (x87_step(fraction_x as f64) + one).single();
             }
             while fraction_y as f64 > one {
-                fraction_y = (fraction_y as f64 - one) as f32;
+                fraction_y = (x87_step(fraction_y as f64) - one).single();
             }
             while (fraction_y as f64) < zero {
-                fraction_y = (fraction_y as f64 + one) as f32;
+                fraction_y = (x87_step(fraction_y as f64) + one).single();
             }
             block[0] = fraction_x.to_bits();
             block[1] = fraction_y.to_bits();
@@ -7248,7 +7277,7 @@ pub fn fn_00540830(e: &mut Engine, this: Ptr, max_size: u16, grow_by: u16) -> Pt
 /// does nothing for bytes) on the shrunk and the grown range, and stores
 /// the size.
 pub fn fn_00540860(e: &mut Engine, this: Ptr, allocator: u32, new_size: i32) {
-    fn_00540bc0(e, this, allocator, new_size);
+    e.call(0x0054_0bc0, &args![this, allocator, new_size]);
     let data = e.mem.u32(this.addr());
     let size = e.mem.i32(this.addr() + 4);
     typed_call!(leaf::FAMILY, 0x0040_fbe0, leaf::nothing(e); words data.wrapping_add(new_size as u32), size.wrapping_sub(new_size), 0u32);

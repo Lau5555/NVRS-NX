@@ -116,21 +116,13 @@ const MOVER: u32 = 0x190;
 const SIT_SLEEP_STATE: u32 = 0x1ac;
 
 const ACTOR_SET_MOVE_MODE: u32 = 0x008b_39f0;
-const TRIGGER_FOLLOWER_BARK: u32 = 0x008d_5cb0;
-const PLAYER_UPDATE_0X952290: u32 = 0x0095_2290;
 const SET_VELOCITY_MODIFIER: u32 = 0x00c6_d4d0;
-const ANIMATION_FIELD_0X70F490: u32 = 0x0070_f490;
 const WEAPON_SOUND_ITEM: u32 = 0x004e_75d0;
-const PICK_CREATURE_SOUND: u32 = 0x005f_92d0;
 const AUDIO_GET_SOUND_HANDLE_BY_FILENAME: u32 = 0x00ad_7480;
 const AUDIO_GET_SOUND_HANDLE_BY_NAME: u32 = 0x00ad_7550;
 const SOUND_HANDLE_SET_0X4F15A0: u32 = 0x004f_15a0;
 const SOUND_HANDLE_SET_POSITION: u32 = 0x00ad_8b60;
 const SOUND_HANDLE_SET_VOLUME: u32 = 0x00ad_89e0;
-const CLAMP_MIN_4DD150: u32 = 0x004d_d150;
-const MATRIX_MAKE_ROTATION: u32 = 0x004a_0c90;
-const CREATE_SPLASH_EFFECT: u32 = 0x0068_9210;
-const PLAY_SPLASH_EFFECTS: u32 = 0x0062_eb50;
 
 /// Actor slots: the update hook (0x44c), the 3D object (0x1d0), the animation (0x1e4), the
 /// position (0x1f4), the follow object (0x20c), the creature test (0x21c), the state test (0x22c),
@@ -634,7 +626,15 @@ fn update_face_and_life(e: &mut Engine, f: &Frame) {
                 0x008a_0960,
                 super::actor_p3::actor_restore_full_health_and_conditions(e, crate::word_as(actor))
             );
-            e.call(TRIGGER_FOLLOWER_BARK, &args![actor, 0xbu32]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x008d_5cb0,
+                crate::ai::followerbarks::follower_barks_trigger_follower_bark(
+                    e,
+                    crate::word_as(actor),
+                    crate::word_as(0xbu32)
+                )
+            );
         }
     } else {
         e.vcall(process, 0xe0, &[]);
@@ -699,8 +699,16 @@ fn update_weapon_sound(e: &mut Engine, f: &Frame) {
     } else if !is_attacking(e, actor) {
         false
     } else {
-        e.call(ANIMATION_FIELD_0X70F490, &args![animation, 4u32])
-            .i32()
+        engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0070_f490,
+            crate::interface::interface_manager::fn_0070f490(
+                e,
+                crate::word_as(animation),
+                crate::word_as(4u32)
+            )
+        ))
+        .i32()
             > 1
     };
     if stop {
@@ -850,8 +858,16 @@ fn update_weapon_sound(e: &mut Engine, f: &Frame) {
     if generic_location(e, entry) != 1 {
         return;
     }
-    if e.call(ANIMATION_FIELD_0X70F490, &args![animation, 4u32])
-        .i32()
+    if engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0070_f490,
+        crate::interface::interface_manager::fn_0070f490(
+            e,
+            crate::word_as(animation),
+            crate::word_as(4u32)
+        )
+    ))
+    .i32()
         >= 1
     {
         return;
@@ -1038,7 +1054,15 @@ fn update_movement_mode(e: &mut Engine, f: &mut Frame) {
             // `FCOMP` with 0.0, `TEST AH, 0x41`, `JP`: a spent countdown (no NaN) barks.
             let counter = x87_load32(e.mem.u32(FOLLOWER_BARK_COUNTDOWN));
             if counter <= 0.0 {
-                e.call(TRIGGER_FOLLOWER_BARK, &args![actor, 0xcu32]);
+                engine_core::typed_call!(
+                    crate::ai::FAMILY,
+                    0x008d_5cb0,
+                    crate::ai::followerbarks::follower_barks_trigger_follower_bark(
+                        e,
+                        crate::word_as(actor),
+                        crate::word_as(0xcu32)
+                    )
+                );
                 let reset = x87_quiet_bits(e.mem.u32(FOLLOWER_BARK_RESET));
                 e.mem.set_u32(FOLLOWER_BARK_COUNTDOWN, reset);
             }
@@ -1076,7 +1100,11 @@ fn update_position(e: &mut Engine, f: &Frame) {
             0x0044_0460,
             animation::bone::set_translate(e, Ptr::new(f.skeleton), Ptr::new(position))
         );
-        e.call(PLAYER_UPDATE_0X952290, &args![f.player]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0095_2290,
+            crate::ai::player_character_p2::fn_00952290(e, crate::word_as(f.player))
+        );
     } else {
         typed_call!(
             FAMILY,
@@ -1329,7 +1357,11 @@ fn creature_sound_step(e: &mut Engine, f: &Frame) -> bool {
     );
     let form = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, f.this));
     let sounds = if form != 0 {
-        e.call(PICK_CREATURE_SOUND, &args![form, 0xbu32]).u32()
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x005f_92d0,
+            crate::forms::creature::pick_sound(e, crate::word_as(form), 0xbu32)
+        )
     } else {
         0
     };
@@ -1746,7 +1778,18 @@ fn splash_sound_and_effects(e: &mut Engine, f: &Frame) {
         volume = x87_store32(x87_div(product, double_at(e, SPLASH_DIVISOR)));
     }
     let cap = x87_quiet_bits(e.mem.u32(VOLUME_CAP));
-    let volume = x87_store32(e.call(CLAMP_MIN_4DD150, &args![volume, cap]).f64());
+    let volume = x87_store32(
+        engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004d_d150,
+            crate::cell_refs::cell_renderer::fn_004dd150(
+                e,
+                crate::word_as(volume),
+                crate::word_as(cap)
+            )
+        ))
+        .f64(),
+    );
     e.with_stack(0x10, |e, handle| {
         let handle = handle.addr();
         sound_handle_init(e, handle);
@@ -1826,7 +1869,15 @@ fn splash_particles(e: &mut Engine, f: &Frame, at: [u32; 3]) {
             0x004a_4240,
             crate::cell_refs::operations::query_elapsed_time_owner(e)
         );
-        e.call(MATRIX_MAKE_ROTATION, &args![matrix.addr(), angle]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_0c90,
+            crate::cell_refs::bgsdecalmanager::fn_004a0c90(
+                e,
+                crate::word_as(matrix.addr()),
+                crate::word_as(angle)
+            )
+        );
         let mut words = [0u32; 9];
         for (word, i) in words.iter_mut().zip(0u32..) {
             *word = e.mem.u32(matrix.addr().wrapping_add(4 * i));
@@ -1843,7 +1894,31 @@ fn splash_particles(e: &mut Engine, f: &Frame, at: [u32; 3]) {
     arguments.extend_from_slice(&matrix_words);
     arguments.extend_from_slice(&at_water);
     arguments.extend_from_slice(&[rate, 1, 0]);
-    e.call(CREATE_SPLASH_EFFECT, &arguments);
+    engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0068_9210,
+        crate::magic::temp_effects::bs_temp_effect_particle_create(
+            e,
+            crate::word_as(arguments[0]),
+            crate::word_as(arguments[1]),
+            crate::word_as(arguments[2]),
+            crate::word_as(arguments[3]),
+            crate::word_as(arguments[4]),
+            crate::word_as(arguments[5]),
+            crate::word_as(arguments[6]),
+            crate::word_as(arguments[7]),
+            crate::word_as(arguments[8]),
+            crate::word_as(arguments[9]),
+            crate::word_as(arguments[10]),
+            crate::word_as(arguments[11]),
+            crate::word_as(arguments[12]),
+            crate::word_as(arguments[13]),
+            crate::word_as(arguments[14]),
+            crate::word_as(arguments[15]),
+            crate::word_as(arguments[16]),
+            crate::word_as(arguments[17])
+        )
+    );
     let object = e.vcall(actor, SLOT_3D, &[]).u32();
     let size = engine_core::abi::RetVal::into_ret(typed_call!(
         crate::task_queue::FAMILY,
@@ -1851,7 +1926,17 @@ fn splash_particles(e: &mut Engine, f: &Frame, at: [u32; 3]) {
         crate::task_queue::interface::fn_0087ce50(e, crate::word_as(object))
     ))
     .f32();
-    e.call(PLAY_SPLASH_EFFECTS, &args![size, at[0], at[1], at[2]]);
+    engine_core::typed_call!(
+        crate::env::FAMILY,
+        0x0062_eb50,
+        crate::env::water_listener::play_splash_effects(
+            e,
+            size,
+            f32::from_bits(at[0]),
+            f32::from_bits(at[1]),
+            f32::from_bits(at[2])
+        )
+    );
 }
 
 /// The water's effects: the player's process slot 0x760 cleared; out of the water or for a

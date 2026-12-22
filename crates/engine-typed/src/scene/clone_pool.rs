@@ -6,12 +6,10 @@ use super::FAMILY;
 use crate::{animation, dispatch};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
-use engine_core::{args, typed_call, Engine};
+use engine_core::{typed_call, Engine};
 
 /// The source file name the scope timer is given.
 const CLONE_POOL_SOURCE_FILE_NAME: u32 = 0x0101_fca0;
-/// The pool member's clear (`004ee920`).
-const POOL_MEMBER_CLEAR: u32 = 0x004e_e920;
 /// The pool's size and the frame's offsets (below EBP): the smart pointer, the cloning process,
 /// the found pool and the timer.
 const POOL_SIZE: u32 = 0xc;
@@ -31,7 +29,11 @@ pub fn construct(e: &mut Engine, this: Ptr) -> Ptr {
         dispatch::decal_node::list_node_construct(e, Ptr::new(this.addr().wrapping_add(4)))
     );
     e.mem.set_u32(this.addr(), 0);
-    e.call(POOL_MEMBER_CLEAR, &args![this.addr().wrapping_add(4)]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004e_e920,
+        crate::forms::run_004ee920::fn_004ee920(e, crate::word_as(this.addr().wrapping_add(4)))
+    );
     this
 }
 

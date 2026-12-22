@@ -55,7 +55,6 @@ const CAMERA_OUT_SOUND: u32 = 0x0103_2988;
 /// The byte that says the VATS camera sound is due and the list whose count must be 0.
 const CAMERA_OUT_PENDING: u32 = 0x011c_a729;
 const CAMERA_OUT_LIST: u32 = 0x011f_2250;
-const LIST_COUNT: u32 = 0x005a_e380;
 /// `"UIVATSCameraIn"`.
 const CAMERA_IN_SOUND: u32 = 0x0103_2998;
 /// `__RTDynamicCast` and the type descriptors of `TESForm` and `BGSCameraShot`.
@@ -149,7 +148,15 @@ pub fn load(e: &mut Engine, this: Ptr, file: Ptr) -> bool {
         match chunk {
             CHUNK_MODL | CHUNK_MODT => {
                 let model = if this.is_null() { 0 } else { base + MODEL };
-                e.call(0x0048_92d0, &args![model, file]);
+                engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0048_92d0,
+                    crate::forms::models::load_model(
+                        e,
+                        crate::word_as(model),
+                        crate::word_as(file)
+                    )
+                );
             }
             CHUNK_DATA => {
                 if typed_call!(
@@ -384,7 +391,13 @@ pub fn free_camera(e: &mut Engine, this: Ptr) {
         );
     }
     if e.global::<u8>(CAMERA_OUT_PENDING) != 0
-        && e.call(LIST_COUNT, &args![CAMERA_OUT_LIST]).u32() == 0
+        && engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x005a_e380,
+            crate::ai::vats::vats_get_count(e, crate::word_as(CAMERA_OUT_LIST))
+        ))
+        .u32()
+            == 0
     {
         e.set_global(CAMERA_OUT_PENDING, 0u8);
         play_camera_sound(e, CAMERA_OUT_SOUND);
@@ -740,8 +753,6 @@ const CAMERA_WORLD: u32 = 0x011e_0808;
 const PLAYER: u32 = 0x011d_ea3c;
 /// `1.0` (`double`).
 const ONE_DOUBLE: u32 = 0x0101_2070;
-/// Whether a point equals the one at its argument.
-const POINT_EQUALS: u32 = 0x0043_90c0;
 /// `NiMatrix3::TransformVertices` (cdecl, five words) and `TESObjectREFR::GetOrientation`.
 const POINT_SCALE: u32 = 0x0045_bb20;
 const POINT_ADD: u32 = 0x0043_9e90;
@@ -966,7 +977,15 @@ pub fn init_camera(e: &mut Engine, this: Ptr, target: u32, blend_mode: u32) {
             crate::cell_refs::fields::modelloader_member_address_at_58(e, crate::word_as(node))
         )
         .addr();
-        if e.call(POINT_EQUALS, &args![position, ZERO_POINT]).bool() {
+        if engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_90c0,
+            crate::cell_refs::multiboundmarkerdata::multi_bound_marker_data_extents_equal(
+                e,
+                crate::word_as(position),
+                crate::word_as(ZERO_POINT)
+            )
+        ) {
             let name = e.vcall(base + MODEL, 0x14, &args![]).u32();
             e.call(WARNING, &args![NO_POSITION_FORMAT, name]);
         }
@@ -1225,7 +1244,15 @@ fn update_world(e: &mut Engine, this: Ptr, point: u32, time: u32) {
         return;
     }
     let mut first_frame = false;
-    if e.call(POINT_EQUALS, &args![BLEND_FROM, ZERO_POINT]).bool() {
+    if engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_90c0,
+        crate::cell_refs::multiboundmarkerdata::multi_bound_marker_data_extents_equal(
+            e,
+            crate::word_as(BLEND_FROM),
+            crate::word_as(ZERO_POINT)
+        )
+    ) {
         copy_point(e, BLEND_FROM, CAMERA_WORLD);
         first_frame = true;
     }
@@ -1248,7 +1275,17 @@ fn update_world(e: &mut Engine, this: Ptr, point: u32, time: u32) {
             crate::pathing::point::add_to(e, crate::word_as(point), crate::word_as(location))
         );
         let player = e.global::<u32>(PLAYER);
-        e.call(0x0094_a0c0, &args![player, point, location, 0u32]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0094_a0c0,
+            crate::ai::player_character::fn_0094a0c0(
+                e,
+                crate::word_as(player),
+                crate::word_as(point),
+                crate::word_as(location),
+                crate::word_as(0u32)
+            )
+        );
     });
     copy_point(e, CAMERA_WORLD, point);
     if e.global::<u8>(BLEND_ACTIVE) != 0 {

@@ -30,6 +30,7 @@
 #[allow(unused_imports)]
 use crate::prelude::*;
 use crate::units::fallout_interface::startmenu::ListBox;
+use engine_core::x87::x87_step;
 
 // ---------------------------------------------------------------------------
 // Layouts
@@ -1334,7 +1335,7 @@ pub fn fn_007eb7f0(e: &mut Engine, point: u32) -> f32 {
     let x = e.mem.f32(point) as f64;
     let y = e.mem.f32(point + 4) as f64;
     let z = e.mem.f32(point + 8) as f64;
-    let squared = (x * x + y * y + z * z) as f32;
+    let squared = (x87_step(x) * x + x87_step(y) * y + x87_step(z) * z).single();
     let bits = squared.to_bits();
     if bits == 0 {
         return 0.0;
@@ -1847,7 +1848,7 @@ pub fn vats_menu_show_target_limb(e: &mut Engine, forced: u8) {
         }
     }
     let menu = vats_menu(e);
-    let damage = fn_007f48e0(e, Ptr::new(menu));
+    let damage = e.call(0x007f_48e0, &args![Ptr::<()>::new(menu)]).f32();
     let menu = vats_menu(e);
     e.mem.set_f32(menu + 0xfc, damage);
     let mut target_actor = 0;
@@ -2035,7 +2036,7 @@ fn target_part_percent(e: &mut Engine, menu: Ptr<VatsMenu>) -> Option<i32> {
     let part = e.mem.u32(node);
     let chance = load_f32(e, part + 0x28) as f64;
     let hundred = e.global::<f64>(DOUBLE_HUNDRED);
-    Some(ftol(e, chance * hundred))
+    Some(ftol(e, (x87_step(chance) * hundred).value()))
 }
 
 /// The VATS ammunition test at `0x7EDD04`: no ammunition entry (`ammo_list`, the process' slot
@@ -2106,7 +2107,7 @@ fn queued_shot_fails(
 /// `[+0xF4] + [+0xF0]` of the menu (queued total and clip ammo) as x87
 /// adds them.
 fn queued_ammo(e: &Engine, menu: u32) -> f64 {
-    load_f32(e, menu + 0xf4) as f64 + load_f32(e, menu + 0xf0) as f64
+    (x87_step(load_f32(e, menu + 0xf4) as f64) + load_f32(e, menu + 0xf0) as f64).value()
 }
 
 /// The `BSSimpleList` node of the target parts of `reference`'s target
@@ -2180,7 +2181,7 @@ pub fn vats_menu_do_idle(e: &mut Engine, this: Ptr<VatsMenu>) {
             e.vcall(player, 0x22c, &args![0u32]).bool()
         };
     if close {
-        vats_menu_close(e);
+        e.call(0x007e_bd50, &args![]);
         return;
     }
     let active = vats_menu(e) != 0
@@ -2219,13 +2220,13 @@ pub fn vats_menu_do_idle(e: &mut Engine, this: Ptr<VatsMenu>) {
         e.call(BUILD_METERS_FOR_TARGET, &args![m, target]);
     }
     if e.global::<u8>(LIMB_SHOWN) == 0 {
-        vats_menu_show_target_limb(e, 1);
+        e.call(0x007e_c3a0, &args![1u8]);
     }
     e.set_global::<u8>(LIMB_SHOWN, 1);
     if e.call(IS_CONSOLE_VISIBLE, &[]).bool() {
         return;
     }
-    vats_menu_update_chance_to_hit(e, this);
+    e.call(0x007f_07a0, &args![this]);
     let holder = e.global::<u32>(CONTROLS_HOLDER);
     let controls = e.call(CONTROLS, &args![holder]).u32();
 
@@ -2389,13 +2390,13 @@ pub fn vats_menu_do_idle(e: &mut Engine, this: Ptr<VatsMenu>) {
             if typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, VATS)) == 2
                 && e.mem.u8(m + 0xf8) != 0
             {
-                vats_menu_update_queued_action_list(e, this, 0, 0, 0);
+                e.call(0x007e_fa10, &args![this, 0u32, 0u8, 0u8]);
                 let menu = vats_menu(e);
-                let damage = fn_007f48e0(e, Ptr::new(menu));
+                let damage = e.call(0x007f_48e0, &args![Ptr::<()>::new(menu)]).f32();
                 let menu = vats_menu(e);
                 e.mem.set_f32(menu + 0xfc, damage);
             }
-            fn_007f0ea0(e, this);
+            e.call(0x007f_0ea0, &args![this]);
         }
     }
 
@@ -2412,7 +2413,7 @@ pub fn vats_menu_do_idle(e: &mut Engine, this: Ptr<VatsMenu>) {
         0
     };
     let rock_it = weapon != 0 && e.call(IS_ROCK_IT_LAUNCHER, &args![weapon + 0xa4]).bool();
-    fn_007f3070(e, this);
+    e.call(0x007f_3070, &args![this]);
     if typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, VATS)) == 4 {
         return;
     }
@@ -2430,7 +2431,7 @@ pub fn vats_menu_do_idle(e: &mut Engine, this: Ptr<VatsMenu>) {
     e.call(UPDATE_CAMERA, &args![player, 0u32, 0u32]);
     let player = e.global::<u32>(PLAYER);
     e.call(UPDATE_FIRST_PERSON_ZOOM, &args![player]);
-    vats_menu_show_target_limb(e, 0);
+    e.call(0x007e_c3a0, &args![0u8]);
     let object = e.call(OBJECT_004B7210, &[]).u32();
     e.call(OBJECT_00747D00, &args![object]);
     e.call(OBJECT_0073B020, &args![object]);
@@ -2532,7 +2533,7 @@ pub fn vats_menu_do_idle(e: &mut Engine, this: Ptr<VatsMenu>) {
         cost = 0.0;
         queued_cost = 0.0;
     }
-    vats_menu_update_ammo(e, this);
+    e.call(0x007f_28d0, &args![this]);
     let guard = e.global::<u32>(STATIC_GUARD);
     if guard & 0x10 == 0 {
         e.set_global::<u32>(STATIC_GUARD, guard | 0x10);
@@ -2556,7 +2557,7 @@ pub fn vats_menu_do_idle(e: &mut Engine, this: Ptr<VatsMenu>) {
         );
     } else {
         let full = (points / base_points) as f32;
-        let left = ((points - queued_cost as f64) / base_points) as f32;
+        let left = ((x87_step(points) - queued_cost as f64) / base_points).single();
         let (bar, ghost) = (e.mem.u32(m + 0x4c), e.mem.u32(m + 0x50));
         e.call(
             HUD_UPDATE_METER_GHOST,
@@ -2649,7 +2650,7 @@ pub fn vats_menu_do_idle(e: &mut Engine, this: Ptr<VatsMenu>) {
         0
     };
     let action = e.call(GET_ATTACK_ACTION, &args![kind]).u32();
-    let shots = vats_menu_get_shot_burst_count(e, action, 0);
+    let shots = e.call(0x007f_5050, &args![action, 0u8]).u8();
     let queued_clip = load_f32(e, m + 0xf0) as f64;
     // `FCOMPP; TEST AH,0x41; JP`: the reload cost when the queued clip is
     // not above the shots.
@@ -2664,7 +2665,7 @@ pub fn vats_menu_do_idle(e: &mut Engine, this: Ptr<VatsMenu>) {
         let reload = e
             .call(ACTION_POINTS_COST, &args![9u32, 1u32, 0.0f32, 0u32])
             .f64();
-        cost = (reload + cost as f64) as f32;
+        cost = (x87_step(reload) + cost as f64).single();
     }
     let player = e.global::<u32>(PLAYER);
     let process = typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, player));
@@ -2725,7 +2726,7 @@ pub fn vats_menu_do_idle(e: &mut Engine, this: Ptr<VatsMenu>) {
     }
     // 007ee907
     let menu = vats_menu(e);
-    let damage = fn_007f48e0(e, Ptr::new(menu));
+    let damage = e.call(0x007f_48e0, &args![Ptr::<()>::new(menu)]).f32();
     let menu = vats_menu(e);
     e.mem.set_f32(menu + 0xfc, damage);
 }
@@ -2864,12 +2865,12 @@ fn do_idle_queue_attack(
             limb_set = true;
         } else if count > 0 {
             let hundred = e.global::<f64>(DOUBLE_HUNDRED);
-            let share = (hundred / count as f64) as f32;
+            let share = (x87_step(hundred) / count as f64).single();
             let one = 1.0f32.to_bits();
             let bounded = e
                 .call(FLOAT_MAX, &args![quiet_f32(roll).to_bits(), one])
                 .f64();
-            let pick = ftol(e, bounded / share as f64);
+            let pick = ftol(e, (x87_step(bounded) / share as f64).value());
             let mut index = 0i32;
             let reference = e.global::<u32>(TARGET_REFERENCE);
             let mut node = target_parts(e, this, reference);
@@ -2895,9 +2896,9 @@ fn do_idle_queue_attack(
         let value = e.call(0x007f_3bf0, &engine_core::args![this, limb]).u32();
         e.mem.set_u32(command + 0x10, value);
     }
-    let shots = vats_menu_get_shot_burst_count(e, action, 0);
+    let shots = e.call(0x007f_5050, &args![action, 0u8]).u8();
     e.mem.set_u8(command + 0x8, shots);
-    let all_shots = vats_menu_get_shot_burst_count(e, action, 1);
+    let all_shots = e.call(0x007f_5050, &args![action, 1u8]).u8();
     let difference = (all_shots as i32).wrapping_sub(e.mem.u8(command + 0x8) as i32);
     let fake = e.call(INT_MAX, &args![difference, 0u32]).u8();
     e.mem.set_u8(command + 0x9, fake);
@@ -2928,8 +2929,9 @@ fn do_idle_queue_attack(
     let reference = e.global::<u32>(TARGET_REFERENCE);
     e.mem.set_u32(command + 0xc, reference);
     e.mem.set_f32(command + 0x20, quiet_f32(cost));
-    let palm = (setting_float(e, SETTING_PARALYZE_PALM_CHANCE) as f64
-        * e.global::<f64>(DOUBLE_HUNDRED)) as f32;
+    let palm = (x87_step(setting_float(e, SETTING_PARALYZE_PALM_CHANCE) as f64)
+        * e.global::<f64>(DOUBLE_HUNDRED))
+    .single();
     let hundred = load_f32(e, FLOAT_HUNDRED).to_bits();
     let roll = e
         .call(RANDOM_FLOAT, &args![0.0f32.to_bits(), hundred])
@@ -2984,12 +2986,13 @@ fn do_idle_queue_attack(
     };
     chance = quiet_f32(chance);
     if e.mem.u8(m + 0x104) != 0 {
-        let hits = fn_007ef930(e, this);
+        let hits = e.call(0x007e_f930, &args![this]).i32();
         let address = e
             .call(SETTING_INT_ADDRESS, &args![SETTING_CONCENTRATED_FIRE_BONUS])
             .u32();
         let bonus = e.mem.i32(address).wrapping_mul(hits);
-        chance = (bonus as f64 / e.global::<f64>(DOUBLE_HUNDRED) + chance as f64) as f32;
+        chance =
+            (x87_step(bonus as f64) / e.global::<f64>(DOUBLE_HUNDRED) + chance as f64).single();
     }
     let always_hit = {
         let address = e
@@ -3007,8 +3010,8 @@ fn do_idle_queue_attack(
         e.call(ROLL_CHANCE, &args![chance]).u8()
     };
     e.mem.set_u8(command + 0x4, success);
-    fn_007f1840(e, this);
-    let fire = vats_menu_update_ammo(e, this)
+    e.call(0x007f_1840, &args![this]);
+    let fire = e.call(0x007f_28d0, &args![this]).bool()
         && weapon != 0
         && e.call(WEAPON_KIND, &args![weapon]).u32() != 0xa
         && e.call(WEAPON_KIND, &args![weapon]).u32() != 0xd
@@ -3018,13 +3021,16 @@ fn do_idle_queue_attack(
         }
         && queued_ammo(e, m) > double_zero(e);
     let not_first = u8::from(special != 1);
-    vats_menu_update_queued_action_list(e, this, command, u8::from(fire), not_first);
+    e.call(
+        0x007e_fa10,
+        &args![this, command, u8::from(fire), not_first],
+    );
     // `FCOMPP; TEST AH,0x41; JNZ`: the warning when the cost is above the
     // points.
     if cost as f64 > load_f32(e, m + 0xe0) as f64 {
         set_tile_int(e, m, 0x44, 0xfaf, 0);
     }
-    fn_007f0ea0(e, this);
+    e.call(0x007f_0ea0, &args![this]);
 }
 
 /// `eLimb` of `pCurrentLimb` of the menu at `menu`.
@@ -3312,7 +3318,7 @@ pub fn vats_menu_do_click(e: &mut Engine, this: Ptr<VatsMenu>, id: u32, _unused_
     };
     if e.mem.u8(m + 0x10f) != 0 {
         if e.inline_helper().call(0x007f_4bb0, &args![]).bool() {
-            fn_007f4c50(e, this, 1);
+            e.call(0x007f_4c50, &args![this, 1u8]);
             e.mem.set_u8(m + 0x10f, 0);
             return;
         }
@@ -3320,7 +3326,7 @@ pub fn vats_menu_do_click(e: &mut Engine, this: Ptr<VatsMenu>, id: u32, _unused_
     }
     if e.mem.u8(m + 0x110) != 0 {
         if e.inline_helper().call(0x007f_4c00, &args![]).bool() {
-            fn_007f4c50(e, this, 0);
+            e.call(0x007f_4c50, &args![this, 0u8]);
             e.mem.set_u8(m + 0x110, 0);
             return;
         }
@@ -3348,9 +3354,9 @@ pub fn vats_menu_do_click(e: &mut Engine, this: Ptr<VatsMenu>, id: u32, _unused_
                 && typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, VATS)) == 2
                 && e.mem.u8(m + 0xf8) != 0 =>
             {
-                vats_menu_update_queued_action_list(e, this, 0, 0, 0);
+                e.call(0x007e_fa10, &args![this, 0u32, 0u8, 0u8]);
                 let menu = vats_menu(e);
-                let damage = fn_007f48e0(e, Ptr::new(menu));
+                let damage = e.call(0x007f_48e0, &args![Ptr::<()>::new(menu)]).f32();
                 let menu = vats_menu(e);
                 e.mem.set_f32(menu + 0xfc, damage);
             }
@@ -3362,8 +3368,8 @@ pub fn vats_menu_do_click(e: &mut Engine, this: Ptr<VatsMenu>, id: u32, _unused_
         if reference != 0 && e.vcall(reference, 0x100, &[]).bool() {
             e.set_global::<u32>(GLOBAL_011A59F0, 0x19);
         }
-        fn_007eb920(e, weapon);
-        fn_007f3070(e, this);
+        e.call(0x007e_b920, &args![weapon]);
+        e.call(0x007f_3070, &args![this]);
         if e.call(VATS_005D8710, &args![VATS]).u32() != 0 {
             let reference = e.global::<u32>(TARGET_REFERENCE);
             if reference != 0 {
@@ -3552,7 +3558,7 @@ pub fn vats_menu_update_queued_action_list(
             e.call(VATS_REMOVE_LAST_COMMAND, &args![VATS, action, flag]);
             e.mem.u32(action)
         });
-        fn_007f1840(e, this);
+        e.call(0x007f_1840, &args![this]);
         if action == 0x16 && typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, VATS)) == 2 {
             e.call(CLOSE_VATS_MENU, &[]);
         }
@@ -3803,7 +3809,7 @@ pub fn fn_007f0380(e: &mut Engine, first: u32, second: u32) -> i32 {
         }
         let player = e.global::<u32>(PLAYER);
         let angle = e.vcall(player, 0x2bc, &args![0u32]).f64();
-        let facing = (angle * e.global::<f64>(DOUBLE_DEGREES)) as f32;
+        let facing = (x87_step(angle) * e.global::<f64>(DOUBLE_DEGREES)).single();
         let mut headings = [0.0f32; 2];
         for (index, target) in [first, second].into_iter().enumerate() {
             let reference = e.mem.u32(target);
@@ -3817,7 +3823,7 @@ pub fn fn_007f0380(e: &mut Engine, first: u32, second: u32) -> i32 {
             let difference = (facing as f64 - heading as f64) as f32;
             let wrapped = e.call(FLOAT_ABS, &args![difference]).f64() as f32;
             let folded = if above(wrapped as f64, e.global::<f64>(DOUBLE_180)) {
-                e.global::<f64>(DOUBLE_360) - wrapped as f64
+                (x87_step(e.global::<f64>(DOUBLE_360)) - wrapped as f64).value()
             } else {
                 wrapped as f64
             };
@@ -4036,7 +4042,7 @@ pub fn vats_menu_update_chance_to_hit(e: &mut Engine, this: Ptr<VatsMenu>) {
     }
     if e.mem.u8(m + 0xf9) != 1 {
         e.mem.set_u8(m + 0xf9, 1);
-        fn_007f1840(e, this);
+        e.call(0x007f_1840, &args![this]);
         return;
     }
     let weapon = player_weapon(e);
@@ -4052,7 +4058,7 @@ pub fn vats_menu_update_chance_to_hit(e: &mut Engine, this: Ptr<VatsMenu>) {
         && node != 0
         && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node))
     {
-        let recalculate = fn_007f05b0(e, this) || {
+        let recalculate = e.call(0x007f_05b0, &args![this]).bool() || {
             let part = node_part(e, node);
             e.mem.u8(part + 0x2d) == 0
                 && {
@@ -4283,7 +4289,7 @@ pub fn fn_007f0ea0(e: &mut Engine, this: Ptr<VatsMenu>) {
                     let value = part_value(e, this, part);
                     e.mem.u32(last + 0x10) == value
                 } {
-                    fn_007ef930(e, this).wrapping_add(1)
+                    e.call(0x007e_f930, &args![this]).i32().wrapping_add(1)
                 } else {
                     0
                 };
@@ -4309,14 +4315,14 @@ pub fn fn_007f0ea0(e: &mut Engine, this: Ptr<VatsMenu>) {
             } else {
                 let hundred = e.global::<f64>(DOUBLE_HUNDRED);
                 let percent = if repeated > 0 && e.mem.u8(m + 0x104) != 0 {
-                    let scaled = load_f32(e, part + 0x28) as f64 * hundred;
+                    let scaled = (x87_step(load_f32(e, part + 0x28) as f64) * hundred).value();
                     let address = e
                         .call(SETTING_INT_ADDRESS, &args![SETTING_CONCENTRATED_FIRE_BONUS])
                         .u32();
                     let bonus = e.mem.i32(address).wrapping_mul(repeated);
-                    ftol(e, bonus as f64 + scaled)
+                    ftol(e, (x87_step(bonus as f64) + scaled).value())
                 } else {
-                    let scaled = load_f32(e, part + 0x28) as f64 * hundred;
+                    let scaled = (x87_step(load_f32(e, part + 0x28) as f64) * hundred).value();
                     ftol(e, scaled)
                 };
                 let limited = e.call(INT_MIN, &args![percent, 0x5fu32]).u32();
@@ -4378,7 +4384,7 @@ pub fn fn_007f1290(e: &mut Engine, this: Ptr<VatsMenu>, node: u32) -> f32 {
     };
     let condition = if target_equipped != 0 {
         let health = e.call(GET_ITEM_HEALTH, &args![target_equipped, 1u32]).f64();
-        (health / e.global::<f64>(DOUBLE_HUNDRED)) as f32
+        (x87_step(health) / e.global::<f64>(DOUBLE_HUNDRED)).single()
     } else {
         1.0
     };
@@ -4404,11 +4410,11 @@ pub fn fn_007f1290(e: &mut Engine, this: Ptr<VatsMenu>, node: u32) -> f32 {
     }
     let mut size = if weapon != 0 && e.global::<u32>(TARGET_REFERENCE) == 0 {
         let bound = e.call(GET_BOUND_SIZE, &args![weapon]).f64();
-        (bound + bound) as f32
+        (x87_step(bound) + bound).single()
     } else {
         let reference = e.global::<u32>(TARGET_REFERENCE);
         let bound = e.call(GET_MODEL_BOUND_SIZE, &args![reference]).f64();
-        (bound + bound) as f32
+        (x87_step(bound) + bound).single()
     };
     // `TEST AH,5; JP`: replaced when below 1.0.
     if (size as f64) < e.global::<f64>(DOUBLE_ONE) {
@@ -4484,7 +4490,7 @@ pub fn fn_007f1290(e: &mut Engine, this: Ptr<VatsMenu>, node: u32) -> f32 {
                 .call(POINT_SUBTRACT, &args![origin, offset, destination])
                 .u32();
             let straight = e.call(POINT_LENGTH, &args![difference]).f64() as f32;
-            let doubled = straight as f64 * e.global::<f64>(DOUBLE_TWO);
+            let doubled = (x87_step(straight as f64) * e.global::<f64>(DOUBLE_TWO)).value();
             // `FCOMPP; TEST AH,0x41; JNZ`: unreachable when the path is longer.
             let far = above(load_f32(e, length) as f64, doubled);
             e.call(PATHING_LOCATION_DESTRUCT, &args![to]);
@@ -4614,7 +4620,9 @@ fn push_from_middle(e: &mut Engine, point: u32, middle: u32, limits: u32, scratc
     let (x, y) = (e.mem.u32(direction), e.mem.u32(direction + 4));
     e.mem.set_u32(point, x);
     e.mem.set_u32(point + 4, y);
-    let half = (e.call(POINT2_LENGTH, &args![limits]).f64() / e.global::<f64>(DOUBLE_TWO)) as f32;
+    let half = (x87_step(e.call(POINT2_LENGTH, &args![limits]).f64())
+        / e.global::<f64>(DOUBLE_TWO))
+    .single();
     let offset = e.call(POINT2_SCALE, &args![point, scaled, half]).u32();
     let sum = e.call(POINT2_ADD, &args![middle, moved, offset]).u32();
     let (x, y) = (e.mem.u32(sum), e.mem.u32(sum + 4));
@@ -4664,28 +4672,34 @@ pub fn fn_007f1840(e: &mut Engine, this: Ptr<VatsMenu>) {
         if guard & 1 == 0 {
             e.set_global::<u32>(LAYOUT_GUARD, guard | 1);
             let width = e.call(SCREEN_WIDTH, &[]).f64();
-            let value = ftol(e, width / e.global::<f64>(DOUBLE_TWO));
+            let value = ftol(e, (x87_step(width) / e.global::<f64>(DOUBLE_TWO)).value());
             e.set_global::<i32>(LAYOUT_HALF_WIDTH, value);
         }
         let guard = e.global::<u32>(LAYOUT_GUARD);
         if guard & 2 == 0 {
             e.set_global::<u32>(LAYOUT_GUARD, guard | 2);
             let height = e.call(SIZE_00715DA0, &[]).f64();
-            let value = ftol(e, height / e.global::<f64>(DOUBLE_TWO));
+            let value = ftol(e, (x87_step(height) / e.global::<f64>(DOUBLE_TWO)).value());
             e.set_global::<i32>(LAYOUT_HALF_HEIGHT, value);
         }
         let guard = e.global::<u32>(LAYOUT_GUARD);
         if guard & 4 == 0 {
             e.set_global::<u32>(LAYOUT_GUARD, guard | 4);
             let size = e.call(SIZE_007177C0, &[]).f64();
-            let value = ftol(e, size + size + e.global::<f64>(DOUBLE_HUNDRED));
+            let value = ftol(
+                e,
+                (x87_step(size) + size + e.global::<f64>(DOUBLE_HUNDRED)).value(),
+            );
             e.set_global::<i32>(LAYOUT_LEFT, value);
         }
         let guard = e.global::<u32>(LAYOUT_GUARD);
         if guard & 8 == 0 {
             e.set_global::<u32>(LAYOUT_GUARD, guard | 8);
             let size = e.call(SIZE_00717820, &[]).f64();
-            let value = ftol(e, size + size + e.global::<f64>(DOUBLE_HUNDRED));
+            let value = ftol(
+                e,
+                (x87_step(size) + size + e.global::<f64>(DOUBLE_HUNDRED)).value(),
+            );
             e.set_global::<i32>(LAYOUT_TOP, value);
         }
         let guard = e.global::<u32>(LAYOUT_GUARD);
@@ -4693,7 +4707,10 @@ pub fn fn_007f1840(e: &mut Engine, this: Ptr<VatsMenu>) {
             e.set_global::<u32>(LAYOUT_GUARD, guard | 0x10);
             let width = e.call(SCREEN_WIDTH, &[]).f64();
             let left = e.global::<i32>(LAYOUT_LEFT) as f64;
-            let value = ftol(e, width - left - e.global::<f64>(DOUBLE_FIFTY));
+            let value = ftol(
+                e,
+                (x87_step(width) - left - e.global::<f64>(DOUBLE_FIFTY)).value(),
+            );
             e.set_global::<i32>(LAYOUT_RIGHT, value);
         }
         let guard = e.global::<u32>(LAYOUT_GUARD);
@@ -4701,11 +4718,15 @@ pub fn fn_007f1840(e: &mut Engine, this: Ptr<VatsMenu>) {
             e.set_global::<u32>(LAYOUT_GUARD, guard | 0x20);
             let height = e.call(SIZE_00715DA0, &[]).f64();
             let size = e.call(SIZE_00717820, &[]).f64();
-            let remaining = height - size * e.global::<f64>(DOUBLE_TWO);
+            let remaining =
+                (x87_step(height) - x87_step(size) * e.global::<f64>(DOUBLE_TWO)).value();
             let menu = vats_menu(e);
             let bar = e.mem.u32(menu + 0x6c);
             let bar_height = e.call(GET_FLOAT_TRAIT, &args![bar, 0xfb0u32]).f64();
-            let value = ftol(e, remaining - bar_height + e.global::<f64>(DOUBLE_FIFTY));
+            let value = ftol(
+                e,
+                (x87_step(remaining) - bar_height + e.global::<f64>(DOUBLE_FIFTY)).value(),
+            );
             e.set_global::<i32>(LAYOUT_BOTTOM, value);
         }
         let weapon = player_weapon(e);
@@ -4762,13 +4783,14 @@ pub fn fn_007f1840(e: &mut Engine, this: Ptr<VatsMenu>) {
                 );
             }
             let width = e.call(SCREEN_WIDTH, &[]).f64();
-            let x = (width * load_f32(e, part) as f64) as f32;
+            let x = (x87_step(width) * load_f32(e, part) as f64).single();
             e.mem.set_f32(part, x);
-            let flipped = 1.0 - load_f32(e, part + 4) as f64;
+            let flipped = (x87_step(1.0) - load_f32(e, part + 4) as f64).value();
             let height = e.call(SIZE_00715DA0, &[]).f64();
-            e.mem.set_f32(part + 4, (height * flipped) as f32);
+            e.mem
+                .set_f32(part + 4, (x87_step(height) * flipped).single());
             typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, matrix));
-            fn_007f51b0(e, this, matrix);
+            e.call(0x007f_51b0, &args![this, matrix]);
             let transformed = e
                 .call(MATRIX_TIMES_POINT, &args![matrix, plane, part + 0x14])
                 .u32();
@@ -4804,7 +4826,7 @@ pub fn fn_007f1840(e: &mut Engine, this: Ptr<VatsMenu>) {
                 set_meter_name(e, part, name);
                 let object = e.mem.u32(target_item);
                 let health = e.call(REFERENCE_HEALTH, &args![object]).f64();
-                let fraction = (health / e.global::<f64>(DOUBLE_HUNDRED)) as f32;
+                let fraction = (x87_step(health) / e.global::<f64>(DOUBLE_HUNDRED)).single();
                 set_meter_percent(e, part, fraction);
             } else if body_part != 0 {
                 let name = e.call(BODY_PART_NAME, &args![body_part]).u32();
@@ -4813,7 +4835,8 @@ pub fn fn_007f1840(e: &mut Engine, this: Ptr<VatsMenu>) {
                 let value = e.call(0x007f_3bf0, &engine_core::args![this, limb]).u32();
                 let owner = e.global::<u32>(TARGET_REFERENCE) + 0xa4;
                 let condition = e.vcall(owner, 0x08, &args![value]).i32();
-                let fraction = (condition as f64 / e.global::<f64>(DOUBLE_HUNDRED)) as f32;
+                let fraction =
+                    (x87_step(condition as f64) / e.global::<f64>(DOUBLE_HUNDRED)).single();
                 set_meter_percent(e, part, fraction);
             } else if item_form != 0 {
                 let name = e.call(FORM_FULL_NAME, &args![item_form + 0x30]).u32();
@@ -4826,7 +4849,7 @@ pub fn fn_007f1840(e: &mut Engine, this: Ptr<VatsMenu>) {
                     1
                 };
                 let health = e.call(GET_ITEM_HEALTH, &args![item, 0u32]).f64();
-                let fraction = (health / maximum as f64) as f32;
+                let fraction = (x87_step(health) / maximum as f64).single();
                 set_meter_percent(e, part, fraction);
             }
             // `TEST AH,5; JNP` (below 0.0) and `TEST AH,0x41; JZ` (above
@@ -4877,13 +4900,13 @@ pub fn fn_007f1840(e: &mut Engine, this: Ptr<VatsMenu>) {
                     0 | 1 => {
                         let column = ftol(e, x);
                         let offset = if above(y, half_height) { 100 } else { -100 };
-                        (column, ftol(e, offset as f64 + y))
+                        (column, ftol(e, (x87_step(offset as f64) + y).value()))
                     }
                     2..=11 | 13 => {
                         let offset = if above(x, half_width) { 100 } else { -100 };
-                        let column = ftol(e, offset as f64 + x);
+                        let column = ftol(e, (x87_step(offset as f64) + x).value());
                         let offset = if above(y, half_height) { 50 } else { -50 };
-                        (column, ftol(e, offset as f64 + y))
+                        (column, ftol(e, (x87_step(offset as f64) + y).value()))
                     }
                     _ => {
                         let column = ftol(e, x);
@@ -4970,8 +4993,9 @@ pub fn fn_007f1840(e: &mut Engine, this: Ptr<VatsMenu>) {
                     };
                     if overlapping {
                         if e.call(POINT2_EQUALS, &args![first, second]).bool() {
-                            let x =
-                                (load_f32(e, second) as f64 + e.global::<f64>(DOUBLE_ONE)) as f32;
+                            let x = (x87_step(load_f32(e, second) as f64)
+                                + e.global::<f64>(DOUBLE_ONE))
+                            .single();
                             e.mem.set_f32(second, x);
                         }
                         for axis in [0u32, 4] {
@@ -4981,7 +5005,9 @@ pub fn fn_007f1840(e: &mut Engine, this: Ptr<VatsMenu>) {
                             let lower = if (b as f64) < a as f64 { b } else { a };
                             let gap = (a as f64 - b as f64) as f32;
                             let gap = e.call(FLOAT_ABS, &args![gap]).f64();
-                            let centre = (gap / e.global::<f64>(DOUBLE_TWO) + lower as f64) as f32;
+                            let centre = (x87_step(gap) / e.global::<f64>(DOUBLE_TWO)
+                                + lower as f64)
+                                .single();
                             e.mem.set_f32(middle + axis, centre);
                         }
                         push_from_middle(e, first, middle, limits, scratch);
@@ -5192,7 +5218,9 @@ pub fn vats_menu_update_ammo(e: &mut Engine, this: Ptr<VatsMenu>) -> bool {
                     }
                 }
                 7 | 8 => {
-                    let left = (load_f32(e, m + 0xf0) as f64 - e.global::<f64>(DOUBLE_ONE)) as f32;
+                    let left = (x87_step(load_f32(e, m + 0xf0) as f64)
+                        - e.global::<f64>(DOUBLE_ONE))
+                    .single();
                     let left = not_negative(e, left);
                     e.mem.set_f32(m + 0xf0, left);
                 }
@@ -5227,7 +5255,7 @@ pub fn vats_menu_update_ammo(e: &mut Engine, this: Ptr<VatsMenu>) -> bool {
                 }
             };
             let health = e.call(GET_ITEM_HEALTH, &args![equipped, 0u32]).f64();
-            let fraction = (health / maximum as f64) as f32;
+            let fraction = (x87_step(health) / maximum as f64).single();
             let value = clamp_unit(e, fraction);
             let meter = e.mem.u32(m + 0x64);
             e.call(HUD_UPDATE_METER, &args![meter, value, 0u32, 0u32, 0u32]);
@@ -5437,7 +5465,7 @@ pub fn fn_007f3070(e: &mut Engine, this: Ptr<VatsMenu>) {
                 .into_ret()
                 .f64() as f32;
                 let angle = e.call(FLOAT_FUNCTION_4F6E40, &args![dot]).f64() as f32;
-                let angle = (angle as f64 * e.global::<f64>(DOUBLE_DEGREES)) as f32;
+                let angle = (x87_step(angle as f64) * e.global::<f64>(DOUBLE_DEGREES)).single();
                 let same = same_value_node(e, this, node);
                 let part = node_part(e, node);
                 e.mem.set_f32(part + 0x34, quiet_f32(angle));
@@ -5518,7 +5546,7 @@ pub fn fn_007f3070(e: &mut Engine, this: Ptr<VatsMenu>) {
                 break;
             }
         }
-        vats_menu_show_target_limb(e, 0);
+        e.call(0x007e_c3a0, &args![0u8]);
         return;
     }
     let backward = e
@@ -5556,7 +5584,7 @@ pub fn fn_007f3070(e: &mut Engine, this: Ptr<VatsMenu>) {
             break;
         }
     }
-    vats_menu_show_target_limb(e, 0);
+    e.call(0x007e_c3a0, &args![0u8]);
 }
 
 /// `011a59f0` = the actor value of `pCurrentLimb`'s limb; whether its meter
@@ -5717,7 +5745,7 @@ fn scan_shows_limb(e: &mut Engine, item: u32, weapon: u32) -> bool {
 /// the current limb's value is remembered. The target is remembered.
 fn scan_pick_limb(e: &mut Engine, this: Ptr<VatsMenu>, item: u32, limb_zero: u32) {
     let m = this.addr();
-    fn_007f0ea0(e, this);
+    e.call(0x007f_0ea0, &args![this]);
     let object = e.call(OBJECT_00705910, &[]).u32();
     e.call(SET_00800A90, &args![object]);
     let found = e
@@ -5828,7 +5856,7 @@ fn scan(e: &mut Engine, this: Ptr<VatsMenu>) -> bool {
             let object = e.call(OBJECT_00705910, &[]).u32();
             e.call(SCENE_0044AC20, &args![object, flag]);
         });
-        vats_menu_show_target_limb(e, 1);
+        e.call(0x007e_c3a0, &args![1u8]);
         return false;
     }
     let reference = e.global::<u32>(TARGET_REFERENCE);
@@ -5900,7 +5928,7 @@ fn scan(e: &mut Engine, this: Ptr<VatsMenu>) -> bool {
                         let part = node_part(e, node);
                         // `TEST AH,0x41; JP`: the average when not above 0.0.
                         if at_most(load_f32(e, part + 0x28) as f64, double_zero(e)) {
-                            let average = sum as f64 / count as f64;
+                            let average = (x87_step(sum as f64) / count as f64).value();
                             let part = node_part(e, node);
                             e.mem.set_f32(part + 0x28, average as f32);
                         }
@@ -5918,7 +5946,7 @@ fn scan(e: &mut Engine, this: Ptr<VatsMenu>) -> bool {
             }
         }
     }
-    vats_menu_update_ammo(e, this);
+    e.call(0x007f_28d0, &args![this]);
     let mut limb_zero = 0u32;
     let mut node = item.wrapping_add(8);
     while node != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node)) {
@@ -5970,9 +5998,9 @@ fn scan(e: &mut Engine, this: Ptr<VatsMenu>) -> bool {
         let object = e.call(OBJECT_00705910, &[]).u32();
         e.call(SET_008009D0, &args![object]);
         if scan_shows_limb(e, item, weapon) {
-            vats_menu_show_target_limb(e, 1);
+            e.call(0x007e_c3a0, &args![1u8]);
         }
-        vats_menu_update_chance_to_hit(e, this);
+        e.call(0x007f_07a0, &args![this]);
         return true;
     }
     if pending != 0 && node_part(e, pending) != 0 {
@@ -5980,7 +6008,7 @@ fn scan(e: &mut Engine, this: Ptr<VatsMenu>) -> bool {
         e.mem.set_u32(m + 0x100, part);
         let part = node_part(e, pending);
         if e.mem.u8(part + 0x2e) == 0 {
-            vats_menu_show_target_limb(e, 1);
+            e.call(0x007e_c3a0, &args![1u8]);
             let part = node_part(e, pending);
             e.mem.set_u8(part + 0x2e, 1);
         }
@@ -6008,9 +6036,9 @@ fn scan(e: &mut Engine, this: Ptr<VatsMenu>) -> bool {
             if e.call(POINT3_EQUALS, &args![part + 0x14, POINT_ZERO])
                 .bool()
             {
-                fn_007f1840(e, this);
+                e.call(0x007f_1840, &args![this]);
             }
-            if !fn_007f06d0(e, this, part) {
+            if !e.call(0x007f_06d0, &args![this, part]).bool() {
                 e.mem.set_u8(part + 0x2f, 1);
                 e.mem.set_u8(part + 0x2e, 0);
             } else {
@@ -6019,15 +6047,15 @@ fn scan(e: &mut Engine, this: Ptr<VatsMenu>) -> bool {
             if e.mem.u8(part + 0x2d) == 0 && e.mem.u8(part + 0x2c) != 0 {
                 ready = false;
             }
-            fn_007f1290(e, this, node);
+            e.call(0x007f_1290, &args![this, node]);
             if ready && typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node)) == 0 {
                 scan_pick_limb(e, this, item, limb_zero);
                 e.call(VATS_SET_MODE, &args![VATS, 2u32, 0u32]);
                 let object = e.call(OBJECT_00705910, &[]).u32();
                 e.call(SET_008009D0, &args![object]);
-                vats_menu_update_chance_to_hit(e, this);
+                e.call(0x007f_07a0, &args![this]);
                 if scan_shows_limb(e, item, weapon) {
-                    vats_menu_show_target_limb(e, 1);
+                    e.call(0x007e_c3a0, &args![1u8]);
                 }
                 e.mem.set_u8(item + 0x10, 1);
                 e.set_global::<u8>(FLAG_011DB0CE, 0);
@@ -6103,7 +6131,7 @@ fn subtract_adjusted_damage(e: &mut Engine, damage: f32, command: u32) -> f32 {
             &args![reference, -raw, player],
         )
         .f64();
-    (damage as f64 - adjusted) as f32
+    (x87_step(damage as f64) - adjusted).single()
 }
 
 // Translated from 007f48e0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -6148,7 +6176,7 @@ pub fn fn_007f48e0(e: &mut Engine, this: Ptr<VatsMenu>) -> f32 {
         let limb = current_limb_of(e, m);
         let value = e.call(0x007f_3bf0, &engine_core::args![this, limb]).u32();
         e.mem.set_u32(command + 0x10, value);
-        let shots = vats_menu_get_shot_burst_count(e, action, 0);
+        let shots = e.call(0x007f_5050, &args![action, 0u8]).u8();
         e.mem.set_u8(command + 8, shots);
         damage = subtract_adjusted_damage(e, damage, command);
         let owner = e.global::<u32>(TARGET_REFERENCE) + 0xa4;
@@ -6218,7 +6246,7 @@ pub fn fn_007f4c50(e: &mut Engine, _this: Ptr<VatsMenu>, left: u8) {
                 let position = position.addr();
                 let player = e.global::<u32>(PLAYER);
                 let angle = e.vcall(player, 0x2bc, &args![0u32]).f64();
-                let facing = (angle * e.global::<f64>(DOUBLE_DEGREES)) as f32;
+                let facing = (x87_step(angle) * e.global::<f64>(DOUBLE_DEGREES)).single();
                 let player = e.global::<u32>(PLAYER);
                 let source = e.vcall(player, 0x1f4, &[]).u32();
                 for word in 0..3 {
@@ -6238,7 +6266,7 @@ pub fn fn_007f4c50(e: &mut Engine, _this: Ptr<VatsMenu>, left: u8) {
                         .f64() as f32;
                     let mut difference = (facing as f64 - heading as f64) as f32;
                     difference = if above(difference as f64, e.global::<f64>(DOUBLE_180)) {
-                        (difference as f64 - e.global::<f64>(DOUBLE_360)) as f32
+                        (x87_step(difference as f64) - e.global::<f64>(DOUBLE_360)).single()
                     } else {
                         difference
                     };
@@ -6252,7 +6280,7 @@ pub fn fn_007f4c50(e: &mut Engine, _this: Ptr<VatsMenu>, left: u8) {
                         best = quiet_f32(difference);
                         let reference = node_reference(e, node);
                         e.set_global::<u32>(TARGET_REFERENCE, reference);
-                        fn_007eb920(e, weapon);
+                        e.call(0x007e_b920, &args![weapon]);
                         let mut parts = node_parts(e, node);
                         let first = node_part(e, parts);
                         let menu = vats_menu(e);
@@ -6332,12 +6360,13 @@ pub fn vats_menu_get_shot_burst_count(e: &mut Engine, action: u32, long_burst: u
         SETTING_SHOT_BURST_TIME
     };
     let time = setting_float(e, setting);
-    let factor = e.call(WEAPON_VALUE_821640, &args![weapon]).f64() * time as f64;
+    let factor =
+        (x87_step(e.call(WEAPON_VALUE_821640, &args![weapon]).f64()) * time as f64).value();
     let modded = e.call(HAS_MOD_EFFECT, &args![equipped, 8u32]).u8();
     let speed = e
         .call(GET_ATTACK_SPEED, &args![weapon, modded as u32])
         .f64();
-    let shots = fistp_truncate(speed * factor) as u8;
+    let shots = fistp_truncate((x87_step(speed) * factor).value()) as u8;
     if shots == 0 {
         1
     } else {
@@ -6368,9 +6397,21 @@ pub fn fn_007f51b0(e: &mut Engine, _this: Ptr<VatsMenu>, matrix: u32) {
         let y = load_f32(e, direction + 4) as f64;
         let z = load_f32(e, direction + 8) as f64;
         let rows = [
-            [y * y + z * z, -x * y, -x * z],
-            [-x * y, x * x + z * z, -y * z],
-            [-x * z, -y * z, x * x + y * y],
+            [
+                (x87_step(y) * y + x87_step(z) * z).value(),
+                (-x87_step(x) * y).value(),
+                (-x87_step(x) * z).value(),
+            ],
+            [
+                (-x87_step(x) * y).value(),
+                (x87_step(x) * x + x87_step(z) * z).value(),
+                (-x87_step(y) * z).value(),
+            ],
+            [
+                (-x87_step(x) * z).value(),
+                (-x87_step(y) * z).value(),
+                (x87_step(x) * x + x87_step(y) * y).value(),
+            ],
         ];
         for (index, values) in rows.iter().enumerate() {
             for (column, value) in values.iter().enumerate() {
@@ -6547,7 +6588,8 @@ fn beyond_sneak_distance(e: &mut Engine, interior: bool, distance: f32) -> bool 
         limit < distance as f64
     } else {
         let multiplier = setting_float(e, SETTING_SNEAK_EXTERIOR_MULT) as f64;
-        let limit = multiplier * setting_float(e, SETTING_SNEAK_MAX_DISTANCE) as f64;
+        let limit =
+            (x87_step(multiplier) * setting_float(e, SETTING_SNEAK_MAX_DISTANCE) as f64).value();
         above(distance as f64, limit)
     }
 }
@@ -6812,7 +6854,7 @@ pub fn fn_007f52c0(e: &mut Engine) -> bool {
         // 007f5bee: the destructible objects around the player.
         // `TEST AH,0x44; JNP`: widened unless 0.0.
         if farthest as f64 != double_zero(e) {
-            farthest = (farthest as f64 + e.global::<f64>(DOUBLE_128)) as f32;
+            farthest = (x87_step(farthest as f64) + e.global::<f64>(DOUBLE_128)).single();
         }
         let player = e.global::<u32>(PLAYER);
         let in_worldspace = e.call(REFERENCE_GET_WORLDSPACE, &args![player]).u32() != 0;
@@ -7012,7 +7054,7 @@ pub fn fn_007f52c0(e: &mut Engine) -> bool {
                 setting_float(e, SETTING_SNEAK_MAX_DISTANCE) as f64
             } else {
                 let multiplier = setting_float(e, SETTING_SNEAK_EXTERIOR_MULT) as f64;
-                multiplier * setting_float(e, SETTING_SNEAK_MAX_DISTANCE) as f64
+                (x87_step(multiplier) * setting_float(e, SETTING_SNEAK_MAX_DISTANCE) as f64).value()
             } as f32;
             let holder = e.call(CAMERA_HOLDER, &[]).u32();
             let camera = e.call(CAMERA_OF, &args![holder]).u32();
@@ -7056,7 +7098,7 @@ pub fn fn_007f52c0(e: &mut Engine) -> bool {
             e.call(RAY_COLLECTOR_DESTRUCT, &args![ray.collector]);
         }
         if !seen {
-            fn_007f6920(e);
+            e.call(0x007f_6920, &args![]);
         }
         seen
     })
@@ -7241,7 +7283,7 @@ pub fn fn_007f6a20(e: &mut Engine, reference: u32) {
                 leaf::both_words_zero(e, LIST_011DB150)
             ) && vats_menu(e) != 0
             {
-                vats_menu_close(e);
+                e.call(0x007e_bd50, &args![]);
             }
         }
         node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
@@ -7341,7 +7383,7 @@ pub fn fn_007f6af0(e: &mut Engine, this: Ptr<VatsMenu>) -> bool {
                 }
                 if target != 0 {
                     e.call(0x007f_3bd0, &engine_core::args![0u8]);
-                    vats_menu_update_chance_to_hit(e, this);
+                    e.call(0x007f_07a0, &args![this]);
                     let reference = node_reference(e, target);
                     e.set_global::<u32>(TARGET_REFERENCE, reference);
                     break true;
@@ -7740,7 +7782,7 @@ fn create_body(e: &mut Engine, frame: Ptr) -> bool {
         return false;
     }
     e.call(LIST_CLEAR, &args![LIST_011DB150]);
-    fn_007f52c0(e);
+    e.call(0x007f_52c0, &args![]);
     let forbidden = e.call(LOOKUP_FORM, &args![0x0017_70bcu32]).u32();
     let mut node = LIST_011DB150;
     while node != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node)) {
@@ -7880,7 +7922,9 @@ fn create_body(e: &mut Engine, frame: Ptr) -> bool {
     let roll = e
         .call(RANDOM_FLOAT, &args![0.0f32.to_bits(), 1.0f32.to_bits()])
         .f64() as f32;
-    let threshold = (1.0 - load_f32(e, fortune) as f64 * e.global::<f64>(DOUBLE_HALF)) as f32;
+    let threshold = (x87_step(1.0)
+        - x87_step(load_f32(e, fortune) as f64) * e.global::<f64>(DOUBLE_HALF))
+    .single();
     // `TEST AH,0x41; JNZ` then `FCOMPP; TEST AH,1; JNZ`.
     if above(load_f32(e, stranger) as f64, double_zero(e)) && threshold as f64 >= roll as f64 {
         cache_default_object(e, STRANGER_FORM, 7);
@@ -7923,7 +7967,7 @@ fn create_body(e: &mut Engine, frame: Ptr) -> bool {
     let mut node = LIST_011DB150;
     let player = e.global::<u32>(PLAYER);
     let angle = e.vcall(player, 0x2bc, &args![0u32]).f64();
-    let facing = (angle * e.global::<f64>(DOUBLE_DEGREES)) as f32;
+    let facing = (x87_step(angle) * e.global::<f64>(DOUBLE_DEGREES)).single();
     let position = frame_slot_create(frame, 0x88);
     let player = e.global::<u32>(PLAYER);
     let source = e.vcall(player, 0x1f4, &[]).u32();
@@ -7962,7 +8006,7 @@ fn create_body(e: &mut Engine, frame: Ptr) -> bool {
                 &args![position, frame_slot_create(frame, 0x1a8), other],
             )
             .u32();
-        let distance = fn_007eb7f0(e, offset);
+        let distance = e.call(0x007e_b7f0, &args![offset]).f32();
         let divisor = if above(distance as f64, double_zero(e)) {
             distance as f64
         } else {
@@ -7970,16 +8014,17 @@ fn create_body(e: &mut Engine, frame: Ptr) -> bool {
         };
         let half_turn = e.global::<f64>(DOUBLE_180);
         let folded = if above(angle as f64, half_turn) {
-            e.global::<f64>(DOUBLE_360) - angle as f64
+            (x87_step(e.global::<f64>(DOUBLE_360)) - angle as f64).value()
         } else {
             angle as f64
         };
-        let desire =
-            (e.global::<f64>(DOUBLE_40) / divisor + (half_turn - folded) / half_turn) as f32;
+        let desire = (x87_step(e.global::<f64>(DOUBLE_40)) / divisor
+            + (x87_step(half_turn) - folded) / half_turn)
+            .single();
         let item = node_part(e, node);
         e.mem.set_f32(item + 0x14, desire);
         let folded = if above(angle as f64, half_turn) {
-            e.global::<f64>(DOUBLE_360) - angle as f64
+            (x87_step(e.global::<f64>(DOUBLE_360)) - angle as f64).value()
         } else {
             angle as f64
         } as f32;
@@ -8092,7 +8137,7 @@ fn create_body(e: &mut Engine, frame: Ptr) -> bool {
         return false;
     }
     let left = width.wrapping_sub(margin_x.wrapping_mul(2)) as f64;
-    let value = (left - tile_float(e, root, 0xfb1) + e.global::<f64>(DOUBLE_30)) as f32;
+    let value = (x87_step(left) - tile_float(e, root, 0xfb1) + e.global::<f64>(DOUBLE_30)).single();
     tile_set_float(e, root, 0xfa1, value);
     let top = height.wrapping_sub(margin_y.wrapping_mul(2)) as f64;
     let value = (top - tile_float(e, root, 0xfb0)) as f32;
@@ -8160,7 +8205,7 @@ fn create_body(e: &mut Engine, frame: Ptr) -> bool {
     e.mem.set_u32(menu + 0x64, meter);
     menu_set_int(e, 0x64, original_x, 0x5a);
     let tile = menu_tile(e, 0x5c);
-    let value = (tile_float(e, tile, 0xfa2) + e.global::<f64>(DOUBLE_THREE)) as f32;
+    let value = (x87_step(tile_float(e, tile, 0xfa2)) + e.global::<f64>(DOUBLE_THREE)).single();
     let tile = menu_tile(e, 0x64);
     tile_set_float(e, tile, 0xfa2, value);
     let tile = menu_tile(e, 0x64);
@@ -8178,7 +8223,7 @@ fn create_body(e: &mut Engine, frame: Ptr) -> bool {
     let menu = vats_menu(e);
     e.mem.set_u32(menu + 0x68, background);
     let tile = menu_tile(e, 0x5c);
-    let value = (tile_float(e, tile, 0xfa2) + e.global::<f64>(DOUBLE_THREE)) as f32;
+    let value = (x87_step(tile_float(e, tile, 0xfa2)) + e.global::<f64>(DOUBLE_THREE)).single();
     let tile = menu_tile(e, 0x68);
     tile_set_float(e, tile, 0xfa2, value);
     menu_brightness(e, 0x68, 4);
@@ -8296,7 +8341,9 @@ fn create_body(e: &mut Engine, frame: Ptr) -> bool {
         return false;
     }
     let half = width.wrapping_div(2) as f64;
-    let value = (half - tile_float(e, root, 0xfb1) / e.global::<f64>(DOUBLE_TWO)) as f32;
+    let value = (x87_step(half)
+        - x87_step(tile_float(e, root, 0xfb1)) / e.global::<f64>(DOUBLE_TWO))
+    .single();
     tile_set_float(e, root, 0xfa1, value);
     let row = height
         .wrapping_sub(margin_y.wrapping_mul(2))
@@ -8309,7 +8356,7 @@ fn create_body(e: &mut Engine, frame: Ptr) -> bool {
     let value = tile_float(e, root, 0xfb1) as f32;
     let tile = menu_tile(e, 0x88);
     tile_set_float(e, tile, 0xfb1, value);
-    let value = (tile_float(e, root, 0xfb0) + e.global::<f64>(DOUBLE_FIVE)) as f32;
+    let value = (x87_step(tile_float(e, root, 0xfb0)) + e.global::<f64>(DOUBLE_FIVE)).single();
     let tile = menu_tile(e, 0x88);
     tile_set_float(e, tile, 0xfb0, value);
     let menu = vats_menu(e);
@@ -8379,7 +8426,10 @@ fn create_finish(e: &mut Engine, frame: u32, read: u32, menu_object: u32, depth:
     e.call(COMPASS_SET_7700D0, &args![node, 1u32]);
     let missing = frame_slot_create(frame, 0x5c);
     let menu = vats_menu(e);
-    if !fn_007eb8d0(e, Ptr::new(menu), missing) {
+    if !e
+        .call(0x007e_b8d0, &args![Ptr::<()>::new(menu), missing])
+        .bool()
+    {
         typed_call!(leaf::FAMILY, 0x0040_fbe0, leaf::nothing(e); words TEXT_CREATION_FAILED_TILES);
         e.call(EMERGENCY_CLOSE_ALL_MENUS, &[]);
         e.call(NI_POINTER_DESTRUCT_45CEC0, &args![texture]);
@@ -8399,13 +8449,13 @@ fn create_finish(e: &mut Engine, frame: u32, read: u32, menu_object: u32, depth:
     e.call(STRING_CONSTRUCT_4037B0, &args![string]);
     let hour = e.call(CALENDAR_GET_HOUR, &args![CALENDAR]).f64() as f32;
     let hours = ftol(e, hour as f64) as i8;
-    let fraction = (hour as f64 - hours as f64) * e.global::<f64>(DOUBLE_60);
+    let fraction = ((x87_step(hour as f64) - hours as f64) * e.global::<f64>(DOUBLE_60)).value();
     ftol(e, fraction);
     let twelve = e.global::<f64>(DOUBLE_12);
     let clock = if (hours as f64) < e.global::<f64>(DOUBLE_ONE) {
         twelve
     } else if above(hours as f64, twelve) {
-        hours as f64 - twelve
+        (x87_step(hours as f64) - twelve).value()
     } else {
         hours as f64
     };
@@ -8500,7 +8550,7 @@ fn create_finish(e: &mut Engine, frame: u32, read: u32, menu_object: u32, depth:
             e.call(TILE_SET_INT, &args![button, id, value]);
         }
     }
-    fn_007eb920(e, weapon);
+    e.call(0x007e_b920, &args![weapon]);
     e.call(MENU_PREP_FOR_VISIBILITY, &args![menu_object, 0u32]);
     e.call(EMPTY_MEMBER, &args![handle]);
     e.call(STRING_DESTRUCT_4037D0, &args![string]);

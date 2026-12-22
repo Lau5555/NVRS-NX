@@ -6,6 +6,7 @@ use crate::game_update;
 use crate::scene;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::x87::{x87_mul, x87_sub};
 use engine_core::{args, typed_call, Engine};
 
@@ -17,7 +18,6 @@ use crate::culling::layout::NiPoint3;
 const RANDOM_ANGLE_SCALE: u32 = 0x0101_e5a0;
 const PI_AS_FLOAT: u32 = 0x0101_ff40;
 /// Callees of the LOS-map scoring and the nearby-navmesh collection.
-const HOLDER_DIFFERS: u32 = 0x0063_1820;
 const LOCATION_RESOLVE_NAVMESH_INFO: u32 = 0x006d_d6f0;
 const NAV_HOLDER_CONSTRUCT: u32 = 0x0042_fb00;
 const NAV_HOLDER_RELEASE: u32 = 0x0042_fa40;
@@ -52,8 +52,6 @@ const SCRATCH_OBJECT_CONSTRUCT: u32 = 0x0069_af30;
 const SCRATCH_OBJECT_DESTRUCT: u32 = 0x0069_af60;
 const TRIANGLE_REFERENCE_ARRAY_ADD: u32 = 0x006d_ba30;
 const TRIANGLE_Z_LIMIT: u32 = 0x0106_b158;
-/// Callees of the tangent builders and the profiler.
-const MATRIX_FROM_HEADING: u32 = 0x004a_0c90;
 const TANGENT_CROSS_AXIS: u32 = 0x011a_9484;
 const CIRCLE_AXIS_A: u32 = 0x011a_9478;
 const TANGENT_PROBE_DISTANCE: u32 = 0x0103_2adc;
@@ -80,7 +78,6 @@ const SOLUTION_DESTRUCT: u32 = 0x006e_7720;
 /// Callees and data of the unit's concrete arrays.
 const ARRAY_IS_FULL: u32 = 0x0043_8b90;
 const ARRAY_GROWN_CAPACITY: u32 = 0x009a_3910;
-const PATH_ELEMENTS_COPY: u32 = 0x009a_3b20;
 const PATH_POINT_ASSIGN: u32 = 0x006c_f900;
 const CROSSED_TRIANGLE_SCRAP_ARRAY_BASE_DESTRUCT: u32 = 0x006d_b930;
 const FLOAT_SIMPLE_ARRAY_DESTRUCT: u32 = 0x006d_b720;
@@ -129,7 +126,12 @@ fn p(addr: u32) -> Ptr {
 // Superseded at 006d7a20 by pathfind_cover_objects::holder_differs (kept for its callers).
 /// Whether the first words of two `NiPointer` holders differ: `00631820` with `other`.
 pub fn holder_differs(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
-    e.call(HOLDER_DIFFERS, &args![this, other]).bool()
+    engine_core::typed_call!(
+        crate::env::FAMILY,
+        0x0063_1820,
+        crate::env::water_listener::first_words_differ(e, Ptr::new(this.addr()), other)
+    ) & 0xff
+        != 0
 }
 
 // Typed from 006d7a40
@@ -698,7 +700,9 @@ pub fn score_los_map(
                             0x004a_7290,
                             super::point::length_squared(e, p(to_location).cast())
                         ));
-                        if (sight_distance as f64 * sight_distance as f64) < distance_squared {
+                        if ((x87_step(sight_distance as f64) * sight_distance as f64).value())
+                            < distance_squared
+                        {
                             blocked = true;
                         }
                     }
@@ -2319,7 +2323,15 @@ pub fn build_first_tangent(
         let mut locations: Vec<u32> = Vec::new();
         let matrix = f.wrapping_sub(0x130);
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, p(matrix)));
-        e.call(MATRIX_FROM_HEADING, &args![matrix, heading]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_0c90,
+            crate::cell_refs::bgsdecalmanager::fn_004a0c90(
+                e,
+                crate::word_as(matrix),
+                crate::word_as(heading)
+            )
+        );
         let forward = f.wrapping_sub(0x7c);
         typed_call!(
             crate::dispatch::FAMILY,
@@ -2743,7 +2755,15 @@ pub fn first_tangent_back(
         let mut locations: Vec<u32> = Vec::new();
         let matrix = f.wrapping_sub(0x70);
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, p(matrix)));
-        e.call(MATRIX_FROM_HEADING, &args![matrix, heading]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_0c90,
+            crate::cell_refs::bgsdecalmanager::fn_004a0c90(
+                e,
+                crate::word_as(matrix),
+                crate::word_as(heading)
+            )
+        );
         let forward = f.wrapping_sub(0x18);
         typed_call!(
             crate::dispatch::FAMILY,
@@ -3538,9 +3558,16 @@ pub fn path_array_remove(e: &mut Engine, this: Ptr, index: u32, count: u32, shri
         );
         let new_buffer = e.vcall(this, 4, &args![new_capacity]).u32();
         let old_buffer = e.mem.u32(this + 4);
-        e.call(
-            PATH_ELEMENTS_COPY,
-            &args![this, new_buffer, old_buffer, index],
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x009a_3b20,
+            crate::ai::run_009a3a80::fn_009a3b20(
+                e,
+                crate::word_as(this),
+                crate::word_as(new_buffer),
+                crate::word_as(old_buffer),
+                crate::word_as(index)
+            )
         );
         let buffer = e.mem.u32(this + 4);
         typed_call!(
@@ -3555,16 +3582,20 @@ pub fn path_array_remove(e: &mut Engine, this: Ptr, index: u32, count: u32, shri
         );
         let size = e.mem.u32(this + 8);
         let buffer = e.mem.u32(this + 4);
-        e.call(
-            PATH_ELEMENTS_COPY,
-            &args![
-                this,
-                index.wrapping_mul(0x14).wrapping_add(new_buffer),
-                buffer
-                    .wrapping_add(index.wrapping_mul(0x14))
-                    .wrapping_add(count.wrapping_mul(0x14)),
-                size - count
-            ],
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x009a_3b20,
+            crate::ai::run_009a3a80::fn_009a3b20(
+                e,
+                crate::word_as(this),
+                crate::word_as(index.wrapping_mul(0x14).wrapping_add(new_buffer)),
+                crate::word_as(
+                    buffer
+                        .wrapping_add(index.wrapping_mul(0x14))
+                        .wrapping_add(count.wrapping_mul(0x14))
+                ),
+                crate::word_as(size - count)
+            )
         );
         typed_call!(
             FAMILY,
@@ -3587,16 +3618,20 @@ pub fn path_array_remove(e: &mut Engine, this: Ptr, index: u32, count: u32, shri
         );
         let size = e.mem.u32(this + 8);
         let buffer = e.mem.u32(this + 4);
-        e.call(
-            PATH_ELEMENTS_COPY,
-            &args![
-                this,
-                index.wrapping_mul(0x14).wrapping_add(buffer),
-                buffer
-                    .wrapping_add(index.wrapping_mul(0x14))
-                    .wrapping_add(count.wrapping_mul(0x14)),
-                size - index - count
-            ],
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x009a_3b20,
+            crate::ai::run_009a3a80::fn_009a3b20(
+                e,
+                crate::word_as(this),
+                crate::word_as(index.wrapping_mul(0x14).wrapping_add(buffer)),
+                crate::word_as(
+                    buffer
+                        .wrapping_add(index.wrapping_mul(0x14))
+                        .wrapping_add(count.wrapping_mul(0x14))
+                ),
+                crate::word_as(size - index - count)
+            )
         );
     }
     let size = e.mem.u32(this + 8);
@@ -4200,6 +4235,6 @@ pub fn random_angle_on(e: &mut Engine, this: Ptr) -> f32 {
     if float_precision() {
         to_float(x87_sub(x87_mul(random, scale), pi))
     } else {
-        to_float(random * scale - pi)
+        (x87_step(random) * scale - pi).single()
     }
 }

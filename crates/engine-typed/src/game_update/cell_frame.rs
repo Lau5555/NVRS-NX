@@ -97,12 +97,6 @@ const DEFAULT_TEXTURE_FORM: u32 = 0x15e;
 const RT_DYNAMIC_CAST: u32 = 0x00ec_43fb;
 const RTTI_TES_FORM: u32 = 0x0118_3028;
 const RTTI_TEXTURE: u32 = 0x0118_629c;
-/// The sky's light calls (`thiscall`, by address): the block `(sky, block, texture, 1.0, &a, &b)`,
-/// the second `(sky, block, texture, 0, 4, &a, &b)`, the colour `(sky, destination, block, value)`;
-/// the sky's float (+0x100, `00644950` in place) and the scale setting (`011ccccc`).
-const SKY_BLOCK: u32 = 0x0063_b630;
-const SKY_SECOND: u32 = 0x0063_bab0;
-const SKY_COLOR: u32 = 0x0063_c690;
 const SKY_FLOAT: u32 = 0x100;
 const SKY_SCALE_SETTING: u32 = 0x011c_cccc;
 /// The sky's singleton, its make (`operator new(0x138)` and `00639d40`) under a memory scope
@@ -118,7 +112,6 @@ const SKY_HEADER_LINE: u32 = 0x118;
 /// (`00586340`, by address) and the terrain manager's flag (+0x28).
 const WORLD_PARENT: u32 = 0x70;
 const WORLD_TERRAIN_MANAGER: u32 = 0x3c;
-const WORLD_USES_PARENT: u32 = 0x0058_6340;
 const TERRAIN_FLAG: u32 = 0x28;
 /// The pending list `005524f0` appends to under its lock, and its add (by address).
 const PENDING_LOCK: u32 = 0x011c_a1a0;
@@ -260,13 +253,23 @@ fn write_sky_color(e: &mut Engine, form: u32, destination: u32) {
         let block = frame.addr();
         let first = block + 0x20;
         let second = block + 0x24;
-        e.call(
-            SKY_BLOCK,
-            &args![sky, block, texture, 1.0f32, first, second],
+        typed_call!(
+            crate::sky::FAMILY,
+            0x0063_b630,
+            crate::sky::colors::color_weights(
+                e,
+                sky,
+                block,
+                texture,
+                1.0f32.to_bits(),
+                first,
+                second
+            )
         );
-        e.call(
-            SKY_SECOND,
-            &args![sky, block, texture, 0u32, 4u32, first, second],
+        typed_call!(
+            crate::sky::FAMILY,
+            0x0063_bab0,
+            crate::sky::colors::sky_colors(e, sky, block, texture, 0, 4, first, second)
         );
         let weather = x87_m32(e.mem.u32(sky.wrapping_add(SKY_FLOAT)));
         let setting = typed_call!(
@@ -275,7 +278,11 @@ fn write_sky_color(e: &mut Engine, form: u32, destination: u32) {
             readers::setting_float(e, SKY_SCALE_SETTING)
         );
         let value = x87_store32(x87_mul(x87_m32(e.mem.u32(setting)), weather));
-        e.call(SKY_COLOR, &args![sky, destination, block, value]);
+        typed_call!(
+            crate::sky::FAMILY,
+            0x0063_c690,
+            crate::sky::colors::flash_color(e, sky, destination, block, f32::from_bits(value))
+        );
     });
 }
 
@@ -522,7 +529,15 @@ pub fn world_terrain_manager(e: &mut Engine, world: u32) -> u32 {
 /// take `which` from (`00586340`), else the parent (read again).
 pub fn world_parent_for(e: &mut Engine, world: u32, which: i32) -> u32 {
     if e.mem.u32(world.wrapping_add(WORLD_PARENT)) != 0
-        && !e.call(WORLD_USES_PARENT, &args![world, which]).bool()
+        && !engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0058_6340,
+            crate::cell_refs::worldspace::fn_00586340(
+                e,
+                crate::word_as(world),
+                crate::word_as(which)
+            )
+        )
     {
         return 0;
     }
@@ -729,7 +744,6 @@ const KIND_ANIMATED_FIRST: u32 = 0x2a;
 const KIND_ANIMATED_LAST: u32 = 0x2b;
 const KIND_WEAPON: u32 = 0x15;
 const KIND_DOOR: u32 = 0x1c;
-const DOOR_OPEN_CLOSE: u32 = 0x0047_ac70;
 const NAME_COMPARE: u32 = 0x0040_4dc0;
 /// The name "Unequip" (the pointer at `01197b5c`), the VATS object (its mode at +8, `0044ddc0`) and
 /// the reference VATS targets (`011f21cc`), the update's -1.0 (`01012054`).
@@ -901,7 +915,15 @@ fn finish_sequences(e: &mut Engine, reference: u32, controller: u32) {
                     0x0057_8a30,
                     reference_set_last_finished_sequence(e, reference, name)
                 );
-                e.call(DOOR_OPEN_CLOSE, &args![reference, sequence]);
+                engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0047_ac70,
+                    crate::forms::bgsopencloseform::fn_0047ac70(
+                        e,
+                        crate::word_as(reference),
+                        crate::word_as(sequence)
+                    )
+                );
             } else {
                 unfinished = unfinished.wrapping_add(1);
             }

@@ -24,16 +24,11 @@ const USER_NAME_BUF: u32 = 0x011c_5fa0;
 const FMT_PERCENT_S: u32 = 0x0101_9f08;
 const FMT_COMPUTER_NAME: u32 = 0x0101_ffa8;
 const COMPONENT_SCALE_ADDR: u32 = 0x011c_6294;
-const MOTION_GET_MASS: u32 = 0x00c8_6430;
 const DEFAULT_F30: u32 = 0x0101_6248;
 const DEFAULT_F34: u32 = 0x0101_7870;
 const DEFAULT_F38: u32 = 0x0101_b2d0;
 const DEFAULT_F3C: u32 = 0x0101_ffc0;
-
-const FRUSTUM_LOCAL_CTOR: u32 = 0x0062_40d0;
 const TEXT_KEY_RTTI: u32 = 0x011f_36ac;
-const FIND_BY_NAME_47A520: u32 = 0x0047_a520;
-const ENTRY_OBJECT_717E50: u32 = 0x0071_7e50;
 
 const SPLATTER_ENABLED: u32 = 0x011c_77e8;
 const SPLATTER_FADE_FLAG: u32 = 0x011c_77e9;
@@ -71,15 +66,10 @@ const SPLATTER_DATA_VTABLE: u32 = 0x0102_2a24;
 const SETTING_LIMIT: u32 = 0x011c_f2b8;
 const SETTING_DURATION: u32 = 0x011c_fd4c;
 const ROOT_NAME_LITERAL: u32 = 0x0102_28a8;
-const MAKE_SPLATTER_NODE: u32 = 0x004e_08a0;
-
-const LINK_NODE_559A70: u32 = 0x0055_9a70;
-const MAP_CLEAR_438AF0: u32 = 0x0043_8af0;
 
 const MULTI_TARGET_TRANSFORM_RTTI: u32 = 0x011f_36bc;
 const TREAD_TRANSFORM_RTTI: u32 = 0x011f_36e4;
 const INVALID_LINK_INDEX: u32 = 0x0109_6320;
-const FIND_TRANSFORM_LINK: u32 = 0x0043_b3b0;
 
 const FLOAT_ZERO_BITS: u32 = 0;
 const FLOAT_ONE_BITS: u32 = 0x3f80_0000;
@@ -236,7 +226,12 @@ pub fn motion_get_mass(e: &mut Engine, this: Ptr) -> Ret {
         0x009d_9f40,
         crate::dispatch::scene::part_e0(e, this)
     );
-    e.call(MOTION_GET_MASS, &args![part])
+    typed_call!(
+        crate::havok::FAMILY,
+        0x00c8_6430,
+        crate::havok::mopp_compilation::hkpmotion_sdk::hkp_motion_get_mass(e, part);
+        registers part
+    )
 }
 
 // Typed from 004b4ec0
@@ -556,7 +551,11 @@ pub fn test_point_in_frustum(
         e.mem.set_u32(point, point_x);
         e.mem.set_u32(point.wrapping_add(4), point_y);
         e.mem.set_u32(point.wrapping_add(8), point_z);
-        e.call(FRUSTUM_LOCAL_CTOR, &args![local]);
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x0062_40d0,
+            crate::havok::collision_listener::construct_record(e, crate::word_as(local))
+        );
         typed_call!(
             crate::ai::FAMILY,
             0x0098_ddd0,
@@ -603,7 +602,15 @@ pub fn lookup_text_key_time(e: &mut Engine, object: u32, name: u32, text: u32) -
             0x0043_8170,
             crate::cell_refs::methods::fixed_string_construct(e, fixed, name)
         );
-        let seq = e.call(FIND_BY_NAME_47A520, &args![manager, made]).u32();
+        let seq = engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0047_a520,
+            crate::forms::bgsopencloseform::fn_0047a520(
+                e,
+                crate::word_as(manager),
+                crate::word_as(made)
+            )
+        );
         typed_call!(
             crate::cell_refs::FAMILY,
             0x0043_81b0,
@@ -637,7 +644,11 @@ pub fn lookup_text_key_time(e: &mut Engine, object: u32, name: u32, text: u32) -
     }
     for idx in 0..count {
         let entry = entries.wrapping_add(idx.wrapping_mul(8));
-        let key_obj = e.call(ENTRY_OBJECT_717E50, &args![entry]).u32();
+        let key_obj = engine_core::typed_call!(
+            engine_core::typed::shared::FAMILY,
+            0x0071_7e50,
+            engine_core::typed::shared::address_plus_4(e, entry)
+        );
         let entry_str = typed_call!(
             crate::dispatch::FAMILY,
             0x0043_b1b0,
@@ -1739,7 +1750,11 @@ pub fn splatter_add(e: &mut Engine, request: u32, duration: u32) {
     if count == 0 {
         return;
     }
-    let node = e.call(MAKE_SPLATTER_NODE, &args![count]).u32();
+    let node = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004e_08a0,
+        crate::forms::run_004e0540::fn_004e08a0(e, crate::word_as(count))
+    );
     let total = e.global::<u32>(SPLATTER_RUNNING_TOTAL).wrapping_add(count);
     e.set_global(SPLATTER_RUNNING_TOTAL, total);
     e.with_stack(0x20, |e, frame| {
@@ -1859,7 +1874,11 @@ pub fn list_push_item(e: &mut Engine, this: Ptr, item: Ptr) {
     );
     let word = e.mem.u32(item.addr());
     e.mem.set_u32(node.wrapping_add(8), word);
-    e.call(LINK_NODE_559A70, &args![this, node]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0055_9a70,
+        crate::cell_refs::cell_queries::fn_00559a70(e, crate::word_as(this), crate::word_as(node))
+    );
 }
 
 // Typed from 004ed9d0
@@ -1867,7 +1886,11 @@ pub fn list_push_item(e: &mut Engine, this: Ptr, item: Ptr) {
 /// and runs base destructor `004eda30`.
 pub fn map_destruct_31f4(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), 0x0102_31f4);
-    e.call(MAP_CLEAR_438AF0, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     typed_call!(FAMILY, 0x004e_da30, map_base_destruct_3254(e, this));
 }
 
@@ -1876,7 +1899,11 @@ pub fn map_destruct_31f4(e: &mut Engine, this: Ptr) {
 /// releases the bucket table at `+8` via `00aa10f0`.
 pub fn map_base_destruct_3254(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), 0x0102_3254);
-    e.call(MAP_CLEAR_438AF0, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     let table = e.mem.u32(this.addr().wrapping_add(8));
     typed_call!(
         crate::dispatch::FAMILY,
@@ -1890,7 +1917,11 @@ pub fn map_base_destruct_3254(e: &mut Engine, this: Ptr) {
 /// and runs base destructor `004edb30`.
 pub fn map_destruct_3214(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), 0x0102_3214);
-    e.call(MAP_CLEAR_438AF0, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     typed_call!(FAMILY, 0x004e_db30, map_base_destruct_3274(e, this));
 }
 
@@ -1899,7 +1930,11 @@ pub fn map_destruct_3214(e: &mut Engine, this: Ptr) {
 /// releases the bucket table at `+8` via `00aa10f0`.
 pub fn map_base_destruct_3274(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), 0x0102_3274);
-    e.call(MAP_CLEAR_438AF0, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     let table = e.mem.u32(this.addr().wrapping_add(8));
     typed_call!(
         crate::dispatch::FAMILY,
@@ -1913,7 +1948,11 @@ pub fn map_base_destruct_3274(e: &mut Engine, this: Ptr) {
 /// `01023234`, clears via `00438af0`, and runs base destructor `004edc30`.
 pub fn wading_water_map_destruct(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), 0x0102_3234);
-    e.call(MAP_CLEAR_438AF0, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     typed_call!(FAMILY, 0x004e_dc30, wading_water_map_base_destruct(e, this));
 }
 
@@ -1922,7 +1961,11 @@ pub fn wading_water_map_destruct(e: &mut Engine, this: Ptr) {
 /// clears via `00438af0`, and releases the bucket array at `+8` via `00aa10f0`.
 pub fn wading_water_map_base_destruct(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), 0x0102_3294);
-    e.call(MAP_CLEAR_438AF0, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     let table = e.mem.u32(this.addr().wrapping_add(8));
     typed_call!(
         crate::dispatch::FAMILY,
@@ -2005,7 +2048,15 @@ pub fn controllers_clear_object_links(e: &mut Engine, this: Ptr, value: u32) {
 /// Clears the transform controller's target for this object and each descendant.
 pub fn clear_transform_target_links(e: &mut Engine, this: Ptr, object: u32) {
     if object != 0 {
-        let index = e.call(FIND_TRANSFORM_LINK, &args![this, object]).u16();
+        let index = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_b3b0,
+            crate::cell_refs::model_loader::fn_0043b3b0(
+                e,
+                crate::word_as(this),
+                crate::word_as(object)
+            )
+        );
         if index != e.global::<u16>(INVALID_LINK_INDEX) {
             typed_call!(
                 crate::cell_refs::FAMILY,

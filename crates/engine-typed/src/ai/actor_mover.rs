@@ -55,6 +55,7 @@ use crate::{animation, crt, dispatch, forms, pathing, save, scene};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::x87::x87_quiet_bits;
+use engine_core::x87::x87_step;
 use engine_core::{args, typed_call, Engine};
 
 /// `LookAtPoint` and `CachedMoveDelta`.
@@ -151,8 +152,6 @@ const REQUEST_COPY_8: u32 = 0x006e_4d20;
 const DETAILED_HANDLER: u32 = 0x009e_0190;
 const VIRTUAL_HANDLER: u32 = 0x009e_a770;
 const PACK_GRID_COORDS: u32 = 0x0058_7410;
-const MOVE_REF_TO_NEW_SPACE: u32 = 0x0057_3800;
-const SET_LOCATION_ON_REFERENCE: u32 = 0x0057_5830;
 const GET_CELL_FROM_WORLD_COORD: u32 = 0x0058_7550;
 /// `MobileObject::GetDesiredProcessLevel` (overridable).
 const GET_DESIRED_PROCESS_LEVEL: u32 = 0x0093_34b0;
@@ -300,7 +299,7 @@ fn timer_now(e: &Engine) -> u32 {
 #[allow(clippy::cast_possible_truncation)]
 fn seconds_since(e: &Engine, stamp: u32) -> f32 {
     let factor = e.mem.f64(MILLISECONDS_TO_SECONDS);
-    (f64::from(timer_now(e).wrapping_sub(stamp)) * factor) as f32
+    (x87_step(f64::from(timer_now(e).wrapping_sub(stamp))) * factor).single()
 }
 
 /// The player.
@@ -919,10 +918,10 @@ fn pathing_shortcut(e: &mut Engine, this: Ptr, request: u32, frame: u32) -> Opti
     let fifty = e.mem.f64(FIFTY);
 
     let origin_position = position_of(e, origin, frame + 0xd8);
-    let water = engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0057_b0a0, crate::cell_refs::reference_streams::tes_object_refr_get_relevant_water_height(e, crate::word_as(actor)); registers actor).f64() + fifty;
+    let water = (x87_step(engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0057_b0a0, crate::cell_refs::reference_streams::tes_object_refr_get_relevant_water_height(e, crate::word_as(actor)); registers actor).f64()) + fifty).value();
     let origin_below = f64::from(e.mem.f32(origin_position + 8)) < water;
     let destination_position = position_of(e, destination, frame + 0xcc);
-    let water = engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0057_b0a0, crate::cell_refs::reference_streams::tes_object_refr_get_relevant_water_height(e, crate::word_as(actor)); registers actor).f64() + fifty;
+    let water = (x87_step(engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0057_b0a0, crate::cell_refs::reference_streams::tes_object_refr_get_relevant_water_height(e, crate::word_as(actor)); registers actor).f64()) + fifty).value();
     let destination_below = f64::from(e.mem.f32(destination_position + 8)) < water;
     if !same_area || origin_below || destination_below {
         return None;
@@ -933,7 +932,7 @@ fn pathing_shortcut(e: &mut Engine, this: Ptr, request: u32, frame: u32) -> Opti
     subtract(e, start, frame + 0xe8, goal);
     let horizontal = f64::from(length_xy_squared(e, frame + 0xe8));
     let radius = target_radius(e, request);
-    if !(radius * radius >= horizontal) {
+    if !((x87_step(radius) * radius).value() >= horizontal) {
         return None;
     }
     let height = fpu_copy(e.mem.f32(frame + 0xe8 + 8));
@@ -1506,7 +1505,7 @@ fn path_end_is_too_far(e: &mut Engine, m: u32) -> bool {
         f64::from(length_xy_squared(e, scratch + 12))
     });
     let radius = target_radius(e, request(e, m));
-    let reach = radius * radius;
+    let reach = (x87_step(radius) * radius).value();
     reach < horizontal || reach.is_nan() || horizontal.is_nan()
 }
 
@@ -2081,7 +2080,7 @@ fn first_segment_fraction(e: &mut Engine, m: u32) -> f32 {
         )
     });
     let travelled = e.vcall(handler(e, m), 0x18, &[]).f64();
-    (travelled / f64::from(length)) as f32
+    (x87_step(travelled) / f64::from(length)).single()
 }
 
 // Typed from 009ddb30
@@ -2712,7 +2711,7 @@ fn unstick_in_frame(e: &mut Engine, this: Ptr, frame: u32) {
             pathing::point::length_2d(e, Ptr::new(difference))
         ));
         let radius = target_radius(e, request(e, m));
-        if radius + radius < distance {
+        if (x87_step(radius) + radius).value() < distance {
             stuck = true;
         }
     }
@@ -2779,7 +2778,7 @@ fn replace_and_place(e: &mut Engine, this: Ptr, actor: u32, player: u32, frame: 
         actor_p6b::width(e, Ptr::new(actor))
     ));
     let scale = e.mem.f64(ACTOR_FLOAT_SCALE);
-    set_request_float(e, request, 0x68, (actor_float * scale) as f32);
+    set_request_float(e, request, 0x68, (x87_step(actor_float) * scale).single());
     request_set_actor(e, request, actor);
     typed_call!(
         FAMILY,
@@ -2819,7 +2818,7 @@ fn replace_and_place(e: &mut Engine, this: Ptr, actor: u32, player: u32, frame: 
                 actor_p6b::width(e, Ptr::new(actor))
             ));
             let half = e.mem.f64(HALF);
-            if actor_float * half > e.mem.f64(HUNDRED) {
+            if (x87_step(actor_float) * half).value() > e.mem.f64(HUNDRED) {
                 margin = fpu_copy(e.mem.f32(PATH_MARGIN_LONG));
             }
             let length = typed_call!(
@@ -2829,7 +2828,7 @@ fn replace_and_place(e: &mut Engine, this: Ptr, actor: u32, player: u32, frame: 
             );
             let mut distance = (f64::from(length) - f64::from(margin)) as f32;
             if f64::from(distance) < e.mem.f64(ZERO_DOUBLE) {
-                distance = (f64::from(length) * half) as f32;
+                distance = (x87_step(f64::from(length)) * half).single();
             }
             let point = typed_call!(
                 pathing::FAMILY,
@@ -2892,7 +2891,16 @@ fn replace_and_place(e: &mut Engine, this: Ptr, actor: u32, player: u32, frame: 
                 )
             );
             let cell = parent_cell(e, player);
-            e.call(MOVE_REF_TO_NEW_SPACE, &args![actor, cell, space]);
+            engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0057_3800,
+                crate::cell_refs::object_refr_p4::tes_object_refr_move_ref_to_new_space(
+                    e,
+                    crate::word_as(actor),
+                    crate::word_as(cell),
+                    crate::word_as(space)
+                )
+            );
             e.vcall(actor, 0x2a8, &args![target]);
         } else {
             typed_call!(
@@ -2949,7 +2957,15 @@ pub fn move_actor_to_location(e: &mut Engine, this: Ptr, position: Ptr) -> bool 
     } else {
         e.vcall(actor, 0x2a8, &args![position]);
     }
-    e.call(SET_LOCATION_ON_REFERENCE, &args![actor, position]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0057_5830,
+        crate::cell_refs::object_refr_p4::tes_object_refr_set_location_on_reference(
+            e,
+            crate::word_as(actor),
+            crate::word_as(position)
+        )
+    );
     let world_space = engine_core::typed_call!(
         crate::cell_refs::FAMILY,
         0x0057_5d70,
@@ -2966,7 +2982,16 @@ pub fn move_actor_to_location(e: &mut Engine, this: Ptr, position: Ptr) -> bool 
         .call(GET_CELL_FROM_WORLD_COORD, &args![world_space, position])
         .u32();
     if cell != cell_at {
-        e.call(MOVE_REF_TO_NEW_SPACE, &args![actor, 0u32, world_space]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0057_3800,
+            crate::cell_refs::object_refr_p4::tes_object_refr_move_ref_to_new_space(
+                e,
+                crate::word_as(actor),
+                crate::word_as(0u32),
+                crate::word_as(world_space)
+            )
+        );
     }
     if e.call(GET_DESIRED_PROCESS_LEVEL, &args![actor]).u32() != 0 {
         return true;

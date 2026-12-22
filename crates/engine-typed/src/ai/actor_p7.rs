@@ -49,6 +49,7 @@ use super::{
     actor_core_packages, actor_core_values, actor_factions, actor_p3, actor_reactions,
     actor_save_buffer, actor_steps, middle_low_process, mobile_object, movement, word_as, FAMILY,
 };
+use crate::crt::low_byte;
 use crate::{
     ai_queries, cell_refs, dispatch, distant_terrain, draw_f, extra_data, forms, game_update,
     magic, multibound, pathing, scripts,
@@ -87,25 +88,14 @@ const ALARM_PACKAGE: i32 = 0x15;
 
 /// The faction list of a base form at its +0x30 (`005d8a70`).
 const FACTION_LIST_OF: u32 = 0x005d_8a70;
-/// `TESObjectREFR::GetOwner`, `IsAnOwner` and `GetRefPersists` (Xbox PDB), the reference's name (`0055d520`) and its word +0x70's setter
-/// (`0057bd60`), `TESTopic::GetTopic` (`cdecl`) and `TESWeightForm::GetFormWeight` (`cdecl`).
-const REFERENCE_NAME: u32 = 0x0055_d520;
-const GET_FORM_WEIGHT: u32 = 0x0048_ebc0;
-/// `PlayerCharacter::RewardKarma` and `GetPlayerAction` (Xbox PDB), the player's byte +0x7c4
-/// (`008a08c0`) and word +0x230 (`005224e0`), and its counter bumps for the packages of type 0x23
-/// (`00966e50`) and 0x22 (`00966e00`).
-const REWARD_KARMA: u32 = 0x0094_fd30;
 const PLAYER_COUNTER_23: u32 = 0x0096_6e50;
 const PLAYER_COUNTER_22: u32 = 0x0096_6e00;
 /// `BGSEntryPoint::HandleEntryPoint` (Xbox PDB, `cdecl`).
 const HANDLE_ENTRY_POINT: u32 = 0x005e_58f0;
 const PROCESS_LISTS_WITNESSES: u32 = 0x0097_0f60;
 const PROCESS_LISTS_FIND_ENTRY: u32 = 0x0097_1c30;
-const ENTRY_COUNT: u32 = 0x005a_e380;
 const PROCESS_LISTS_ACTOR_ARRAY: u32 = 0x0087_1a30;
 const PROCESS_LISTS_ACTOR_COUNT: u32 = 0x0047_2380;
-/// The actor's level toward another (`008a8230`).
-const LEVEL_TOWARD_ACTOR: u32 = 0x008a_8230;
 const LOG_MESSAGE: u32 = 0x0070_3c00;
 const SPRINTF: u32 = 0x00ec_623a;
 /// The package's flag 0x200000 (`00441b00`), the setters of its flags 2 and 4 (`00826b40`,
@@ -116,11 +106,6 @@ const ARRAY_COMPARE_CALLBACK: u32 = 0x009a_3830;
 const SIMPLE_ARRAY_VTABLE: u32 = 0x0108_4fec;
 /// The combat controller's flag (`00981420`) and group (`004fb070`).
 const COMBAT_CONTROLLER_GET_FLAG: u32 = 0x0098_1420;
-/// `Actor::FakeWeaponHitSound`'s callees: the first collision object under a node (`cdecl`), the
-/// sound request's constructor, the target's object and its kind, and the impact mixer's play.
-const HIT_SOUND_REQUEST_CONSTRUCTOR: u32 = 0x0062_40d0;
-const OBJECT_GET_KIND: u32 = 0x0062_05a0;
-const IMPACT_MIXER_PLAY_COLLISION_SOUND: u32 = 0x0083_7550;
 
 /// The type descriptors of the casts: a reference to `Actor`, a form or a reference to `NPC_`, a
 /// package to `FleePackage` and to the type `008c0050` tests.
@@ -634,7 +619,12 @@ pub fn start_alarm(
         let count = if entry == 0 {
             0
         } else {
-            e.call(ENTRY_COUNT, &args![entry]).u32()
+            engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x005a_e380,
+                crate::ai::vats::vats_get_count(e, crate::word_as(entry))
+            ))
+            .u32()
         };
         e.vcall(reference_process, 0x348, &args![count]);
         if reference != 0 {
@@ -1029,8 +1019,11 @@ pub fn steal_alarm(
         0x004d_1360,
         game_update::readers::weight_mode_one(e, player)
     );
-    let weight = e
-        .call(GET_FORM_WEIGHT, &args![item, u8::from(weight_mode)])
+    let weight = engine_core::typed_call!(
+        crate::forms::FAMILY, 0x0048_ebc0,
+        crate::forms::record_values::form_weight(e, crate::word_as(item), crate::word_as(u8::from(weight_mode)));
+        registers item, u8::from(weight_mode)
+    )
         .f32();
     let zero = f64::from_bits(e.mem.u64(DOUBLE_ZERO));
     if x87_load32(weight.to_bits()) > zero {
@@ -1094,7 +1087,15 @@ pub fn steal_alarm(
     if karma_penalty {
         let penalty = setting_float_bits(e, SETTING_STEAL_KARMA_PENALTY);
         let amount = middle_low_process::truncate(e, x87_load32(penalty));
-        e.call(REWARD_KARMA, &args![player, amount]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0094_fd30,
+            crate::ai::player_character_p2::player_character_reward_karma(
+                e,
+                crate::word_as(player),
+                crate::word_as(amount)
+            )
+        );
     }
     if witness == 0 || e.vcall(witness, 0x320, &[]).bool() {
         return;
@@ -1524,8 +1525,16 @@ pub fn attack_alarm(e: &mut Engine, this: Ptr, attacker: Ptr, minor: bool, _unre
         .i32()
             == 0
         {
-            let attacker_name = e.call(REFERENCE_NAME, &args![attacker]).u32();
-            let victim_name = e.call(REFERENCE_NAME, &args![actor]).u32();
+            let attacker_name = engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0055_d520,
+                crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(attacker))
+            );
+            let victim_name = engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0055_d520,
+                crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(actor))
+            );
             e.with_stack(0x134, |e, buffer| {
                 e.call(
                     SPRINTF,
@@ -1722,7 +1731,11 @@ pub fn faction_attacks_player(
             .mem
             .u32(actors.wrapping_add(unsigned(index).wrapping_mul(4)));
         let player = e.mem.u32(PLAYER);
-        e.call(LEVEL_TOWARD_ACTOR, &args![actor, player]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x008a_8230,
+            crate::ai::run_008a81e0::fn_008a8230(e, crate::word_as(actor), crate::word_as(player))
+        );
         typed_call!(
             FAMILY,
             0x008c_1010,
@@ -1730,7 +1743,17 @@ pub fn faction_attacks_player(
         );
         if !e.vcall(actor, 0x320, &[]).bool() {
             let player = e.mem.u32(PLAYER);
-            if e.call(LEVEL_TOWARD_ACTOR, &args![actor, player]).i32() > 0
+            if engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x008a_8230,
+                crate::ai::run_008a81e0::fn_008a8230(
+                    e,
+                    crate::word_as(actor),
+                    crate::word_as(player)
+                )
+            ))
+            .i32()
+                > 0
                 && typed_call!(
                     FAMILY,
                     0x008c_1010,
@@ -2425,7 +2448,11 @@ pub fn fake_weapon_hit_sound(
     }
     e.with_stack(0x24, |e, request| {
         let at = request.addr();
-        e.call(HIT_SOUND_REQUEST_CONSTRUCTOR, &args![at]);
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x0062_40d0,
+            crate::havok::collision_listener::construct_record(e, crate::word_as(at))
+        );
         let half = x87_quiet_bits(e.mem.u32(HALF_FLOAT));
         e.mem.set_u32(at.wrapping_add(0x10), half);
         e.mem.set_u32(at.wrapping_add(0x1c), target);
@@ -2435,7 +2462,11 @@ pub fn fake_weapon_hit_sound(
             0x004a_e6a0,
             crate::scene::containers::proxy_list_count(e, crate::word_as(target))
         );
-        let kind = e.call(OBJECT_GET_KIND, &args![object]).u8();
+        let kind = low_byte(engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x0062_05a0,
+            crate::havok::zone_target::material_index(e, crate::word_as(object))
+        ));
         e.mem.set_u8(at.wrapping_add(0x14), kind);
         e.mem.set_u8(at.wrapping_add(0x15), flag);
         e.mem.set_u32(at, x);
@@ -2444,7 +2475,11 @@ pub fn fake_weapon_hit_sound(
         e.mem.set_f32(at.wrapping_add(0xc), x87_quiet(strength));
         e.mem
             .set_u32(at.wrapping_add(0x18), actor.wrapping_add(offset));
-        e.call(IMPACT_MIXER_PLAY_COLLISION_SOUND, &args![at]);
+        engine_core::typed_call!(
+            crate::audio::FAMILY,
+            0x0083_7550,
+            crate::audio::impactmixer::impact_mixer_play_collision_sound(e, crate::word_as(at))
+        );
     });
 }
 

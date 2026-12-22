@@ -31,9 +31,6 @@ const SCALAR_DEFAULT: u32 = 0x0109_9908;
 const COMP_SCALARS: u32 = 0x48;
 /// The control point handle that means "no curve".
 const NO_CURVE: u32 = 0xffff;
-/// `NiGetViewerString` (`00a7d330`); the viewer-string array's grow (`0096ad30`) and store
-/// (`0096ae90`).
-const STRINGS_GROW: u32 = 0x0096_ad30;
 const STRINGS_SET_AT: u32 = 0x0096_ae90;
 /// `NiStream`'s reader (+0x24c: its read function at +8, the byte count at +4) and writer
 /// (+0x250: its write function at +0xc, the byte count at +4).
@@ -69,11 +66,19 @@ fn construct_in_place(e: &mut Engine, object: u32) {
 
 /// Appends `text` to the viewer-string array at `strings`: grown by its step when full, then
 /// stored at the old size through a stack word holding it.
-fn push_viewer_string(e: &mut Engine, strings: u32, text: u32) {
+pub(crate) fn push_viewer_string(e: &mut Engine, strings: u32, text: u32) {
     let size = u32::from(e.mem.u16(strings.wrapping_add(0xa)));
     if size >= u32::from(e.mem.u16(strings.wrapping_add(8))) {
         let step = u32::from(e.mem.u16(strings.wrapping_add(0xe)));
-        e.call(STRINGS_GROW, &args![strings, step.wrapping_add(size)]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step.wrapping_add(size))
+            )
+        );
     }
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), text);

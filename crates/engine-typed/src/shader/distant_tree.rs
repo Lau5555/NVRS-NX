@@ -21,9 +21,6 @@ const VTABLE: u32 = 0x010b_9c40;
 const NO_LIGHTING_RTTI: u32 = 0x011f_a05c;
 const MEMORY_MANAGER: u32 = 0x011f_6238;
 const MEMORY_DEALLOCATE: u32 = 0x00aa_4060;
-/// `GetViewerStrings` (`00ba9890`), `NiGetViewerString` (`00a7d330`) and the string array's
-/// grow (`0096ad30`) and set (`0096ae90`).
-const ARRAY_SET_SIZE: u32 = 0x0096_ad30;
 
 /// `BSShaderProperty`'s fields this file reads: `fFadeAlpha` +0x2c, `iLastRenderPassState`
 /// +0x38, `pRenderPassList` +0x3c, `pSilhouettePassList` +0x54.
@@ -264,7 +261,15 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: u32) {
         e.mem.set_u32(element.addr(), text);
         if size >= capacity {
             let grow = u32::from(e.mem.u16(strings + 0xe));
-            e.call(ARRAY_SET_SIZE, &args![strings, grow.wrapping_add(size)]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x0096_ad30,
+                crate::ai::run_0096ad00::fn_0096ad30(
+                    e,
+                    crate::word_as(strings),
+                    crate::word_as(grow.wrapping_add(size))
+                )
+            );
         }
         engine_core::typed_call!(
             crate::process::FAMILY,

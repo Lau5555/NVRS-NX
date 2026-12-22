@@ -19,6 +19,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 /// The interface manager singleton (a pointer to the object).
 pub(crate) const MANAGER_SINGLETON: u32 = 0x011d_8a80;
@@ -1343,7 +1344,9 @@ pub fn interface_manager_initialize(e: &mut Engine, phase: i32, flag: u8) {
     e.set_global(HAS_360_CONTROLLER, (state == 0) as u8);
     if e.global::<u32>(MANAGER_SINGLETON) == 0 {
         let manager = construct_new(e, OPERATOR_NEW, 0x580, |e, block| {
-            interface_manager_construct(e, block.cast()).cast()
+            e.call(0x0070_a130, &args![block.cast::<()>()])
+                .ptr::<()>()
+                .cast()
         });
         e.set_global(MANAGER_SINGLETON, manager.addr());
         // UI Organizer's UIOLoad, which its patch at 0070a049 runs right after the store.
@@ -1353,9 +1356,9 @@ pub fn interface_manager_initialize(e: &mut Engine, phase: i32, flag: u8) {
     }
     let manager: Ptr<InterfaceManager> = Ptr::new(e.global(MANAGER_SINGLETON));
     if phase == 1 {
-        interface_manager_init(e, manager, flag);
+        e.call(0x0070_adb0, &args![manager, flag]);
     } else if phase == 2 {
-        interface_manager_init_second(e, manager);
+        e.call(0x0070_b240, &args![manager]);
     }
     let manager: Ptr<InterfaceManager> = Ptr::new(e.global(MANAGER_SINGLETON));
     e.set(manager, InterfaceManager::iSoundPauses, 0);
@@ -1497,14 +1500,15 @@ pub fn interface_manager_construct(
         // One interface unit in world distance: half the screen width over
         // the first angle function, times the second.
         let angle: f32 = e.global(ONE_TO_ONE_ANGLE);
-        let half_width = e.call(GET_SCREEN_WIDTH, &args![]).f64() / e.global::<f64>(TWO);
+        let half_width =
+            (x87_step(e.call(GET_SCREEN_WIDTH, &args![]).f64()) / e.global::<f64>(TWO)).value();
         let first = e.call(ANGLE_FUNCTION_A, &args![angle]).f64();
-        let ratio = (half_width / first) as f32;
+        let ratio = (x87_step(half_width) / first).single();
         let second = e.call(ANGLE_FUNCTION_B, &args![angle]).f64();
         e.set(
             this,
             InterfaceManager::fOneToOneDistance,
-            (second * ratio as f64) as f32,
+            (x87_step(second) * ratio as f64).single(),
         );
 
         if ni_pointer_get(e, base + 0xac) == 0 {
@@ -1828,7 +1832,7 @@ pub fn interface_manager_init(e: &mut Engine, this: Ptr<InterfaceManager>, load_
             .u32();
         let fraction: f32 = e.mem.f32(holder);
         let scale: f64 = e.global(TWO_FIFTY_FIVE);
-        let alpha = (fraction as f64 * scale) as f32;
+        let alpha = (x87_step(fraction as f64) * scale).single();
         let trait_id = e
             .call(TILE_TEXT_TO_TRAIT, &args![BACKGROUND_FILL_ALPHA_NAME])
             .u32();
@@ -1949,7 +1953,7 @@ pub fn interface_manager_init_second(e: &mut Engine, this: Ptr<InterfaceManager>
             e.call(NODE_UPDATE, &args![node, update_data]);
         });
         e.set(this, InterfaceManager::pCursor, cursor);
-        fn_007118d0(e, this);
+        e.call(0x0071_18d0, &args![this]);
         let cursor = e.get(this, InterfaceManager::pCursor);
         let node = e.call(TILE_IMAGE_NODE, &args![cursor]).u32();
         e.call(NODE_SET_FLAG, &args![node, 1u32]);
@@ -2415,6 +2419,7 @@ fn idle_hud_mode(e: &mut Engine, this: Ptr<InterfaceManager>) {
         };
         e.call(HUD_SET_MENU_MODE, &args![hud_mode as u32]);
     }
+    let mode = e.get(this, InterfaceManager::cMenuMode);
     e.set_global(LAST_MENU_MODE, mode);
 }
 
@@ -2535,7 +2540,7 @@ fn idle_menu_cursor_and_focus(e: &mut Engine, this: Ptr<InterfaceManager>) {
             tile_set_int(e, cursor, 0xfa3, 1);
         }
     }
-    fn_007118d0(e, this);
+    e.call(0x0071_18d0, &args![this]);
     if e.get(this, InterfaceManager::bMouseInMotion) == 0 {
         let over = e.call(GET_MOUSE_OVER_TARGET, &args![this]).u32();
         let keep_focus = over != 0 && {
@@ -2608,7 +2613,8 @@ fn accumulate_held_time(e: &mut Engine, this: Ptr<InterfaceManager>, held: u32) 
         e.set(this, InterfaceManager::fMouseHeldTime, 0.0);
     } else {
         let frame_time = e.call(FRAME_TIME_GETTER, &args![FADE_CLOCK]).f64();
-        let total = frame_time + e.get(this, InterfaceManager::fMouseHeldTime) as f64;
+        let total =
+            (x87_step(frame_time) + e.get(this, InterfaceManager::fMouseHeldTime) as f64).value();
         e.set(this, InterfaceManager::fMouseHeldTime, total as f32);
     }
 }
@@ -2618,9 +2624,9 @@ fn accumulate_held_time(e: &mut Engine, this: Ptr<InterfaceManager>, held: u32) 
 /// `NiPoint2` the code builds from them.
 fn pointer_scaled(e: &mut Engine, this: Ptr<InterfaceManager>) -> (f32, f32) {
     let scale = e.call(GET_SCREEN_SCALE, &args![]).f64();
-    let y = (e.mem.f32(this.addr() + 0x40) as f64 / scale) as f32;
+    let y = (x87_step(e.mem.f32(this.addr() + 0x40) as f64) / scale).single();
     let scale = e.call(GET_SCREEN_SCALE, &args![]).f64();
-    let x = (e.mem.f32(this.addr() + 0x38) as f64 / scale) as f32;
+    let x = (x87_step(e.mem.f32(this.addr() + 0x38) as f64) / scale).single();
     e.with_stack(8, |e, point| {
         e.call(NI_POINT2_CONSTRUCT, &args![point, x, y]);
         (e.mem.f32(point.addr()), e.mem.f32(point.addr() + 4))
@@ -2638,9 +2644,9 @@ fn pointer_to_pipboy_space(
     if e.call(IS_PIPBOY_MENU_TOPMOST, &args![]).bool() {
         let margin: f64 = e.global(PIPBOY_MARGIN);
         let height = e.call(GET_MENU_HEIGHT, &args![]).f64();
-        x = (x as f64 / height - margin) as f32;
+        x = (x87_step(x as f64) / height - margin).single();
         let height = e.call(GET_MENU_HEIGHT, &args![]).f64();
-        y = (y as f64 / height - margin) as f32;
+        y = (x87_step(y as f64) / height - margin).single();
     }
     (x, y)
 }
@@ -2654,33 +2660,59 @@ fn idle_pick(e: &mut Engine, this: Ptr<InterfaceManager>, state: &mut IdleState)
     state.picked_menu = 0;
     if state.picked_tile != 0 {
         state.picked_menu = e.call(TILE_GET_MENU, &args![state.picked_tile]).u32();
-        let over = e.get(this, InterfaceManager::pMouseOverTarget);
-        if pointer_shown(e, this) && over != 0 {
-            tile_set_int(e, over, 0xfc3, 0);
+        if pointer_shown(e, this) && e.get(this, InterfaceManager::pMouseOverTarget) != 0 {
+            tile_set_int(e, e.get(this, InterfaceManager::pMouseOverTarget), 0xfc3, 0);
             let target = e.get(this, InterfaceManager::pOverTileTarget);
-            let id = tile_menu_id(e, over);
-            let menu = e.call(TILE_GET_MENU, &args![over]).u32();
+            let id = tile_menu_id(e, e.get(this, InterfaceManager::pMouseOverTarget));
+            let menu = e
+                .call(
+                    TILE_GET_MENU,
+                    &args![e.get(this, InterfaceManager::pMouseOverTarget)],
+                )
+                .u32();
             e.call(DO_LEAVE, &args![this, menu, id, target]);
             e.set(this, InterfaceManager::pMouseOverTarget, 0);
         }
     }
-    let drag = e.get(this, InterfaceManager::pDragTarget);
-    if pointer_shown(e, this) && drag != 0 {
+    if pointer_shown(e, this) && e.get(this, InterfaceManager::pDragTarget) != 0 {
         let point = pointer_scaled(e, this);
         let (x, y) = pointer_to_pipboy_space(e, this, point);
-        let drag = e.get(this, InterfaceManager::pDragTarget);
-        let offset = tile_get_float(e, drag, 0xfea);
-        let offset_x = e.call(FTOL, &args![x as f64 - offset]).i32();
+        let offset = tile_get_float(e, e.get(this, InterfaceManager::pDragTarget), 0xfea);
+        let offset_x = e
+            .call(FTOL, &args![(x87_step(x as f64) - offset).value()])
+            .i32();
         e.call(SET_CURSOR_OFFSET_X, &args![this, offset_x]);
-        let offset = tile_get_float(e, drag, 0xfeb);
-        let offset_y = e.call(FTOL, &args![y as f64 - offset]).i32();
+        let offset = tile_get_float(e, e.get(this, InterfaceManager::pDragTarget), 0xfeb);
+        let offset_y = e
+            .call(FTOL, &args![(x87_step(y as f64) - offset).value()])
+            .i32();
         e.call(SET_CURSOR_OFFSET_Y, &args![this, offset_y]);
-        let tile_x = e.call(TILE_GET_POSITION_X, &args![drag]).f64();
-        let origin_x = tile_get_float(e, drag, 0xfa1);
-        tile_set_float(e, drag, 0xff0, (x as f64 - (tile_x - origin_x)) as f32);
-        let tile_y = e.call(TILE_GET_POSITION_Y, &args![drag]).f64();
-        let origin_y = tile_get_float(e, drag, 0xfa2);
-        tile_set_float(e, drag, 0xff1, (y as f64 - (tile_y - origin_y)) as f32);
+        let tile_x = e
+            .call(
+                TILE_GET_POSITION_X,
+                &args![e.get(this, InterfaceManager::pDragTarget)],
+            )
+            .f64();
+        let origin_x = tile_get_float(e, e.get(this, InterfaceManager::pDragTarget), 0xfa1);
+        tile_set_float(
+            e,
+            e.get(this, InterfaceManager::pDragTarget),
+            0xff0,
+            (x87_step(x as f64) - (x87_step(tile_x) - origin_x)).single(),
+        );
+        let tile_y = e
+            .call(
+                TILE_GET_POSITION_Y,
+                &args![e.get(this, InterfaceManager::pDragTarget)],
+            )
+            .f64();
+        let origin_y = tile_get_float(e, e.get(this, InterfaceManager::pDragTarget), 0xfa2);
+        tile_set_float(
+            e,
+            e.get(this, InterfaceManager::pDragTarget),
+            0xff1,
+            (x87_step(y as f64) - (x87_step(tile_y) - origin_y)).single(),
+        );
     }
     let current = e.get(this, InterfaceManager::pOverTileTarget);
     if state.picked_tile != current && state.input_0 != 0 {
@@ -2778,6 +2810,7 @@ fn idle_enter_leave(e: &mut Engine, this: Ptr<InterfaceManager>, state: &mut Idl
         // Is the picked tile a child of the tile being left?
         let found = e.with_stack(4, |e, slot| {
             e.mem.set_u32(slot.addr(), state.picked_tile);
+            let tile = e.get(this, InterfaceManager::pOverTileTarget);
             e.call(TILE_CHILD_LIST_FIND, &args![tile + 4, slot, 0u32])
                 .u32()
         });
@@ -2936,8 +2969,8 @@ fn idle_click(e: &mut Engine, this: Ptr<InterfaceManager>, state: &mut IdleState
     } else {
         let console = e.call(MENU_CONSOLE_INSTANCE, &args![1u32]).u32();
         if e.call(CONSOLE_PRIMARY_DOWN, &args![console]).bool() {
-            fn_00710880(e, this);
-            interface_manager_display_current_pick_ref(e, this);
+            e.call(0x0071_0880, &args![this]);
+            e.call(0x0071_0ad0, &args![this]);
         }
     }
 }
@@ -2948,9 +2981,18 @@ fn idle_click(e: &mut Engine, this: Ptr<InterfaceManager>, state: &mut IdleState
 fn idle_start_drag(e: &mut Engine, this: Ptr<InterfaceManager>, tile: u32) {
     e.set(this, InterfaceManager::pDragTarget, tile);
     let point = pointer_scaled(e, this);
-    let drag = e.get(this, InterfaceManager::pDragTarget);
-    let tile_x = e.call(TILE_GET_POSITION_X, &args![drag]).f32();
-    let tile_y = e.call(TILE_GET_POSITION_Y, &args![drag]).f32();
+    let tile_x = e
+        .call(
+            TILE_GET_POSITION_X,
+            &args![e.get(this, InterfaceManager::pDragTarget)],
+        )
+        .f32();
+    let tile_y = e
+        .call(
+            TILE_GET_POSITION_Y,
+            &args![e.get(this, InterfaceManager::pDragTarget)],
+        )
+        .f32();
     let (x, y) = pointer_to_pipboy_space(e, this, point);
     let start_x = e.call(FTOL, &args![x as f64]).i32();
     e.set(this, InterfaceManager::iDragStartX, start_x);
@@ -2958,26 +3000,46 @@ fn idle_start_drag(e: &mut Engine, this: Ptr<InterfaceManager>, tile: u32) {
     e.set(this, InterfaceManager::iDragStartY, start_y);
     e.call(SET_CURSOR_OFFSET_X, &args![this, 0u32]);
     e.call(SET_CURSOR_OFFSET_Y, &args![this, 0u32]);
-    let origin_x = tile_get_float(e, drag, 0xfa1);
+    let origin_x = tile_get_float(e, e.get(this, InterfaceManager::pDragTarget), 0xfa1);
     tile_set_float(
         e,
-        drag,
+        e.get(this, InterfaceManager::pDragTarget),
         0xff0,
-        (x as f64 - (tile_x as f64 - origin_x)) as f32,
+        (x87_step(x as f64) - (x87_step(tile_x as f64) - origin_x)).single(),
     );
-    let origin_y = tile_get_float(e, drag, 0xfa2);
+    let origin_y = tile_get_float(e, e.get(this, InterfaceManager::pDragTarget), 0xfa2);
     tile_set_float(
         e,
-        drag,
+        e.get(this, InterfaceManager::pDragTarget),
         0xff1,
-        (y as f64 - (tile_y as f64 - origin_y)) as f32,
+        (x87_step(y as f64) - (x87_step(tile_y as f64) - origin_y)).single(),
     );
     let start_x = e.get(this, InterfaceManager::iDragStartX);
-    tile_set_int(e, drag, 0xfea, start_x as u32);
+    tile_set_int(
+        e,
+        e.get(this, InterfaceManager::pDragTarget),
+        0xfea,
+        start_x as u32,
+    );
     let start_y = e.get(this, InterfaceManager::iDragStartY);
-    tile_set_int(e, drag, 0xfeb, start_y as u32);
-    tile_set_float(e, drag, 0xfec, (x as f64 - tile_x as f64) as f32);
-    tile_set_float(e, drag, 0xfed, (y as f64 - tile_y as f64) as f32);
+    tile_set_int(
+        e,
+        e.get(this, InterfaceManager::pDragTarget),
+        0xfeb,
+        start_y as u32,
+    );
+    tile_set_float(
+        e,
+        e.get(this, InterfaceManager::pDragTarget),
+        0xfec,
+        (x as f64 - tile_x as f64) as f32,
+    );
+    tile_set_float(
+        e,
+        e.get(this, InterfaceManager::pDragTarget),
+        0xfed,
+        (y as f64 - tile_y as f64) as f32,
+    );
     e.set(this, InterfaceManager::fDragOffsetLastX, 0.0);
     e.set(this, InterfaceManager::fDragOffsetLastY, 0.0);
 }
@@ -3051,7 +3113,7 @@ fn idle_button_and_wheel(e: &mut Engine, this: Ptr<InterfaceManager>, state: &mu
                 } else if (last.wrapping_sub(1)) < index as u32 {
                     e.set(this, InterfaceManager::iCurrentPickIndex, -1);
                 }
-                interface_manager_display_current_pick_ref(e, this);
+                e.call(0x0071_0ad0, &args![this]);
             }
         }
     }
@@ -3086,7 +3148,7 @@ fn translate_controls_events(e: &mut Engine, this: Ptr<InterfaceManager>, slot: 
 /// `bShowMouse` is set.
 fn idle_pad_menu_event(e: &mut Engine, this: Ptr<InterfaceManager>) {
     if !pointer_shown(e, this) {
-        interface_manager_do_gamepad_event(e, this, 0);
+        e.call(0x0070_f6e0, &args![this, 0i32]);
     }
 }
 
@@ -3235,7 +3297,7 @@ fn idle_dispatch_key(
             event
         };
         if event != 0 {
-            interface_manager_do_gamepad_event(e, this, event);
+            e.call(0x0070_f6e0, &args![this, event]);
             e.call(CLEAR_KEYSTROKES, &args![state.controls]);
         }
     }
@@ -3355,6 +3417,7 @@ fn idle_console_and_hot_keys(e: &mut Engine, this: Ptr<InterfaceManager>, state:
     e.with_stack(4, |e, cursor| {
         e.mem.set_u32(cursor.addr(), first);
         while e.mem.u32(cursor.addr()) != 0 && e.global::<u8>(MENU_LOOP_ABORT) == 0 {
+            let root = e.get(this, InterfaceManager::pMenusRoot);
             // Returns the element pointer and advances the cursor.
             let element = e.call(LIST_NEXT_ELEMENT, &args![root + 4, cursor]).u32();
             let child = e.mem.u32(element);
@@ -3392,7 +3455,7 @@ fn idle_console_and_hot_keys(e: &mut Engine, this: Ptr<InterfaceManager>, state:
             != 0
     };
     if key_down && e.get(this, InterfaceManager::field_4bc) == 0 {
-        fn_0070f4e0(e, this, 0, 0);
+        e.call(0x0070_f4e0, &args![this, 0u32, 0u32]);
     } else {
         let weapon_state = typed_call!(
             leaf::FAMILY,
@@ -3414,7 +3477,7 @@ fn idle_console_and_hot_keys(e: &mut Engine, this: Ptr<InterfaceManager>, state:
     idle_pipboy_hot_keys(e, this, state);
     let top = e.call(GET_ENTER_STACK_TOP, &args![this]).u32();
     if top == 0 || e.call(IS_PIPBOY_MENU_TOPMOST, &args![]).bool() {
-        interface_manager_update_pipboy(e, this);
+        e.call(0x0070_ee80, &args![this]);
     }
     e.call(TUTORIAL_MANAGER_UPDATE, &args![this.addr() + 0x4d4]);
 }
@@ -3474,7 +3537,7 @@ fn idle_pipboy_hot_keys(e: &mut Engine, this: Ptr<InterfaceManager>, state: &mut
         }
     }
     if pressed && e.get(this, InterfaceManager::field_4bc) == 0 {
-        fn_0070f4e0(e, this, 0, menu);
+        e.call(0x0070_f4e0, &args![this, 0u32, menu]);
     }
     if pressed && e.get(this, InterfaceManager::field_4bc) == 3 {
         let root = e.call(GET_MENUS_ROOT, &args![this]).u32();
@@ -3577,7 +3640,10 @@ pub fn interface_manager_update_pipboy(e: &mut Engine, this: Ptr<InterfaceManage
                     .u32()
                     != 0
             {
-                if fn_0070f490(e, Ptr::new(animation), 2) == 1 {
+                if e.call(0x0070_f490, &args![Ptr::<()>::new(animation), 2i32])
+                    .u32()
+                    == 1
+                {
                     pipboy_pose_reached(e, this, player, &mut animation);
                 }
             } else {
@@ -3731,7 +3797,7 @@ fn pipboy_pose_reached(
     let group_time = e
         .call(ANIM_GROUP_GET_TIME, &args![global_transform, 1u32])
         .f64();
-    time = (group_time + time as f64) as f32;
+    time = (x87_step(group_time) + time as f64).single();
     e.call(ANIMATION_UPDATE, &args![*animation, player, 0.0f32, time]);
     e.call(
         ANIMATION_UPDATE_BIP_ONLY,
@@ -3931,8 +3997,8 @@ pub fn interface_manager_do_gamepad_event(e: &mut Engine, this: Ptr<InterfaceMan
             // The exe's frame of `0070f6e0` (`SUB ESP,0x74` under the exception record, then the
             // record link): the released byte at `EBP-0xd` (+0x77).
             event = e.with_stack(0x84, |e, frame| {
-                let out = Ptr::new(frame.addr() + 0x77);
-                let result = interface_manager_get_top_gamepad_button(e, this, flag_a, flag_b, out);
+                let out = Ptr::<()>::new(frame.addr() + 0x77);
+                let result = e.call(0x0071_0060, &args![this, flag_a, flag_b, out]).i32();
                 released = e.mem.u8(out.addr()) != 0;
                 result
             });
@@ -3982,7 +4048,7 @@ pub fn interface_manager_do_gamepad_event(e: &mut Engine, this: Ptr<InterfaceMan
             } else if count.wrapping_sub(1) < index as u32 {
                 e.set(this, InterfaceManager::iCurrentPickIndex, -1);
             }
-            interface_manager_display_current_pick_ref(e, this);
+            e.call(0x0071_0ad0, &args![this]);
         }
     }
 }
@@ -4412,7 +4478,7 @@ fn set_repeat_time(e: &mut Engine, this: Ptr<InterfaceManager>, holder: u32) {
     let tick = e.call(FADE_CLOCK_READ, &args![FADE_CLOCK]).u32();
     let delay_ptr = e.call(FLOAT_HOLDER_GET, &args![holder]).u32();
     let delay = e.mem.f32(delay_ptr) as f64;
-    let time = (delay + tick as f64) as i64 as u32;
+    let time = ((x87_step(delay) + tick as f64).value()) as i64 as u32;
     e.set(this, InterfaceManager::uGamepadRepeatStartTime, time);
 }
 
@@ -4776,7 +4842,7 @@ fn pick_furniture_lines(e: &mut Engine, text: Ptr, pick: u32, y: &mut i32, line_
     let direction = e.call(REFR_GET_ROTATION, &args![pick]).u32();
     let z = e.mem.f32(direction + 8) as f64;
     let factor: f64 = e.global(RADIANS_TO_DEGREES);
-    let degrees = e.call(FTOL, &args![z * factor]).i32();
+    let degrees = e.call(FTOL, &args![(x87_step(z) * factor).value()]).i32();
     pick_line(e, text, y, line_height, &args![HEADING_FORMAT, degrees]);
     e.with_stack(0x14, |e, marker| {
         e.call(MARKER_CONSTRUCT, &args![marker, 0xffu32]);
@@ -4829,7 +4895,10 @@ fn pick_furniture_lines(e: &mut Engine, text: Ptr, pick: u32, y: &mut i32, line_
                     .call(FURNITURE_GET_MARKER_ANGLE, &args![furniture, marker_kind])
                     .f64();
                 let degrees = e
-                    .call(FTOL, &args![angle * e.global::<f64>(RADIANS_TO_DEGREES)])
+                    .call(
+                        FTOL,
+                        &args![(x87_step(angle) * e.global::<f64>(RADIANS_TO_DEGREES)).value()],
+                    )
                     .i32();
                 pick_line(
                     e,
@@ -5038,7 +5107,7 @@ pub fn fn_007118d0(e: &mut Engine, this: Ptr<InterfaceManager>) {
         let moved_x = x87_add(moved, x87_m32(old[0].to_bits())) as f32;
         let half_width = clamp_edge(e, moved_x, EDGE_RIGHT, EDGE_LEFT);
         let tilt = tile_get_float(e, e.get(this, InterfaceManager::pCursor), 0xfad);
-        let moved_y_part = tilt * e.global::<f64>(CURSOR_TILT_SCALE);
+        let moved_y_part = (x87_step(tilt) * e.global::<f64>(CURSOR_TILT_SCALE)).value();
         let height = e.call(GET_SCREEN_HEIGHT, &args![]).f64();
         let vertical: f64 = e.global(CURSOR_VERTICAL_SCALE);
         // 711bba..711bcc.
@@ -5077,7 +5146,7 @@ pub fn fn_007118d0(e: &mut Engine, this: Ptr<InterfaceManager>) {
             let tilt = tile_get_float(e, cursor, 0xfad);
             e.mem.set_f32(
                 this.addr() + 0x3c,
-                (tilt * e.global::<f64>(CURSOR_TILT_SCALE)) as f32,
+                (x87_step(tilt) * e.global::<f64>(CURSOR_TILT_SCALE)).single(),
             );
             let desktop_height = e.call(GET_DESKTOP_HEIGHT, &args![]).f64();
             // 711cdc..711d12.
@@ -5118,10 +5187,10 @@ fn clamp_edge(e: &mut Engine, value: f32, high: u32, low: u32) -> f32 {
     } else {
         e.global::<f64>(ONE_DOUBLE)
     };
-    let upper = (high_edge + margin) as f32;
+    let upper = (x87_step(high_edge) + margin).single();
     let min = e.call(FLOAT_MIN, &args![upper, value]).f32();
     let low_edge = e.call(low, &args![]).f64();
-    let lower = (low_edge + margin) as f32;
+    let lower = (x87_step(low_edge) + margin).single();
     e.call(FLOAT_MAX, &args![lower, min]).f32()
 }
 
@@ -5168,7 +5237,7 @@ pub fn interface_manager_recursive_fade(
                 return;
             }
             let opacity = tile_get_float(e, tile, 0xfa9);
-            alpha = (opacity / e.global::<f64>(TWO_FIFTY_FIVE)) as f32;
+            alpha = (x87_step(opacity) / e.global::<f64>(TWO_FIFTY_FIVE)).single();
         }
         // Virtual slot `0x1c` is the node's geometry view.
         let geometry = e.vcall(node, 0x1c, &args![]).u32();
@@ -5197,7 +5266,7 @@ pub fn interface_manager_recursive_fade(
             let mut index = 0u32;
             while index < e.call(NODE_CHILD_COUNT, &args![children]).u32() {
                 let child = e.call(NODE_CHILD_AT, &args![children, index]).u32();
-                interface_manager_recursive_fade(e, _this, child, fade, alpha);
+                e.call(0x0071_2450, &args![_this, child, fade, alpha]);
                 index += 1;
             }
         }
@@ -5391,10 +5460,13 @@ fn pick_tile_results(
                     {
                         let width = e.call(REAL_SCREEN_WIDTH, &args![]).f64();
                         let reference = e.call(SCREEN_WIDTH_CONSTANT, &args![]).f64();
-                        let scale = (width / reference) as f32;
+                        let scale = (x87_step(width) / reference).single();
                         for slot in [0usize, 2, 1, 3] {
                             bounds[slot] = e
-                                .call(FTOL, &args![bounds[slot] as f64 * scale as f64])
+                                .call(
+                                    FTOL,
+                                    &args![(x87_step(bounds[slot] as f64) * scale as f64).value()],
+                                )
                                 .i32();
                         }
                     }
@@ -5505,14 +5577,14 @@ pub fn interface_manager_create_scene_graph(
         let width = e.call(RENDERER_WIDTH, &args![renderer]).u32();
         let height = e.call(RENDERER_HEIGHT, &args![renderer]).u32();
         let ratio = (width as f64 / height as f64) as f32;
-        let aspect = (ratio as f64 / e.global::<f64>(ASPECT_DIVISOR)) as f32;
+        let aspect = (x87_step(ratio as f64) / e.global::<f64>(ASPECT_DIVISOR)).single();
         e.set(this, InterfaceManager::field_4d0, aspect);
         let (right, top) = e.with_stack(0x1c, |e, frustum| {
             e.call(FRUSTUM_CONSTRUCT, &args![frustum, 0u32]);
             e.mem.set_u8(frustum.addr() + 0x18, 1);
             e.mem.set_f32(frustum.addr(), 0.0);
             let horizontal: f64 = e.global(CURSOR_HORIZONTAL_SCALE);
-            let right = (aspect as f64 * horizontal) as f32;
+            let right = (x87_step(aspect as f64) * horizontal).single();
             e.mem.set_f32(frustum.addr() + 4, right);
             let top: f32 = e.global(FRUSTUM_TOP);
             e.mem.set_f32(frustum.addr() + 8, top);
@@ -5526,8 +5598,8 @@ pub fn interface_manager_create_scene_graph(
         });
         // The camera is moved so that the frustum is centred.
         let half: f64 = e.global(HALF);
-        let across = (-(right as f64) * half) as f32;
-        let down = (-(top as f64) * half) as f32;
+        let across = (-x87_step(right as f64) * half).single();
+        let down = (-x87_step(top as f64) * half).single();
         e.with_stack(0xc, |e, position| {
             let position = typed_call!(
                 leaf::FAMILY,
@@ -6040,10 +6112,10 @@ fn set_viewport_from_rect(e: &mut Engine) {
         .map(|i| e.global::<f32>(VIEWPORT_RECT + 4 * i) as f64)
         .collect();
     let truncate = |value: f64| value.trunc() as i64 as i32;
-    let x = truncate(width as f64 * rect[0]);
-    let across = truncate((rect[1] - rect[0]) * width as f64);
-    let y = truncate(height as f64 * rect[3]);
-    let down = truncate((rect[2] - rect[3]) * height as f64);
+    let x = truncate((x87_step(width as f64) * rect[0]).value());
+    let across = truncate(((x87_step(rect[1]) - rect[0]) * width as f64).value());
+    let y = truncate((x87_step(height as f64) * rect[3]).value());
+    let down = truncate(((x87_step(rect[2]) - rect[3]) * height as f64).value());
     e.with_stack(0x18, |e, viewport| {
         let at = viewport.addr();
         e.mem.set_i32(at, x);
@@ -6241,7 +6313,7 @@ fn render_menus_in(e: &mut Engine, this: Ptr<InterfaceManager>) {
                         || ((e.call(IS_IN_PIPBOY_MENU, &args![]).bool()
                             || e.get(this, InterfaceManager::bIsInRenderedMenu) != 0)
                             && e.call(IS_CURRENT_RENDERED_MENU_TOPMOST, &args![]).bool()));
-                fn_007134d0(e, this, culling.addr(), topmost as u32);
+                e.call(0x0071_34d0, &args![this, culling.addr(), topmost as u32]);
                 if pass_active {
                     reset_render_pass(e);
                 }
@@ -6796,7 +6868,8 @@ pub fn interface_manager_pop_from_enter_stack(
             let console = e.call(MENU_CONSOLE_INSTANCE, &args![1u32]).u32();
             e.call(MENU_CONSOLE_TOGGLE_VISIBLE, &args![console]);
         }
-        interface_manager_pop_from_enter_stack(e, this, CONSOLE_STACK_ENTRY as i32, 0)
+        e.call(0x0071_4fd0, &args![this, CONSOLE_STACK_ENTRY as i32, 0u8])
+            .i32()
     } else if index < 1 {
         if class == 1 {
             e.call(HIDE_MENUS, &args![]);
@@ -6843,14 +6916,18 @@ pub fn fn_007151b0(e: &mut Engine, this: Ptr<InterfaceManager>, x_fraction: f32,
         let value = e.mem.u32(translation + 4 * word);
         e.mem.set_u32(base + 0x2c + 4 * word, value);
     }
-    let width = interface_manager_get_screen_width(e) as f64;
-    let scaled_x = width * x_fraction as f64;
-    let width = interface_manager_get_screen_width(e) as f64;
-    e.mem.set_f32(base + 0x2c, (scaled_x - width / two) as f32);
-    let height = fn_00715da0(e) as f64;
-    let scaled_z = height * -(z_fraction as f64);
-    let height = fn_00715da0(e) as f64;
-    e.mem.set_f32(base + 0x34, (height / two + scaled_z) as f32);
+    let width = e.call(0x0071_5d40, &args![]).f32() as f64;
+    let scaled_x = (x87_step(width) * x_fraction as f64).value();
+    let width = e.call(0x0071_5d40, &args![]).f32() as f64;
+    e.mem.set_f32(
+        base + 0x2c,
+        (x87_step(scaled_x) - x87_step(width) / two).single(),
+    );
+    let height = e.call(0x0071_5da0, &args![]).f32() as f64;
+    let scaled_z = (x87_step(height) * -z_fraction as f64).value();
+    let height = e.call(0x0071_5da0, &args![]).f32() as f64;
+    e.mem
+        .set_f32(base + 0x34, (x87_step(height) / two + scaled_z).single());
     let cursor = e.get(this, InterfaceManager::pCursor);
     let node = e.call(TILE_IMAGE_NODE, &args![cursor]).u32();
     e.call(NODE_SET_TRANSLATE_VECTOR, &args![node, base + 0x2c]);
@@ -6866,22 +6943,24 @@ pub fn fn_007151b0(e: &mut Engine, this: Ptr<InterfaceManager>, x_fraction: f32,
     e.with_stack(12, |e, point| {
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, point));
         let offset: f64 = e.global(CURSOR_X_OFFSET);
-        let shifted_x = e.mem.f32(base + 0x2c) as f64 + offset;
+        let shifted_x = (x87_step(e.mem.f32(base + 0x2c) as f64) + offset).value();
         let desktop_width = e.call(GET_DESKTOP_WIDTH, &args![]).f64();
-        let width = interface_manager_get_screen_width(e) as f64;
-        let scaled = (desktop_width / width) * shifted_x;
+        let width = e.call(0x0071_5d40, &args![]).f32() as f64;
+        let scaled = ((x87_step(desktop_width) / width) * shifted_x).value();
         let desktop_width = e.call(GET_DESKTOP_WIDTH, &args![]).f64();
-        e.mem
-            .set_f32(point.addr(), (desktop_width / two + scaled) as f32);
+        e.mem.set_f32(
+            point.addr(),
+            (x87_step(desktop_width) / two + scaled).single(),
+        );
         e.mem.set_f32(point.addr() + 4, 0.0);
         let desktop_height = e.call(GET_DESKTOP_HEIGHT, &args![]).f64();
-        let half_height = desktop_height / two;
+        let half_height = (x87_step(desktop_height) / two).value();
         let z = e.mem.f32(base + 0x34) as f64;
         let desktop_height = e.call(GET_DESKTOP_HEIGHT, &args![]).f64();
-        let height = fn_00715da0(e) as f64;
+        let height = e.call(0x0071_5da0, &args![]).f32() as f64;
         e.mem.set_f32(
             point.addr() + 8,
-            (half_height - (desktop_height / height) * z) as f32,
+            (x87_step(half_height) - (x87_step(desktop_height) / height) * z).single(),
         );
         if e.call(POINT_NOT_EQUAL, &args![point, LAST_CURSOR_POINT])
             .bool()
@@ -6893,7 +6972,8 @@ pub fn fn_007151b0(e: &mut Engine, this: Ptr<InterfaceManager>, x_fraction: f32,
             let cursor = e.get(this, InterfaceManager::pCursor);
             let tilt = tile_get_float(e, cursor, 0xfad);
             let tilt_scale: f64 = e.global(CURSOR_TILT_SCALE);
-            e.mem.set_f32(point.addr() + 4, (tilt * tilt_scale) as f32);
+            e.mem
+                .set_f32(point.addr() + 4, (x87_step(tilt) * tilt_scale).single());
             for word in 0..3 {
                 let value = e.mem.u32(point.addr() + 4 * word);
                 e.mem.set_u32(base + 0x38 + 4 * word, value);
@@ -6916,23 +6996,27 @@ pub fn fn_007151b0(e: &mut Engine, this: Ptr<InterfaceManager>, x_fraction: f32,
         if e.mem.f32(base + 0x38) != new_x || e.mem.f32(base + 0x40) != new_z {
             e.set(this, InterfaceManager::bMouseInMotion, 1);
             let desktop_width = e.call(GET_DESKTOP_WIDTH, &args![]).f64();
-            let width = interface_manager_get_screen_width(e) as f64;
-            let scaled = (desktop_width / width) * e.mem.f32(base + 0x38) as f64;
+            let width = e.call(0x0071_5d40, &args![]).f32() as f64;
+            let scaled =
+                ((x87_step(desktop_width) / width) * e.mem.f32(base + 0x38) as f64).value();
             let desktop_width = e.call(GET_DESKTOP_WIDTH, &args![]).f64();
-            e.mem
-                .set_f32(base + 0x38, (desktop_width / two + scaled) as f32);
+            e.mem.set_f32(
+                base + 0x38,
+                (x87_step(desktop_width) / two + scaled).single(),
+            );
             let cursor = e.get(this, InterfaceManager::pCursor);
             let tilt = tile_get_float(e, cursor, 0xfad);
             let tilt_scale: f64 = e.global(CURSOR_TILT_SCALE);
-            e.mem.set_f32(base + 0x3c, (tilt * tilt_scale) as f32);
+            e.mem
+                .set_f32(base + 0x3c, (x87_step(tilt) * tilt_scale).single());
             let desktop_height = e.call(GET_DESKTOP_HEIGHT, &args![]).f64();
-            let half_height = desktop_height / two;
+            let half_height = (x87_step(desktop_height) / two).value();
             let desktop_height = e.call(GET_DESKTOP_HEIGHT, &args![]).f64();
-            let height = fn_00715da0(e) as f64;
+            let height = e.call(0x0071_5da0, &args![]).f32() as f64;
             let z = e.mem.f32(base + 0x40) as f64;
             e.mem.set_f32(
                 base + 0x40,
-                (half_height - (desktop_height / height) * z) as f32,
+                (x87_step(half_height) - (x87_step(desktop_height) / height) * z).single(),
             );
         }
     });
@@ -7077,7 +7161,7 @@ fn count_focus_change(e: &mut Engine, this: Ptr<InterfaceManager>, tile: u32) {
     if value > e.global::<f64>(ZERO_DOUBLE) {
         let count = e.get(this, InterfaceManager::iLastXDefault).wrapping_add(1);
         e.set(this, InterfaceManager::iLastXDefault, count);
-        fn_00715c60(e, tile, 0xfd6, count);
+        e.call(0x0071_5c60, &args![tile, 0xfd6u32, count]);
     }
 }
 
@@ -7183,17 +7267,17 @@ pub fn fn_00715c60(e: &mut Engine, tile: u32, trait_id: u32, value: u32) {
 pub fn interface_manager_get_default_focus(e: &mut Engine, this: Ptr<InterfaceManager>) {
     let found = e.with_stack(4, |e, best| {
         e.mem.set_u32(best.addr(), 0x8000_0000);
-        interface_manager_scan_for_max_focus(e, this, best.addr(), 0)
+        e.call(0x0071_60f0, &args![this, best.addr(), 0u32]).u32()
     });
     if found == 0 {
-        interface_manager_set_current_focus_target(e, this, 0, 0xfc3, 1);
+        e.call(0x0071_5860, &args![this, 0u32, 0xfc3u32, 1u8]);
         return;
     }
     if !(e.jg_events()
         && e.site(0x0071_5cd5, &[this.addr(), found, 0xfc3, 1])
             .is_some())
     {
-        interface_manager_set_current_focus_target(e, this, found, 0xfc3, 1);
+        e.call(0x0071_5860, &args![this, found, 0xfc3u32, 1u8]);
     }
     if !e.call(HAS_360_CONTROLLER_GETTER, &args![]).bool()
         || e.get(this, InterfaceManager::bShowMouse) != 0
@@ -7223,7 +7307,7 @@ pub fn interface_manager_get_screen_width(e: &mut Engine) -> f32 {
     let (width, height) = render_target_size(e);
     if height < width {
         let base: f64 = e.global(BASE_HEIGHT_DOUBLE);
-        (width as f64 / height as f64 * base) as f32
+        (x87_step(width as f64) / height as f64 * base).single()
     } else {
         e.global(BASE_WIDTH_FLOAT)
     }
@@ -7236,7 +7320,7 @@ pub fn fn_00715da0(e: &mut Engine) -> f32 {
     let (width, height) = render_target_size(e);
     if width < height {
         let base: f64 = e.global(BASE_WIDTH_DOUBLE);
-        (height as f64 / width as f64 * base) as f32
+        (x87_step(height as f64) / width as f64 * base).single()
     } else {
         e.global(BASE_HEIGHT_FLOAT)
     }
@@ -7388,7 +7472,7 @@ pub fn interface_manager_scan_for_max_focus(
             let element = e.call(LIST_NEXT_ELEMENT, &args![children, cursor]).u32();
             let child = e.mem.u32(element);
             e.mem.set_i32(child_best, i32::MIN);
-            let candidate = interface_manager_scan_for_max_focus(e, _this, child_best, child);
+            let candidate = e.call(0x0071_60f0, &args![_this, child_best, child]).u32();
             let value = e.mem.i32(child_best);
             if candidate != 0 && value > best_value {
                 best_value = value;
@@ -7450,12 +7534,12 @@ pub fn interface_manager_update_all_timers(e: &mut Engine, this: Ptr<InterfaceMa
         let elapsed = if state == 4 {
             let time = frame_time(e);
             let rate = e.call(0x0071_6440, &[]).f32() as f64;
-            time / rate + elapsed
+            (x87_step(time) / rate + elapsed).value()
         } else {
-            frame_time(e) + elapsed
+            (x87_step(frame_time(e)) + elapsed).value()
         };
         e.mem.set_f32(timer + 4, elapsed as f32);
-        let ratio = (e.mem.f32(timer + 4) as f64 / e.mem.f32(timer + 8) as f64) as f32;
+        let ratio = (x87_step(e.mem.f32(timer + 4) as f64) / e.mem.f32(timer + 8) as f64).single();
         let least = e.call(FLOAT_MIN, &args![1.0f32, ratio]).f32();
         let progress = e.call(FLOAT_MAX, &args![0.0f32, least]).f64();
         if progress == e.global::<f64>(ONE_DOUBLE) {

@@ -45,6 +45,7 @@ fn compare_slot_3() {
         0x009b_30b0,
         run_009b30b0::compare_slot_3(Ptr, Ptr, Ptr) -> Ptr
     ))
+    .goes_by_address(&[0x0062_2570])
     .family(&AI)
     .inputs(&[Input::F32, Input::F32])
     .setup(|e, case| {
@@ -105,6 +106,7 @@ fn flame_scalar_deleting_destructor() {
         vec![this, case.word(0)]
     })
     .goes_by_address(&[0x00aa_6060, 0x00aa_62e0])
+    .goes_by_address(&[0x0055_a430])
     .run()
     .assert_same();
 }
@@ -174,10 +176,27 @@ fn flame_set_flags() {
         .with_projectile()
         .setup(|e, _| {
             let this = projectile_world::subclass(e);
+            // The full circle a heading is brought below.
+            e.map(0x0120_3000, 0x1000);
+            e.mem.set_f32(0x0120_31cc, std::f32::consts::TAU);
             stub(e, &[SET_FLAG]);
             vec![this]
         })
         .goes_by_address(&[0x00a6_d2d0])
+        .goes_by_address(&[
+            0x0040_3d30,
+            0x0044_b070,
+            0x0050_9890,
+            0x0052_8cb0,
+            0x0056_8ab0,
+            0x0061_cc40,
+            0x0064_65f0,
+            0x006e_bf60,
+            0x006f_74f0,
+            0x0086_7510,
+            0x0096_a970,
+            0x00c5_4550,
+        ])
         .run()
         .assert_same();
 }
@@ -332,6 +351,7 @@ fn refresh_model() {
     const GAME_TIME: u32 = 0x011c_3c08;
     const TIME_STEP: u32 = 0x0109_0008;
     Diff::new(entry!(0x009b_af50, run_009baee0::refresh_model(Ptr, u32)))
+        .goes_by_address(&[0x0062_bc10])
         .family(&leaf::LEAVES)
         .goes_by_address(&[FLAG_TEST, 0x009b_aee0, 0x0044_7080])
         .goes_by_address(&[
@@ -366,10 +386,10 @@ fn refresh_model() {
                 e.mem.set_u32(a[0], a[1]);
                 Ret::default()
             });
+            e.register_double(REMOVE_HAVOK, |_, _| Ret::default());
             stub(
                 e,
                 &[
-                    REMOVE_HAVOK,
                     POSITION_3D,
                     AFTER_POSITION,
                     START_ANIMATIONS,

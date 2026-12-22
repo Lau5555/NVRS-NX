@@ -1,3 +1,4 @@
+use engine_core::x87::x87_step;
 use engine_core::{args, entry, typed_call, AbiFn, Engine, Ptr};
 
 pub(super) fn component_projectile_at(e: &mut Engine, gun: u32, index: u32) -> u32 {
@@ -408,7 +409,7 @@ pub fn build_tree_single_threaded(e: &mut Engine, this: Ptr, tree_slot: Ptr, col
             )
         );
         let projected = e.mem.u32(buffers);
-        e.call(0x00d9_dab0, &args![mediator, 0u32, count, projected]);
+        engine_core::typed_call!(crate::havok::FAMILY, 0x00d9_dab0, crate::havok::kdtree_and_streams::hkkdtreebuildingutils_dispatch::hk_kd_tree_building_utils_project_primitives(e,crate::word_as(mediator),crate::word_as(0u32),crate::word_as(count),crate::word_as(projected)));
         let tree = e.mem.u32(slot);
         engine_core::typed_call!(
             crate::havok::FAMILY,
@@ -855,7 +856,7 @@ pub fn hkp_dashpot_action_apply_action(e: &mut Engine, this: Ptr, step_info: Ptr
     let delta = e.mem.f32(step_info.addr() + FIELD_8);
     let (entity_a, entity_b) = (e.mem.u32(me + FIELD_18), e.mem.u32(me + FIELD_1C));
     let time_scale = e.mem.f64(TIME_SCALE);
-    let scaled = crate::native::to_float(f64::from(delta) * time_scale);
+    let scaled = (x87_step(f64::from(delta)) * time_scale).single();
     e.with_stack(FRAME_BYTES, |e, block| {
         let (world_b, world_a, reaction) = (
             block.addr(),
@@ -1364,18 +1365,12 @@ pub fn hkgp_mesh_nearest_feature_policy_add_leaf(e: &mut Engine, this: Ptr, node
     let v1 = e.mem.u32(triangle + FIELD_C);
     let v0 = e.mem.u32(triangle + FIELD_8);
     e.with_stack(FRAME_BYTES, |e, locals| {
-        let result = e
-            .call(
-                0x00de_9f10,
-                &args![
-                    t + FIELD_10,
+        let result = engine_core::typed_call!(crate::havok::FAMILY, 0x00de_9f10, crate::havok::geometry_and_allocators::hkgeometryprocessing_face_selection::hk_geometry_processing_squared_distance_from_point_to_triangle(e,crate::word_as(t + FIELD_10),crate::word_as(v0 + VERTEX_POSITION),crate::word_as(v1 + VERTEX_POSITION),crate::word_as(v2 + VERTEX_POSITION),crate::word_as(locals),crate::word_as(locals.addr() + FIELD_10)); registers t + FIELD_10,
                     v0 + VERTEX_POSITION,
                     v1 + VERTEX_POSITION,
                     v2 + VERTEX_POSITION,
                     locals,
-                    locals.addr() + FIELD_10
-                ],
-            )
+                    locals.addr() + FIELD_10)
             .f32();
         let result = engine_core::x87::x87_quiet(result);
         let best = engine_core::x87::x87_quiet(e.mem.f32(t + FIELD_20));
@@ -1497,8 +1492,7 @@ pub fn step_vehicles_synchronously(
         crate::havok::agents::memory_router(e)
     );
     let allocator = e.mem.u32(router + FIELD_10);
-    let semaphore = e
-        .call(0x00c8_5620, &args![allocator, ARGUMENT, ARGUMENT_2])
+    let semaphore = engine_core::typed_call!(crate::havok::FAMILY, 0x00c8_5620, crate::havok::matrix_and_memory_ops::hkmemoryrouter_sdk::hk_memory_router_aligned_alloc(e,crate::word_as(allocator),crate::word_as(ARGUMENT),crate::word_as(ARGUMENT_2)); registers allocator, ARGUMENT, ARGUMENT_2)
         .u32();
     if semaphore != 0 {
         engine_core::typed_call!(
@@ -1659,7 +1653,7 @@ pub fn calc_main_steering_angle(
                 / f64::from(engine_core::x87::x87_quiet(speed)),
         );
         let angle = f64::from(engine_core::x87::x87_quiet(e.mem.f32(output.addr())));
-        let scaled = crate::native::to_float((angle * f64::from(scale)) * f64::from(scale));
+        let scaled = ((x87_step(angle) * f64::from(scale)) * f64::from(scale)).single();
         e.mem.set_f32(output.addr(), scaled);
     }
 }

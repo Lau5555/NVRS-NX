@@ -4,7 +4,56 @@ use super::components::{
     component_timer_start,
 };
 use crate::native::Real;
+use engine_core::x87::x87_step;
 use engine_core::{args, entry, AbiFn, Engine, Ptr};
+
+pub(super) fn controller(e: &Engine, procedure: Ptr) -> Ptr {
+    Ptr::new(e.mem.u32(procedure.addr() + 4))
+}
+
+pub(super) fn position(e: &mut Engine, actor: Ptr) -> Ptr {
+    Ptr::new(e.vcall(actor.addr(), 0x1f4, &[]).u32())
+}
+
+pub(super) fn combat_state(e: &mut Engine, p: Ptr) -> Ptr {
+    let owner = controller(e, p);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0058_6150,
+        crate::cell_refs::records::get_tes_world_space_p_music_type(e, owner)
+    )
+}
+
+pub(super) fn fail(e: &mut Engine, p: Ptr, reason: u32) {
+    engine_core::typed_call!(
+        super::FAMILY,
+        0x009c_aac0,
+        super::lifecycle::combatprocedureactivateobject_initialize_field_c(e, p, reason)
+    );
+}
+
+pub(super) fn move_mode(e: &mut Engine, p: Ptr, mode: u32) {
+    engine_core::typed_call!(
+        super::FAMILY,
+        0x0099_6e20,
+        super::operations::combat_procedure_set_move_mode(e, p, mode)
+    );
+}
+
+pub(super) fn timer_start_time(e: &mut Engine, at: Ptr) -> f64 {
+    engine_core::typed_call!(
+        crate::pathing::FAMILY,
+        0x006a_7f50,
+        crate::pathing::search::first_float(e, at.cast())
+    )
+}
+pub(super) fn timer_duration(e: &mut Engine, at: Ptr) -> f64 {
+    engine_core::typed_call!(
+        crate::pathing::FAMILY,
+        0x006b_9130,
+        crate::pathing::search::second_float(e, at.cast())
+    )
+}
 
 pub(super) fn component_time_stamp_age(e: &mut Engine, stamp: Ptr) -> f32 {
     engine_core::typed_call!(
@@ -236,7 +285,15 @@ pub fn combatgroup_query_distance_squared(e: &mut Engine, this: Ptr, location: P
         super::FAMILY,
         0x0098_5bb0,
         combatgroup_query_time_stamp_age(e, crate::word_as(this)); inline);
-    let distance = e.call(0x0052_7a40, &args![location, this]).f32();
+    let distance = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x00527a40,
+        crate::forms::forms_016::bgs_world_location_get_distance_squared(
+            e,
+            crate::word_as(location),
+            crate::word_as(this)
+        )
+    );
     let cap = e.mem.f32(GLOBAL);
     let distance = engine_core::typed_call!(
         crate::draw_f::FAMILY,
@@ -244,10 +301,11 @@ pub fn combatgroup_query_distance_squared(e: &mut Engine, this: Ptr, location: P
         crate::draw_f::helpers::float_min(e, crate::word_as(distance), crate::word_as(cap))
     );
     let divisor = e.mem.f64(GLOBAL_2);
-    let mut score = crate::native::to_float(f64::from(remaining) - (f64::from(distance) / divisor));
+    let mut score =
+        (x87_step(f64::from(remaining)) - (x87_step(f64::from(distance)) / divisor)).single();
     if e.mem.u32(this.byte_add(I_TARGET_ID).addr()) != 0 {
         let bonus = e.mem.f64(GLOBAL_3);
-        score = crate::native::to_float(f64::from(score) + bonus);
+        score = (x87_step(f64::from(score)) + bonus).single();
     }
     score
 }
@@ -335,7 +393,7 @@ pub fn combatgroup_query_member_count(e: &mut Engine, this: Ptr) -> f32 {
         let owner = actor + FIELD_A4;
         let value = e.vcall(owner, SLOT, &args![ARGUMENT]).f32();
         let divisor = e.vcall(owner, SLOT_2, &args![ARGUMENT]).i32();
-        sum = crate::native::to_float(f64::from(value) / f64::from(divisor) + f64::from(sum));
+        sum = (x87_step(f64::from(value)) / f64::from(divisor) + f64::from(sum)).single();
     }
     crate::native::to_float(f64::from(sum) / f64::from(count))
 }
@@ -363,11 +421,11 @@ pub fn combatgroup_update_time_stamp_age(
             &engine_core::args![target.byte_add(F_LAST_DETECTED_TIME_STAMP)],
         )
         .f64();
-    let remaining = seventy - age;
+    let remaining = (x87_step(seventy) - age).value();
     let setting = super::process_tasks::component_setting_float(e, RECORD);
     e.mem.set_f32(
         out_detected.addr(),
-        crate::native::to_float(f64::from(setting) + remaining),
+        (x87_step(f64::from(setting)) + remaining).single(),
     );
     let age = e
         .call(
@@ -376,7 +434,7 @@ pub fn combatgroup_update_time_stamp_age(
         )
         .f64();
     e.mem
-        .set_f32(out_noticed.addr(), crate::native::to_float(thirty - age));
+        .set_f32(out_noticed.addr(), (x87_step(thirty) - age).single());
     let age = e
         .call(
             0x0043_5e00,
@@ -384,7 +442,7 @@ pub fn combatgroup_update_time_stamp_age(
         )
         .f64();
     e.mem
-        .set_f32(out_attacked.addr(), crate::native::to_float(seventy - age));
+        .set_f32(out_attacked.addr(), (x87_step(seventy) - age).single());
 }
 
 // Typed from 0098cb30
@@ -402,7 +460,12 @@ pub fn combatgroup_query_member_count_2(e: &mut Engine, this: Ptr, actor: Ptr) -
         super::methods::bs_simple_array_get_offset(e, crate::word_as(this))
     );
     for index in 0..members {
-        let member = e.call(0x0098_8790, &args![this, index]).ptr::<()>();
+        let member = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0098_8790,
+            crate::ai::run_00988750::fn_00988790(e, crate::word_as(this), crate::word_as(index))
+        ))
+        .ptr::<()>();
         let member_actor = Ptr::<()>::new(e.mem.u32(member.addr()));
         let process = e.vcall(member_actor.addr(), SLOT, &args![]).u32();
         if (actor == member_actor) && (process != 0) {
@@ -461,7 +524,12 @@ pub fn combatgroup_query_member_count_3(e: &mut Engine, this: Ptr, actor: Ptr) -
     );
     let mut counted = 0u32;
     for index in 0..members {
-        let member = e.call(0x0098_8790, &args![this, index]).ptr::<()>();
+        let member = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0098_8790,
+            crate::ai::run_00988750::fn_00988790(e, crate::word_as(this), crate::word_as(index))
+        ))
+        .ptr::<()>();
         let member_actor = Ptr::<()>::new(e.mem.u32(member.addr()));
         let process = e.vcall(member_actor.addr(), SLOT, &args![]).u32();
         if (actor == member_actor) && (process != 0) {
@@ -928,7 +996,7 @@ pub fn combatstate_update_argument(e: &mut Engine, this: Ptr) {
             crate::animation::transform::scale_of(e, crate::word_as(plan))
         );
         let hundred = e.mem.f64(HUNDRED_DOUBLE);
-        let chance = crate::native::to_float(f64::from(value) / hundred);
+        let chance = (x87_step(f64::from(value)) / hundred).single();
         if engine_core::typed_call!(
             crate::scene::FAMILY,
             0x004d_ff00,
@@ -1026,7 +1094,7 @@ pub fn combat_state_get_last_seen_target_firing_location(
     let z = e.mem.f32(out.byte_add(Z).addr());
     e.mem.set_f32(
         out.byte_add(Z).addr(),
-        crate::native::to_float(offset + f64::from(z)),
+        (x87_step(offset) + f64::from(z)).single(),
     );
     true
 }
@@ -1142,8 +1210,11 @@ pub fn combat_state_build_covered_move_request(e: &mut Engine, this: Ptr, reques
         )
     );
     if target != 0 {
-        if e.call(0x0097_ee90, &args![this]).bool()
-            && (e.mem.u8(this.byte_add(B_TARGET_SPACE_DIFFERENT).addr()) == 0)
+        if engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0097_ee90,
+            crate::ai::run_0097ee60::fn_0097ee90(e, crate::word_as(this))
+        ) && (e.mem.u8(this.byte_add(B_TARGET_SPACE_DIFFERENT).addr()) == 0)
         {
             let position = e.vcall(target, SLOT_2, &args![]).u32();
             engine_core::typed_call!(
@@ -1491,7 +1562,15 @@ pub fn combat_state_boost_confidence(e: &mut Engine, this: Ptr, reset_flee: u8) 
             let target_location =
                 ((Ptr::<()>::new(e.mem.u32(this.byte_add(P_LOCATION_TARGET).addr()))).addr())
                     + FIELD_8;
-            e.call(0x0052_7a40, &args![target_location, location]).f64()
+            f64::from(engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x00527a40,
+                crate::forms::forms_016::bgs_world_location_get_distance_squared(
+                    e,
+                    crate::word_as(target_location),
+                    crate::word_as(location)
+                )
+            ))
         });
         let limit = e.mem.f64(FOUR_THOUSAND_NINETY_SIX_DOUBLE);
         if squared < limit {
@@ -2586,7 +2665,7 @@ pub fn combatprocedureattackmelee_invoke_word_at_10(e: &mut Engine, this: Ptr) {
                 0x009c_f570,
                 combatprocedureattackmelee_invoke_get_target(e, crate::word_as(this)); inline);
         }
-        e.inline_helper().call(0x009c_d5e0, &args![this]);
+        engine_core::typed_call!(super::FAMILY,0x009c_d5e0,super::melee::choose_maneuver(e,this); inline);
     }
 }
 
@@ -2706,7 +2785,7 @@ pub fn combatprocedureattackmelee_invoke_get_target(e: &mut Engine, this: Ptr) {
             );
         }
         1 => {
-            e.inline_helper().call(0x009c_cfb0, &args![this]);
+            engine_core::typed_call!(super::FAMILY, 0x009c_cfb0, super::melee::update_block(e, this); inline);
         }
         CASE => {
             engine_core::typed_call!(
@@ -2747,7 +2826,7 @@ pub fn combatprocedureattackmelee_invoke_get_target(e: &mut Engine, this: Ptr) {
             if (target != 0) && e.vcall(target, SLOT_2, &args![0u32]).bool() {
                 return;
             }
-            e.inline_helper().call(0x009c_c510, &args![this]);
+            engine_core::typed_call!(super::FAMILY,0x009c_c510,super::melee::decide_combat(e,this); inline);
         }
         _ => {}
     };
@@ -3074,9 +3153,15 @@ pub fn aim_at_target(e: &mut Engine, this: Ptr) -> bool {
     const FIFTEEN_FLOAT: u32 = 0x0101_e580;
     const RADIANS_PER_DEGREE_DOUBLE: u32 = 0x0102_3128;
     let t = this.addr();
-    if e.call(0x0043_90c0, &args![t + TARGETED_POINT, DEFAULT_POINT])
-        .bool()
-    {
+    if engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_90c0,
+        crate::cell_refs::multiboundmarkerdata::multi_bound_marker_data_extents_equal(
+            e,
+            crate::word_as(t + TARGETED_POINT),
+            crate::word_as(DEFAULT_POINT)
+        )
+    ) {
         return false;
     }
     let attacker = engine_core::typed_call!(
@@ -3759,8 +3844,12 @@ pub fn flee_package_should_shut_down(e: &mut Engine, this: Ptr) -> bool {
     const AVOID_LIST: u32 = 0x98;
     const FRAME_BYTES: u32 = 4;
     const PLAYER: u32 = 0x011d_ea3c;
-    if e.call(0x005a_e380, &args![this.addr().wrapping_add(AVOID_LIST)])
-        .u32()
+    if engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x005a_e380,
+        crate::ai::vats::vats_get_count(e, crate::word_as(this.addr().wrapping_add(AVOID_LIST)))
+    ))
+    .u32()
         != 1
     {
         return false;

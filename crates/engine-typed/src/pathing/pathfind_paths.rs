@@ -70,8 +70,6 @@ const LOCATION_NAVMESH_INFO_FIELD: u32 = 0x0044_edb0;
 const INFO_VALUE_B: u32 = 0x006b_77b0;
 /// `ECX` = reference: the object whose position `0071_7e50` returns.
 const REFERENCE_GET_POSITION_OWNER: u32 = 0x0056_8e50;
-/// `ECX` = pathing node: the address of its location (+4).
-const NODE_LOCATION: u32 = 0x0071_7e50;
 /// `ECX` = path's first array, stack (step): appends a 12-byte step (`flag`, value A, value B).
 const PATH_STEP_ADD: u32 = 0x006c_f4c0;
 /// `ECX` = path + 0x10, stack (door entry): appends a 0x10-byte entry.
@@ -80,8 +78,6 @@ const PATH_DOOR_ADD: u32 = 0x006d_ae00;
 const POINT3_TIMES_SCALAR: u32 = 0x0045_bb20;
 /// `ECX` = point: normalizes it in place (`004a0c10`).
 const POINT3_NORMALIZE: u32 = 0x004a_0c10;
-/// `ECX` = point, stack (other): `NiPoint3::operator==` (exact `float` comparison, `0043_90c0`).
-const POINT3_EQUALS: u32 = 0x0043_90c0;
 /// `ECX` = request: the address of its `Origin` location (+0x0C).
 const REQUEST_ORIGIN: u32 = 0x0048_d150;
 /// `cdecl (navmesh list)`: fills the list.
@@ -443,7 +439,11 @@ pub fn pathing_build_low_path(
                         let owner = e
                             .call(REFERENCE_GET_POSITION_OWNER, &args![reference])
                             .u32();
-                        let position = e.call(NODE_LOCATION, &args![owner]).u32();
+                        let position = engine_core::typed_call!(
+                            engine_core::typed::shared::FAMILY,
+                            0x0071_7e50,
+                            engine_core::typed::shared::address_plus_4(e, owner)
+                        );
                         copy_words(e, entry + 4, position, 3);
                         e.call(PATH_DOOR_ADD, &args![path.addr() + 0x10, entry]);
                         low_path_step(e, path, infos, index + 1, at(-0x41a0));
@@ -1505,7 +1505,15 @@ pub fn fn_006d62e0(e: &mut Engine, request: Ptr, results: Ptr) -> u32 {
             )
         );
         let mut has_actor_location = true;
-        if e.call(POINT3_EQUALS, &args![at(-0x2c), ZERO_VECTOR]).bool() {
+        if engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_90c0,
+            crate::cell_refs::multiboundmarkerdata::multi_bound_marker_data_extents_equal(
+                e,
+                crate::word_as(at(-0x2c)),
+                crate::word_as(ZERO_VECTOR)
+            )
+        ) {
             copy_words(e, at(-0x2c), at(-0x20), 3);
             has_actor_location = false;
         }

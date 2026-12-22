@@ -40,6 +40,7 @@ use super::playercharacter::*;
 #[allow(unused_imports)]
 use crate::prelude::*;
 use crate::types::{BSSimpleList, NiPoint3};
+use engine_core::x87::x87_step;
 
 // ---------------------------------------------------------------------
 // Globals
@@ -595,6 +596,12 @@ fn process_of(e: &Engine, this: Ptr<PlayerCharacter>) -> u32 {
     e.get(this, PlayerCharacter::pCurrentProcess).addr()
 }
 
+/// The answer of a virtual function of the player's process, which is read again for each call.
+fn process_slot(e: &mut Engine, this: Ptr<PlayerCharacter>, slot: u32) -> u32 {
+    let process = process_of(e, this);
+    e.vcall(process, slot, &args![]).u32()
+}
+
 // Translated from 0094c490 (decompiled, FalloutNV.exe 1.4.0.525)
 /// The damage modifier (kind 2, the array at `+0x4b0`) of an actor value.
 /// `this` is the `ActorValueOwner` sub-object at `+0xa4` of the player; the
@@ -886,7 +893,7 @@ pub fn fn_0094ca50(e: &mut Engine, this: Ptr) -> u32 {
     let player = this.addr().wrapping_sub(0x88);
     let slot_value = e.vcall(player, 0x380, &args![]).f64();
     let scale = e.call(REFERENCE_GET_SCALE, &args![player]).f64();
-    let size = (scale * slot_value) as f32;
+    let size = (x87_step(scale) * slot_value).single();
     let global_player = e.global::<u32>(PLAYER_POINTER);
     let mut found = e
         .call(PLAYER_LOOKUP_BY_SIZE, &args![global_player, size])
@@ -1158,9 +1165,9 @@ pub fn fn_0094cae0(e: &mut Engine, this: Ptr<PlayerCharacter>, cell: Ptr) {
         let cell_y = e.call(0x0054_4c60, &args![cell]).i32();
         let cell_size: f64 = e.global(CELL_SIZE);
         let west = (cell_x << 12) as f32;
-        let east = (west as f64 + cell_size) as f32;
+        let east = (x87_step(west as f64) + cell_size).single();
         let south = (cell_y << 12) as f32;
-        let north = (south as f64 + cell_size) as f32;
+        let north = (x87_step(south as f64) + cell_size).single();
         for (corner, x, y) in [
             (FRAME_CORNER_A, west, south),
             (FRAME_CORNER_B, west, north),
@@ -1666,9 +1673,9 @@ pub fn fn_0094df80(e: &mut Engine, this: Ptr<PlayerCharacter>) {
     e.call(0x0081_5b00, &args![player + MAGIC_CASTER]);
     let time_scale = e.call(0x0086_7950, &args![CALENDAR]).f64();
     let seconds_per_hour: f64 = e.global(SECONDS_PER_HOUR);
-    let step = (seconds_per_hour / time_scale) as f32;
+    let step = (x87_step(seconds_per_hour) / time_scale).single();
     let clock = e.call(0x0096_d490, &args![PROCESS_LISTS]).f64();
-    let new_clock = (clock + step as f64) as f32;
+    let new_clock = (x87_step(clock) + step as f64).single();
     e.call(0x0096_d4b0, &args![PROCESS_LISTS, new_clock]);
     e.call(0x0086_7a40, &args![CALENDAR, step]);
 
@@ -2523,11 +2530,10 @@ pub fn player_character_reward_karma(e: &mut Engine, this: Ptr<PlayerCharacter>,
         e.call(RELEASE_HANDLE, &args![handle]);
     });
 
-    let upper = setting_int(e, KARMA_UPPER_LIMIT_SETTING);
-    let upper_ok = delta <= 0 || karma < upper;
-    let lower = setting_int(e, KARMA_LOWER_LIMIT_SETTING);
-    let lower_ok = delta >= 0 || karma > lower;
-    if upper_ok && lower_ok {
+    // Only the limit the change goes towards is asked for.
+    if (delta <= 0 || karma < setting_int(e, KARMA_UPPER_LIMIT_SETTING))
+        && (delta >= 0 || karma > setting_int(e, KARMA_LOWER_LIMIT_SETTING))
+    {
         e.vcall(player, 0x3a8, &args![0x17u32, delta, 0u32]);
     }
 }
@@ -3266,7 +3272,7 @@ fn clone_inventory_3d_create(e: &mut Engine, this: Ptr<PlayerCharacter>) -> bool
         let model = pointer_target(e, slot);
         e.call(0x00b6_bb30, &args![model, 1.0f32]);
         let model = pointer_target(e, slot);
-        fn_00951940(e, this.cast(), model);
+        e.call(0x0095_1940, &args![this.cast::<()>(), model]);
         let model = pointer_target(e, slot);
         e.call(0x0044_0460, &args![model, INVENTORY_MODEL_ARGUMENT]);
         let model = pointer_target(e, slot);
@@ -3510,7 +3516,7 @@ pub fn fn_00951940(e: &mut Engine, _this: Ptr, node: u32) {
             e.call(0x0045_0f90, &args![child, 0u32]);
             let child_node = e.vcall(child, 0xc, &args![]).u32();
             if child_node != 0 {
-                fn_00951940(e, _this, child_node);
+                e.call(0x0095_1940, &args![_this, child_node]);
             }
         }
         index += 1;
@@ -3815,9 +3821,9 @@ pub fn fn_00952290(e: &mut Engine, this: Ptr<PlayerCharacter>) {
                 .u32();
             duration = e.mem.f32(at);
         }
-        let distance = f64::from(target) - f64::from(zoom);
+        let distance = (x87_step(f64::from(target)) - f64::from(zoom)).value();
         let frame = e.call(0x0084_d030, &args![TIMER_SOURCE_011F6394]).f64();
-        let step = (frame / f64::from(duration) * distance) as f32;
+        let step = (x87_step(frame) / f64::from(duration) * distance).single();
         zoom = (f64::from(zoom) + f64::from(step)) as f32;
         e.set_global(ZOOM_FACTOR, zoom);
         let zero = e.global::<f64>(ZERO_DOUBLE);
@@ -3875,10 +3881,11 @@ pub fn fn_00952290(e: &mut Engine, this: Ptr<PlayerCharacter>) {
         }
         let angle = e.call(0x004f_6e40, &args![dot]).f32();
         e.set_global(LOOK_ANGLE, angle);
-        let scaled = ((1.0 - f64::from(target)) * f64::from(angle)) as f32;
+        let scaled = ((x87_step(1.0) - f64::from(target)) * f64::from(angle)).single();
         e.set_global(LOOK_ANGLE, scaled);
         if e.mem.f32(up + 8) < e.mem.f32(flat + 8) {
-            let flipped = (f64::from(scaled) * e.global::<f64>(MINUS_ONE_DOUBLE)) as f32;
+            let flipped =
+                (x87_step(f64::from(scaled)) * e.global::<f64>(MINUS_ONE_DOUBLE)).single();
             e.set_global(LOOK_ANGLE, flipped);
         }
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, matrix_c));
@@ -4449,7 +4456,7 @@ pub fn player_character_focus_on_actor(
         e.inline_helper()
             .call(0x0095_00a0, &engine_core::args![this]);
         let hide = u8::from(!e.get(this, PlayerCharacter::b3rdPerson));
-        fn_00951a10(e, this, hide);
+        e.call(0x0095_1a10, &args![this, hide]);
     }
     let cell = e.call(PARENT_CELL_OF, &args![player]).u32();
     let mut interior = false;
@@ -4565,9 +4572,10 @@ pub fn player_character_focus_on_actor(
             }
             if !has_face_animation {
                 let distance = e.call(0x0045_7990, &args![delta]).f64();
-                let scaled = (distance - e.global::<f64>(FOCUS_DISTANCE_BASE))
+                let scaled = ((x87_step(distance) - e.global::<f64>(FOCUS_DISTANCE_BASE))
                     / e.global::<f64>(HUNDRED)
-                    * e.global::<f64>(FOCUS_DISTANCE_SCALE);
+                    * e.global::<f64>(FOCUS_DISTANCE_SCALE))
+                .value();
                 let whole = e.call(FTOL, &args![scaled]).i32();
                 e.call(0x0095_0610, &engine_core::args![this, (whole + 0xf) as f32]);
             }
@@ -4594,7 +4602,9 @@ fn setting_float(e: &mut Engine, setting: u32) -> f32 {
 fn focus_step(e: &mut Engine, blend: f32) -> f64 {
     let frame_time = focus_frame_time(e);
     let smoothing = setting_float(e, FOCUS_SMOOTHING_SETTING);
-    let ratio = (frame_time / ((1.0 - f64::from(blend)) * f64::from(smoothing))) as f32;
+    let ratio = (x87_step(frame_time)
+        / ((x87_step(1.0) - f64::from(blend)) * f64::from(smoothing)))
+    .single();
     e.call(0x0040_ebd0, &args![ratio, 1.0f32]).f64()
 }
 
@@ -4605,12 +4615,12 @@ fn focus_ease_view(e: &mut Engine, this: Ptr<PlayerCharacter>, bound: u32, delta
     if blend == 0.0 {
         let radius = e.call(0x0084_d030, &args![bound]).f64();
         let factor = setting_float(e, HEAD_DISTANCE_FACTOR_SETTING);
-        let product = f64::from(factor) * radius;
+        let product = (x87_step(f64::from(factor)) * radius).value();
         let distance = e.call(0x0045_7990, &args![delta]).f64();
-        let ratio = (product / distance) as f32;
+        let ratio = (x87_step(product) / distance).single();
         e.set_global(FOCUS_RATIO, ratio);
         let angle = e.call(0x005d_c330, &args![ratio]).f64();
-        let limit = (angle * e.global::<f64>(HUNDRED)) as f32;
+        let limit = (x87_step(angle) * e.global::<f64>(HUNDRED)).single();
         e.set_global(FOCUS_ANGLE_LIMIT, limit);
         let maximum = setting_float(e, FOCUS_MAXIMUM_SETTING);
         if limit > maximum {
@@ -4623,10 +4633,12 @@ fn focus_ease_view(e: &mut Engine, this: Ptr<PlayerCharacter>, bound: u32, delta
     let first_diff = (f64::from(limit) - f64::from(first)) as f32;
     let second_diff = (f64::from(limit) - f64::from(second)) as f32;
     let step = focus_step(e, blend);
-    let first_new = step * f64::from(first_diff) + f64::from(e.mem.f32(player + 0x670));
+    let first_new =
+        (x87_step(step) * f64::from(first_diff) + f64::from(e.mem.f32(player + 0x670))).value();
     e.mem.set_f32(player + 0x670, first_new as f32);
     let step = focus_step(e, blend);
-    let second_new = step * f64::from(second_diff) + f64::from(e.mem.f32(player + 0x674));
+    let second_new =
+        (x87_step(step) * f64::from(second_diff) + f64::from(e.mem.f32(player + 0x674))).value();
     e.mem.set_f32(player + 0x674, second_new as f32);
 }
 
@@ -4637,10 +4649,10 @@ fn focus_wrap_angle(e: &mut Engine, mut angle: f32) -> f32 {
     let two_pi = e.global::<f64>(TWO_PI_DOUBLE);
     let minus_pi = e.global::<f64>(MINUS_PI_DOUBLE);
     while f64::from(angle) > pi {
-        angle = (f64::from(angle) - two_pi) as f32;
+        angle = (x87_step(f64::from(angle)) - two_pi).single();
     }
     while f64::from(angle) < minus_pi {
-        angle = (f64::from(angle) + two_pi) as f32;
+        angle = (x87_step(f64::from(angle)) + two_pi).single();
     }
     angle
 }
@@ -4649,11 +4661,11 @@ fn focus_wrap_angle(e: &mut Engine, mut angle: f32) -> f32 {
 /// `frame_time * (turn * rate)`.
 fn focus_turn_amount(e: &mut Engine, blend: f32, turn: f32) -> f64 {
     if blend < 1.0 {
-        focus_step(e, blend) * f64::from(turn)
+        (x87_step(focus_step(e, blend)) * f64::from(turn)).value()
     } else {
         let rate = setting_float(e, FOCUS_RATE_SETTING);
-        let scaled = f64::from(turn) * f64::from(rate);
-        focus_frame_time(e) * scaled
+        let scaled = (x87_step(f64::from(turn)) * f64::from(rate)).value();
+        (x87_step(focus_frame_time(e)) * scaled).value()
     }
 }
 
@@ -4673,13 +4685,15 @@ fn focus_turn(
         / f64::from(setting_float(e, FOCUS_MAXIMUM_SETTING))) as f32;
     // Pitch.
     let distance = e.call(0x0045_7990, &args![delta]).f64();
-    let sine = (f64::from(e.mem.f32(delta + 8)) / distance) as f32;
+    let sine = (x87_step(f64::from(e.mem.f32(delta + 8))) / distance).single();
     let wanted_pitch = e.call(0x004b_5510, &args![sine]).f64() as f32;
     let looking = e.call(0x0093_1d70, &args![player]).f64();
-    let turn = (f64::from(wanted_pitch) - looking) as f32;
+    let turn = (x87_step(f64::from(wanted_pitch)) - looking).single();
     let size = e.call(0x0040_8840, &args![turn]).f64();
-    let threshold =
-        f64::from(setting_float(e, PITCH_START_SETTING)) * degrees * f64::from(look_rate);
+    let threshold = (x87_step(f64::from(setting_float(e, PITCH_START_SETTING)))
+        * degrees
+        * f64::from(look_rate))
+    .value();
     if threshold < size {
         e.set_global(FOCUS_PITCH_TURNING, 1u8);
     }
@@ -4690,8 +4704,10 @@ fn focus_turn(
         let amount = focus_turn_amount(e, blend, turn) as f32;
         e.call(0x0093_1e50, &args![player, amount]);
         let size = e.call(0x0040_8840, &args![turn]).f64();
-        let threshold =
-            f64::from(setting_float(e, PITCH_STOP_SETTING)) * degrees * f64::from(look_rate);
+        let threshold = (x87_step(f64::from(setting_float(e, PITCH_STOP_SETTING)))
+            * degrees
+            * f64::from(look_rate))
+        .value();
         if threshold > size {
             e.set_global(FOCUS_PITCH_TURNING, 0u8);
         }
@@ -4700,9 +4716,11 @@ fn focus_turn(
     let vector = e.call(0x004a_0bd0, &args![delta, angle_vector_a]).u32();
     let z_angle = e.call(0x004b_13c0, &args![vector]).f64();
     let heading = e.vcall(player, 0x2bc, &args![0u32]).f64();
-    let mut turn = focus_wrap_angle(e, (z_angle - heading) as f32);
+    let mut turn = focus_wrap_angle(e, (x87_step(z_angle) - heading).single());
     let size = e.call(0x0040_8840, &args![turn]).f64();
-    let threshold = f64::from(setting_float(e, YAW_START_SETTING)) * degrees * f64::from(look_rate);
+    let threshold =
+        (x87_step(f64::from(setting_float(e, YAW_START_SETTING))) * degrees * f64::from(look_rate))
+            .value();
     if threshold < size {
         e.set_global(FOCUS_YAW_TURNING, 1u8);
     }
@@ -4718,14 +4736,19 @@ fn focus_turn(
             let z_angle = e.call(0x004b_13c0, &args![vector]).f64();
             let heading = e.call(0x008b_d7b0, &args![player, 0u32]).f64();
             let current = e.mem.f32(player + 0x6e4);
-            turn = focus_wrap_angle(e, ((z_angle - heading) - f64::from(current)) as f32);
+            turn = focus_wrap_angle(
+                e,
+                ((x87_step(z_angle) - heading) - f64::from(current)).single(),
+            );
             let amount = focus_turn_amount(e, blend, turn);
-            let updated = amount + f64::from(e.mem.f32(player + 0x6e4));
+            let updated = (x87_step(amount) + f64::from(e.mem.f32(player + 0x6e4))).value();
             e.mem.set_f32(player + 0x6e4, updated as f32);
         }
         let size = e.call(0x0040_8840, &args![turn]).f64();
-        let threshold =
-            f64::from(setting_float(e, YAW_STOP_SETTING)) * degrees * f64::from(look_rate);
+        let threshold = (x87_step(f64::from(setting_float(e, YAW_STOP_SETTING)))
+            * degrees
+            * f64::from(look_rate))
+        .value();
         if threshold > size {
             e.set_global(FOCUS_YAW_TURNING, 0u8);
         }
@@ -4830,8 +4853,10 @@ pub fn fn_00953d40(e: &mut Engine, this: Ptr<PlayerCharacter>) {
     if e.mem.u8(player + 0x6cc) != 0 {
         let frame_time = focus_frame_time(e);
         let timer = e.mem.f32(player + 0x6d0);
-        e.mem
-            .set_f32(player + 0x6d0, (frame_time + f64::from(timer)) as f32);
+        e.mem.set_f32(
+            player + 0x6d0,
+            (x87_step(frame_time) + f64::from(timer)).single(),
+        );
     }
 }
 
@@ -5038,27 +5063,25 @@ pub fn fn_00953ff0(e: &mut Engine, this: Ptr<PlayerCharacter>, item: u32, count:
     } else {
         // A menu is visible: nothing about ownership is touched.
     }
-    let process = process_of(e, this);
     let base = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, item));
     let kind = e.call(FORM_TYPE_OF, &args![base]).u32();
     if kind == 0x28 {
         let base = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, item));
-        if e.call(0x004c_0bf0, &args![base]).bool() && e.vcall(process, 0x14c, &args![]).u32() != 0
-        {
-            let current = e.vcall(process, 0x14c, &args![]).u32();
+        if e.call(0x004c_0bf0, &args![base]).bool() && process_slot(e, this, 0x14c) != 0 {
+            let current = process_slot(e, this, 0x14c);
             if base == typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, current)) {
-                if e.vcall(process, 0x148, &args![]).u32() != 0 {
-                    let entry = e.vcall(process, 0x148, &args![]).u32();
+                if process_slot(e, this, 0x148) != 0 {
+                    let entry = process_slot(e, this, 0x148);
                     let total = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, entry))
                         .wrapping_add(count);
-                    let entry = e.vcall(process, 0x148, &args![]).u32();
+                    let entry = process_slot(e, this, 0x148);
                     e.call(0x006e_cd40, &args![entry, total]);
                 }
-                if e.vcall(process, 0x14c, &args![]).u32() != 0 {
-                    let entry = e.vcall(process, 0x14c, &args![]).u32();
+                if process_slot(e, this, 0x14c) != 0 {
+                    let entry = process_slot(e, this, 0x14c);
                     let total = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, entry))
                         .wrapping_add(count);
-                    let entry = e.vcall(process, 0x14c, &args![]).u32();
+                    let entry = process_slot(e, this, 0x14c);
                     e.call(0x006e_cd40, &args![entry, total]);
                 }
                 touched_item = true;
@@ -5088,30 +5111,30 @@ pub fn fn_00953ff0(e: &mut Engine, this: Ptr<PlayerCharacter>, item: u32, count:
         taken_whole = true;
     }
     let mut skip = false;
-    if e.vcall(process, 0x14c, &args![]).u32() != 0 {
-        let entry = e.vcall(process, 0x14c, &args![]).u32();
+    if process_slot(e, this, 0x14c) != 0 {
+        let entry = process_slot(e, this, 0x14c);
         if typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, entry)) != 0 {
             skip = true;
         }
     }
-    if !skip && e.vcall(process, 0x148, &args![]).u32() != 0 && item != 0 {
+    if !skip && process_slot(e, this, 0x148) != 0 && item != 0 {
         let base = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, item));
         let player_pointer = e.global::<u32>(PLAYER_POINTER);
-        let entry = e.vcall(process, 0x148, &args![]).u32();
+        let entry = process_slot(e, this, 0x148);
         let form = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, entry));
         let ammo = e.call(0x0052_5980, &args![form, player_pointer]).u32();
         if base == ammo {
-            let entry = e.vcall(process, 0x148, &args![]).u32();
+            let entry = process_slot(e, this, 0x148);
             let modded = e.call(0x004b_da70, &args![entry, 6u32]).u8();
-            let entry = e.vcall(process, 0x148, &args![]).u32();
+            let entry = process_slot(e, this, 0x148);
             let form = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, entry));
             let regeneration = e.call(0x0070_9430, &args![form, u32::from(modded)]).f64();
             if regeneration <= 0.0 {
-                let entry = e.vcall(process, 0x148, &args![]).u32();
+                let entry = process_slot(e, this, 0x148);
                 let modded = e.call(0x004b_da70, &args![entry, 2u32]).u8();
                 let drawn = e.call(0x008a_16d0, &args![this]).bool();
                 let mode = if drawn { 2u32 } else { 0 };
-                let entry = e.vcall(process, 0x148, &args![]).u32();
+                let entry = process_slot(e, this, 0x148);
                 let form = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, entry));
                 e.vcall(player, 0x3ec, &args![form, mode, u32::from(modded), 0u32]);
             }
@@ -5421,6 +5444,11 @@ fn save_size_report(e: &mut Engine, formats: (u32, u32), size: i32, line: u32) {
     if e.mem.u8(at) == 0 {
         return;
     }
+    write_size_report(e, formats, size, line);
+}
+
+/// The text of [`save_size_report`], for the callers that have tested the setting themselves.
+fn write_size_report(e: &mut Engine, formats: (u32, u32), size: i32, line: u32) {
     let save_load = e.global::<u32>(SAVE_LOAD_GAME);
     let record = e.call(0x004f_d3e0, &args![save_load]).u32();
     if record != 0 {
@@ -5755,7 +5783,7 @@ pub fn fn_00955620(e: &mut Engine, this: Ptr<PlayerCharacter>, flags: u32) {
     let at = e.call(0x0040_8d60, &args![SAVE_SIZE_DEBUG_SETTING]).u32();
     if e.mem.u8(at) != 0 {
         let position = save_position(e);
-        save_size_report(
+        write_size_report(
             e,
             formats,
             position.wrapping_sub(debug_start) as i32,
@@ -6122,7 +6150,7 @@ pub fn fn_00955620(e: &mut Engine, this: Ptr<PlayerCharacter>, flags: u32) {
     let at = e.call(0x0040_8d60, &args![SAVE_SIZE_DEBUG_SETTING]).u32();
     if e.mem.u8(at) != 0 {
         let position = save_position(e);
-        save_size_report(
+        write_size_report(
             e,
             formats,
             position.wrapping_sub(second_start) as i32,
@@ -6506,7 +6534,7 @@ pub fn fn_00956f70(e: &mut Engine, this: Ptr<PlayerCharacter>, flags: u32, secon
                 let x = e.mem.f32(position);
                 let y = e.mem.f32(position + 4);
                 let z = e.mem.f32(position + 8);
-                player_character_set_player_map_marker(e, this, x, y, z, place);
+                e.call(0x0095_2e60, &args![this, x, y, z, place]);
             }
         }
         if save_version(e) >= 0x63 {
@@ -6719,7 +6747,7 @@ pub fn fn_00958990(e: &mut Engine, this: Ptr<PlayerCharacter>, first: u32, secon
     let scroll = e.mem.u32(player + 0x6f0);
     if scroll != 0 {
         let form = load_cast_form(e, scroll, RTTI_RESOLVE_SCROLL);
-        fn_0094c950(e, this, Ptr::new(form));
+        e.call(0x0094_c950, &args![this, Ptr::<()>::new(form)]);
     }
     for (offset, target) in [(0x73cu32, RTTI_LOAD_FIRE_NODE), (0x758, RTTI_RESOLVE_0758)] {
         let id = e.mem.u32(player + offset);
@@ -7417,7 +7445,7 @@ pub fn fn_0095a3b0(e: &mut Engine, this: Ptr<PlayerCharacter>, buffer: u32) {
     e.mem.set_u32(player + 0x6f4, 0);
     if place != 0 {
         let [x, y, z] = position.map(f32::from_bits);
-        player_character_set_player_map_marker(e, this, x, y, z, place);
+        e.call(0x0095_2e60, &args![this, x, y, z, place]);
     }
     let region = buffer_read_form(e, buffer, RTTI_LOAD_REGION);
     e.mem.set_u32(player + 0x760, region);
@@ -7861,12 +7889,13 @@ pub fn fn_0095c0a0(e: &mut Engine, this: Ptr<PlayerCharacter>, buffer: u32) {
     let owner = player + ACTOR_VALUE_OWNER;
     let current = e.vcall(owner, 0xc, &args![0x10u32]).f64();
     let maximum = e.vcall(owner, 0x20, &args![0x10u32]).f64();
-    let ratio = (current / maximum) as f32;
+    let ratio = (x87_step(current) / maximum).single();
     let upper = setting_float(e, HEARTBEAT_UPPER_SETTING);
     let lower = setting_float(e, HEARTBEAT_LOWER_SETTING);
-    let above_upper = upper < ratio;
+    // FCOMPP, TEST AH,1: a compare without an order also skips the first sound.
+    let up_to_upper = upper >= ratio;
     let above_lower = lower < ratio;
-    if !above_upper && above_lower {
+    if up_to_upper && above_lower {
         play_heartbeat(e, player, HEARTBEAT_SOUND_ALP);
     } else if lower >= ratio {
         play_heartbeat(e, player, HEARTBEAT_SOUND_BLP);

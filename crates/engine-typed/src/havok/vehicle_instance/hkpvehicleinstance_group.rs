@@ -11,6 +11,7 @@ use crate::havok::vehicle_controls::hkpvehicleraycastbatchingmanager_group::rese
 use crate::havok::FAMILY;
 use engine_core::prelude::*;
 use engine_core::typed_call;
+use engine_core::x87::x87_step;
 
 type Vec4 = [f32; 4];
 
@@ -37,7 +38,7 @@ fn add_weighted(
     let old = f64::from(e.mem.f32(output_slot));
     e.mem.set_f32(
         output_slot,
-        crate::native::to_float(parameter * f64::from(weighted) + old),
+        (x87_step(parameter) * f64::from(weighted) + old).single(),
     );
 }
 
@@ -121,13 +122,13 @@ pub fn hkp_vehicle_instance_apply_suspension_forces_at_wheel(
             let negated = x87_quiet_bits(e.mem.u32(entry + 0x1c)) ^ 0x8000_0000;
             let motion = ground + 0xe0;
             store_vec(e, local, mulps(splat(f32::from_bits(negated)), force));
-            let mass = e.call(0x00c8_6430, &args![ Ptr::<()>::new(motion)]).f32();
+            let mass = engine_core::typed_call!(crate::havok::FAMILY, 0x00c8_6430, crate::havok::mopp_compilation::hkpmotion_sdk::hkp_motion_get_mass(e,crate::word_as(Ptr::<()>::new(motion))); registers Ptr::<()>::new(motion)).f32();
             let allowed = e.mem.f32(entry + 0x20);
             let limit =
-                crate::native::to_float((f64::from(allowed) * f64::from(mass)) * f64::from(factor));
+                ((x87_step(f64::from(allowed)) * f64::from(mass)) * f64::from(factor)).single();
             let scaled = load_vec(e, local);
             let length_squared = sum_of_three(mulps(scaled, scaled));
-            if f64::from(length_squared) > f64::from(limit) * f64::from(limit) {
+            if f64::from(length_squared) > (x87_step(f64::from(limit)) * f64::from(limit)).value() {
                 let root = crate::native::to_float(
                     engine_core::typed_call!(crate::crt::FAMILY, 0x00ec_6040, crate::crt::math::ci_sqrt(e,f64::from(length_squared)); registers f64::from(length_squared)).f64(),
                 );
@@ -210,10 +211,12 @@ pub fn hkp_vehicle_instance_get_axle_params_from_wheel(
     };
     e.mem.set_u8(output + 0x50, flag);
     let entry = wheel_params(e, t, wheel);
-    let last = (f64::from(reciprocal) * f64::from(e.mem.f32(entry + 0x18))) * f64::from(factor_4c);
+    let last = ((x87_step(f64::from(reciprocal)) * f64::from(e.mem.f32(entry + 0x18)))
+        * f64::from(factor_4c))
+    .value();
     let old = f64::from(e.mem.f32(output + 0x4c));
     e.mem
-        .set_f32(output + 0x4c, crate::native::to_float(last + old));
+        .set_f32(output + 0x4c, (x87_step(last) + old).single());
 }
 
 // Typed from 00e375a0
@@ -430,7 +433,7 @@ pub fn hkp_vehicle_instance_update_wheels(e: &mut Engine, this: Ptr, _unused_1: 
         let ground_scale = e.mem.f32(e.mem.u32(t + 0xc0) + 4 * wheel);
         let entries = e.mem.u32(e.mem.u32(t + 0x34) + 8);
         let half = e.mem.f64(0x0101_1588);
-        let scalar = crate::native::to_float(f64::from(ground_scale) * half);
+        let scalar = (x87_step(f64::from(ground_scale)) * half).single();
         let entry = load_vec(e, entries + wheel.wrapping_mul(0x30) + 0x10);
         let mut direction = mulps(splat(scalar), entry);
         direction[3] = 1.0;
@@ -538,7 +541,7 @@ pub fn hkp_vehicle_instance_get_axle_params(
             let data = e.mem.u32(t + 0x1c);
             let limit = x87_quiet(e.mem.f32(data + 0x88));
             let motion_w = load_vec(e, motion + 0xc0)[3];
-            if f64::from(motion_w) > f64::from(chassis_w) * f64::from(limit) {
+            if f64::from(motion_w) > (x87_step(f64::from(chassis_w)) * f64::from(limit)).value() {
                 let ratio = crate::native::to_float(f64::from(chassis_w) / f64::from(motion_w));
                 let factor = crate::native::to_float(f64::from(limit) * f64::from(ratio));
                 let old = load_vec(e, accumulator + 0x30);

@@ -7,6 +7,7 @@ use crate::havok::ragdoll::inverse_length;
 use crate::havok::FAMILY;
 use engine_core::prelude::*;
 use engine_core::typed_call;
+use engine_core::x87::x87_step;
 const FIXED_TYPE: u8 = 5;
 
 fn store_contact_basis(e: &mut Engine, normal: u32, rotation: u32) {
@@ -71,9 +72,7 @@ fn movlhps(a: Vec4, b: Vec4) -> Vec4 {
     [a[0], a[1], b[0], b[1]]
 }
 
-fn sum3(v: Vec4) -> f32 {
-    v[2] + (v[1] + v[0])
-}
+use crate::havok::maths::sum3;
 
 fn unpckhps(a: Vec4, b: Vec4) -> Vec4 {
     [a[2], b[2], a[3], b[3]]
@@ -84,8 +83,10 @@ fn unpcklps(a: Vec4, b: Vec4) -> Vec4 {
 }
 
 fn prepare_block(e: &mut Engine, contact: u32, time: f32, body: u32, block: u32) {
-    let elapsed = f64::from(x87_quiet(time)) - f64::from(x87_quiet(e.mem.f32(body + 0x5c)));
-    let blend = crate::native::to_float(elapsed * f64::from(x87_quiet(e.mem.f32(body + 0x6c))));
+    let elapsed = (x87_step(f64::from(x87_quiet(time)))
+        - f64::from(x87_quiet(e.mem.f32(body + 0x5c))))
+    .value();
+    let blend = (x87_step(elapsed) * f64::from(x87_quiet(e.mem.f32(body + 0x6c)))).single();
     copy_vec(e, body + 0xc0, block + 0x40);
     let ones = load_vec(e, UNIT_VECTOR);
     let before = mul(sub(ones, splat(blend)), load_vec(e, body + 0x50));
@@ -159,10 +160,7 @@ pub fn hk_simple_collision_response_solve_single_contact2(
             store_vec(e, base + 0xd0, mul(splat(factors[0]), transposed_a));
             store_vec(e, base + 0xe0, mul(splat(factors[1]), transposed_b));
             store_vec(e, base + 0xf0, mul(splat(factors[2]), transposed_c));
-            e.call(0x00cd_55b0, &args![
-                    Ptr::<()>::new(block + 0x10),
-                    Ptr::<()>::new(base + 0xd0),
-                    Ptr::<()>::new(record + 0x50)]);
+            engine_core::typed_call!(crate::havok::FAMILY, 0x00cd_55b0, crate::havok::matrix_and_memory_ops::hkmatrix3_dispatch::hk_matrix3_set_mul_ov2(e,crate::word_as(Ptr::<()>::new(block + 0x10)),crate::word_as(Ptr::<()>::new(base + 0xd0)),crate::word_as(Ptr::<()>::new(record + 0x50))));
             e.mem.set_u32(block + 0x50, body + 0xf0);
         }
         store_contact_basis(e, contact + 0x10, base + 0x70);

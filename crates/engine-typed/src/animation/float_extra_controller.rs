@@ -49,7 +49,6 @@ const SCALED_TIME_RESET: u32 = 0x0109_6324;
 /// viewer-string array's grow (`0096ad30`) and store (`0096ae90`).
 const PARENT_GET_VIEWER_STRINGS: u32 = 0x00a5_7420;
 const CLASS_NAME_POINTER: u32 = 0x011f_3e6c;
-const STRINGS_GROW: u32 = 0x0096_ad30;
 const STRINGS_SET_AT: u32 = 0x0096_ae90;
 
 // Typed from 00a41240
@@ -195,7 +194,15 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     let size = u32::from(e.mem.u16(strings.wrapping_add(0xa)));
     if size >= u32::from(e.mem.u16(strings.wrapping_add(8))) {
         let step = u32::from(e.mem.u16(strings.wrapping_add(0xe)));
-        e.call(STRINGS_GROW, &args![strings, step + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step + size)
+            )
+        );
     }
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), text);

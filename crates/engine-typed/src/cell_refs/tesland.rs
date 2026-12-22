@@ -16,6 +16,7 @@ use crate::native;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::x87::fistp_chop;
+use engine_core::x87::x87_step;
 use engine_core::{args, typed_call, Engine};
 
 engine_core::layout! {
@@ -114,11 +115,8 @@ const NI_POINT2_CONSTRUCT: u32 = 0x0045_2dc0;
 const NI_COLOR_CONSTRUCT: u32 = 0x0041_4430;
 const NI_POINT3_DEFAULT_CONSTRUCT: u32 = 0x0068_15c0;
 const NI_COLOR_DEFAULT_CONSTRUCT: u32 = 0x004a_7800;
-const DATA_HANDLER_ADD_TEXTURE_SET: u32 = 0x0051_0130;
 const SETTING_GET_FLOAT_ADDRESS: u32 = 0x0040_3e20;
-const PROPERTY_SET_MODE: u32 = 0x0043_9360;
 const FORM_SET_FORM_TYPE: u32 = 0x004f_15a0;
-const CELL_QUADRANT_TEST: u32 = 0x0054_4590;
 const OWNER_CAN_LOCK_SLOT: u32 = 0x8c;
 const NODE_ATTACH_CHILD_SLOT: u32 = 0xf8;
 const ROOT_SET_WORLD_TRANSLATE_SLOT: u32 = 0xb8;
@@ -126,7 +124,6 @@ const RENDERER_QUEUE_SLOT: u32 = 0xec;
 const GRASS_MAP_DESTRUCT: u32 = 0x0054_09b0;
 const HAVOK_REMOVE_REFERENCE: u32 = 0x00c9_05b0;
 const HAVOK_ADD_REFERENCE: u32 = 0x00c9_0510;
-const MAP_REMOVE_ALL: u32 = 0x0043_8af0;
 const QUEUE_PRIORITY: u32 = 5;
 
 // ---- Second session: save and Havok data -----------------------------------
@@ -146,12 +143,9 @@ const MEMBER_CONSTRUCT_AGAIN: u32 = 0x005e_03d0;
 const HAVOK_BASE_OBJECT_VTABLE: u32 = 0x0102_e388;
 const HAVOK_REFERENCED_OBJECT_VTABLE: u32 = 0x0102_e378;
 const HAVOK_MOPP_CODE_VTABLE: u32 = 0x0102_e368;
-const MOPP_MEMBER_CONSTRUCT_A: u32 = 0x0062_40d0;
 
 const NODE_DETACH_SLOT: u32 = 0xf0;
 const BORDER_OWNER_SLOT: u32 = 0xe8;
-
-const TYPE_IS_REFERENCE_KIND: u32 = 0x0055_48a0;
 const CELL_SLOT_REFERENCE_OWNED: u32 = 0x38;
 const CELL_SLOT_REFERENCE_CHECK: u32 = 0x3c;
 const CELL_SLOT_SAVE_CHECK: u32 = 0x110;
@@ -206,7 +200,7 @@ fn element(e: &Engine, array: u32, index: u32) -> u32 {
 }
 
 /// Reads `count` words at `at`.
-pub(super) fn read_words(e: &Engine, at: u32, count: u32) -> Vec<u32> {
+pub(crate) fn read_words(e: &Engine, at: u32, count: u32) -> Vec<u32> {
     (0..count)
         .map(|i| e.mem.u32(at.wrapping_add(4 * i)))
         .collect()
@@ -214,14 +208,14 @@ pub(super) fn read_words(e: &Engine, at: u32, count: u32) -> Vec<u32> {
 
 /// Writes `words` at `at`.
 #[allow(clippy::cast_possible_truncation)] // a small index or quadrant, cut on purpose
-pub(super) fn write_words(e: &mut Engine, at: u32, words: &[u32]) {
+pub(crate) fn write_words(e: &mut Engine, at: u32, words: &[u32]) {
     for (i, word) in words.iter().enumerate() {
         e.mem.set_u32(at.wrapping_add(4 * i as u32), *word);
     }
 }
 
 /// Copies `count` words from `from` to `to`.
-pub(super) fn copy_words(e: &mut Engine, from: u32, to: u32, count: u32) {
+pub(crate) fn copy_words(e: &mut Engine, from: u32, to: u32, count: u32) {
     let words = read_words(e, from, count);
     write_words(e, to, &words);
 }
@@ -242,7 +236,7 @@ pub(super) fn construct_words(
     })
 }
 
-pub(super) fn ni_point3(e: &mut Engine, x: f32, y: f32, z: f32) -> Vec<u32> {
+pub(crate) fn ni_point3(e: &mut Engine, x: f32, y: f32, z: f32) -> Vec<u32> {
     construct_words(e, NI_POINT3_CONSTRUCT, 12, &args![x, y, z])
 }
 
@@ -535,7 +529,15 @@ pub fn tes_object_land_initialize_statics(e: &mut Engine) {
         let texture_set = e.global::<u32>(DEFAULT_TEXTURE_SET);
         let handler = e.global::<u32>(DATA_HANDLER);
         let word = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, handler));
-        e.call(DATA_HANDLER_ADD_TEXTURE_SET, &args![word, texture_set]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0051_0130,
+            crate::forms::run_0050fe50::fn_00510130(
+                e,
+                crate::word_as(word),
+                crate::word_as(texture_set)
+            )
+        );
 
         // The default land texture.
         let memory = typed_call!(
@@ -676,7 +678,7 @@ pub fn tes_object_land_initialize_statics(e: &mut Engine) {
             tiling = e.global(SIXTEEN_F32);
         }
         let four: f64 = e.global(F64_FOUR);
-        let scale = native::to_float(four / f64::from(tiling));
+        let scale = (x87_step(four) / f64::from(tiling)).single();
 
         // The blocks of 0x121 colours, normals, flags and coordinates.
         let colors = allocate_vector(
@@ -781,7 +783,17 @@ pub fn fn_00533f40(e: &mut Engine, this: u32, map: u32) {
 
 // Typed from 00533fb0
 pub fn fn_00533fb0(e: &mut Engine, this: u32, value: u16) {
-    e.call(PROPERTY_SET_MODE, &args![this, value as u32, 0xeu32, 1u32]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_9360,
+        crate::cell_refs::multiboundmarkerdata::ni_alpha_property_update_flags(
+            e,
+            crate::word_as(this),
+            crate::word_as(value as u32),
+            crate::word_as(0xeu32),
+            crate::word_as(1u32)
+        )
+    );
 }
 
 // ---- Cell accessors and flags ---------------------------------------------
@@ -1271,7 +1283,7 @@ pub fn fn_00534780(e: &mut Engine, this: u32, index: i32, out: u32) {
         for (i, channel) in [red, green, blue, alpha].into_iter().enumerate() {
             e.mem.set_f32(
                 out.wrapping_add(4 * i as u32),
-                native::to_float(f64::from(channel) / divisor),
+                (x87_step(f64::from(channel)) / divisor).single(),
             );
         }
     } else {
@@ -1543,7 +1555,7 @@ fn read_height_chunk(e: &mut Engine, this: u32, buffer: u32) {
         .mem
         .f32(data.wrapping_add(LoadedLandData::HeightExtentsMax.off));
     let half: f64 = e.global(F64_HALF);
-    let base_height = native::to_float((f64::from(lowest) + f64::from(highest)) * half);
+    let base_height = ((x87_step(f64::from(lowest)) + f64::from(highest)) * half).single();
     e.mem.set_f32(
         data.wrapping_add(LoadedLandData::fBaseHeight.off),
         base_height,
@@ -1571,7 +1583,9 @@ fn read_normal_chunk(e: &mut Engine, this: u32, buffer: u32) {
             let normal = element(e, normals, quadrant).wrapping_add(12 * k);
             for component in 0..3u32 {
                 let divisor: f64 = e.global(F64_127);
-                let value = f64::from(e.mem.i8(sample.wrapping_add(component))) / divisor;
+                let value = (x87_step(f64::from(e.mem.i8(sample.wrapping_add(component))))
+                    / divisor)
+                    .value();
                 e.mem
                     .set_f32(normal.wrapping_add(4 * component), native::to_float(value));
             }
@@ -1593,9 +1607,9 @@ fn read_color_chunk(e: &mut Engine, this: u32, buffer: u32) {
         for k in 0..QUADRANT_VERTICES {
             let sample = buffer.wrapping_add(grid_index(origin, k) * 3);
             let divisor: f64 = e.global(F64_255);
-            let r = native::to_float(f64::from(e.mem.u8(sample)) / divisor);
-            let g = native::to_float(f64::from(e.mem.u8(sample.wrapping_add(1))) / divisor);
-            let b = native::to_float(f64::from(e.mem.u8(sample.wrapping_add(2))) / divisor);
+            let r = (x87_step(f64::from(e.mem.u8(sample))) / divisor).single();
+            let g = (x87_step(f64::from(e.mem.u8(sample.wrapping_add(1)))) / divisor).single();
+            let b = (x87_step(f64::from(e.mem.u8(sample.wrapping_add(2)))) / divisor).single();
             let color = ni_color(e, r, g, b, 1.0);
             let at = element(e, colors, quadrant).wrapping_add(0x10 * k);
             write_words(e, at, &color);
@@ -1808,7 +1822,7 @@ fn read_vertex_texture_chunk(
                         let hundred: f64 = e.global(F64_HUNDRED);
                         e.mem.set_f32(
                             entry.wrapping_add(4),
-                            native::to_float(f64::from(opacity) / hundred),
+                            (x87_step(f64::from(opacity)) / hundred).single(),
                         );
                     }
                 }
@@ -2099,10 +2113,12 @@ pub fn tes_object_land_get_world_offset_for_block(
     e.with_stack(12, |e, local| {
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, local));
         let offset: f64 = e.global(F64_2048);
-        let x = native::to_float(typed_call!(FAMILY, 0x0053_4050, fn_00534050(e, this)) + offset);
+        let x =
+            (x87_step(typed_call!(FAMILY, 0x0053_4050, fn_00534050(e, this))) + offset).single();
         e.mem.set_f32(local.addr(), x);
         let offset: f64 = e.global(F64_2048);
-        let y = native::to_float(typed_call!(FAMILY, 0x0053_4080, fn_00534080(e, this)) + offset);
+        let y =
+            (x87_step(typed_call!(FAMILY, 0x0053_4080, fn_00534080(e, this))) + offset).single();
         e.mem.set_f32(local.addr().wrapping_add(4), y);
         let z = typed_call!(
             crate::cell_refs::FAMILY,
@@ -2496,7 +2512,11 @@ pub fn tes_object_land_un_load_vertices(e: &mut Engine, this: u32) -> bool {
                         }
                     }
                 }
-                e.call(MAP_REMOVE_ALL, &args![map]);
+                engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0043_8af0,
+                    crate::forms::shared_queries::clear_buckets(e, crate::word_as(map))
+                );
             }
         });
         for field in [
@@ -2853,8 +2873,9 @@ pub fn fn_005374f0(e: &mut Engine, this: u32) {
                         e.mem.f32(extents.addr().wrapping_add(4)),
                     )
                 });
-                let half_height =
-                    native::to_float((f64::from(high) - f64::from(low)) / e.global::<f64>(F64_TWO));
+                let half_height = ((x87_step(f64::from(high)) - f64::from(low))
+                    / e.global::<f64>(F64_TWO))
+                .single();
                 let size: f32 = e.global(F32_1024);
                 e.with_stack(12, |e, local| {
                     let point = typed_call!(
@@ -2872,14 +2893,16 @@ pub fn fn_005374f0(e: &mut Engine, this: u32) {
                         )
                     );
                 });
-                let corner_x = typed_call!(FAMILY, 0x0053_4050, fn_00534050(e, this))
-                    + e.global::<f64>(F64_1024);
-                let x = native::to_float(corner_x + ((quadrant % 2) << 11) as f64);
-                let corner_y = typed_call!(FAMILY, 0x0053_4080, fn_00534080(e, this))
-                    + e.global::<f64>(F64_1024);
-                let y = native::to_float(corner_y + ((quadrant / 2) << 11) as f64);
-                let z =
-                    native::to_float((f64::from(low) + f64::from(high)) / e.global::<f64>(F64_TWO));
+                let corner_x = (x87_step(typed_call!(FAMILY, 0x0053_4050, fn_00534050(e, this)))
+                    + e.global::<f64>(F64_1024))
+                .value();
+                let x = (x87_step(corner_x) + ((quadrant % 2) << 11) as f64).single();
+                let corner_y = (x87_step(typed_call!(FAMILY, 0x0053_4080, fn_00534080(e, this)))
+                    + e.global::<f64>(F64_1024))
+                .value();
+                let y = (x87_step(corner_y) + ((quadrant / 2) << 11) as f64).single();
+                let z = ((x87_step(f64::from(low)) + f64::from(high)) / e.global::<f64>(F64_TWO))
+                    .single();
                 e.with_stack(12, |e, translation| {
                     e.mem.set_f32(translation.addr(), x);
                     e.mem.set_f32(translation.addr().wrapping_add(4), y);
@@ -3064,7 +3087,11 @@ pub fn fn_005374f0(e: &mut Engine, this: u32) {
             true
         } else {
             let cell = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, this));
-            e.call(CELL_QUADRANT_TEST, &args![cell, quadrant]).bool()
+            typed_call!(
+                super::FAMILY,
+                0x0054_4590,
+                super::cell_lighting::hides_land(e, cell, quadrant)
+            )
         };
         let node = element(e, meshes, quadrant);
         typed_call!(
@@ -3485,8 +3512,9 @@ fn save_heights_and_normals(e: &mut Engine, this: u32) {
                 crate::dispatch::math::normalize(e, crate::word_as(normal))
             );
             for axis in 0..3 {
-                let scaled =
-                    f64::from(e.mem.f32(normal.wrapping_add(4 * axis))) * e.global::<f64>(F64_127);
+                let scaled = (x87_step(f64::from(e.mem.f32(normal.wrapping_add(4 * axis))))
+                    * e.global::<f64>(F64_127))
+                .value();
                 normal_bytes[grid * 3 + axis as usize] =
                     engine_core::abi::RetVal::into_ret(typed_call!(
                         crate::crt::FAMILY,
@@ -3583,9 +3611,10 @@ fn save_colors(e: &mut Engine, this: u32) {
         for (vertex, grid) in quadrant_grid_cells(quadrant) {
             let color = element(e, colors, quadrant as u32).wrapping_add(vertex * 16);
             for axis in 0..3 {
-                let scaled =
-                    f64::from(e.mem.f32(color.wrapping_add(4 * axis))) * e.global::<f64>(F64_255);
-                bytes[grid * 3 + axis as usize] = fistp_chop(scaled) as u8;
+                let scaled = (x87_step(f64::from(e.mem.f32(color.wrapping_add(4 * axis))))
+                    * e.global::<f64>(F64_255))
+                .value();
+                bytes[grid * 3 + axis as usize] = fistp_chop(scaled).to_le_bytes()[0];
             }
         }
     }
@@ -3804,7 +3833,14 @@ pub fn fn_00538c00(e: &mut Engine, _unused_0: u32, data: u32, size: u32, out: u3
 pub fn fn_00538d70(e: &mut Engine, this: u32) -> u32 {
     typed_call!(FAMILY, 0x0053_8ef0, fn_00538ef0(e, this));
     e.mem.set_u32(this, HAVOK_MOPP_CODE_VTABLE);
-    e.call(MOPP_MEMBER_CONSTRUCT_A, &args![this.wrapping_add(0x10)]);
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x0062_40d0,
+        crate::havok::collision_listener::construct_record(
+            e,
+            crate::word_as(this.wrapping_add(0x10))
+        )
+    );
     typed_call!(
         crate::env::FAMILY,
         0x0062_99a0,
@@ -3951,7 +3987,11 @@ pub fn fn_00539060(e: &mut Engine, this: u32, form: u32) -> u8 {
         0x0040_1170,
         crate::dispatch::form_words::byte_at_4(e, crate::word_as(form))
     ));
-    if !e.call(TYPE_IS_REFERENCE_KIND, &args![kind]).bool() {
+    if !engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0055_48a0,
+        crate::cell_refs::cell_flags::fn_005548a0(e, crate::word_as(kind))
+    ) {
         let cell = e.vcall(child_cell, CHILD_CELL_PARENT_SLOT, &args![]).u32();
         return e.vcall(cell, CELL_SLOT_REFERENCE_CHECK, &args![form]).u8();
     }

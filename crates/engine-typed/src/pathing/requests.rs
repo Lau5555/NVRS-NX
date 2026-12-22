@@ -12,8 +12,6 @@ use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::x87::{x87_load32, x87_mul, x87_quiet, x87_quiet_bits, x87_store32};
 use engine_core::{args, typed_call, Engine};
-
-const REFR_ACTIVATE: u32 = 0x0057_3170;
 const RT_DYNAMIC_CAST: u32 = 0x00ec_43fb;
 /// The RTTI type descriptors of `TESForm` (`01183028`) and `TESObjectREFR` (`011841cc`).
 const TES_FORM_TYPE: u32 = 0x0118_3028;
@@ -82,11 +80,18 @@ pub fn activate_22f0(e: &mut Engine, this: Ptr, activator: u32) -> bool {
         return false;
     }
     let reference = e.mem.u32(this.addr() + 0x38);
-    e.call(
-        REFR_ACTIVATE,
-        &args![reference, activator, 0u32, 0u32, 1u32],
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0057_3170,
+        crate::cell_refs::object_refr_p4::tes_object_refr_activate(
+            e,
+            crate::word_as(reference),
+            crate::word_as(activator),
+            crate::word_as(0u32),
+            crate::word_as(0u32),
+            crate::word_as(1u32)
+        )
     )
-    .bool()
 }
 
 // Typed from 006e2330

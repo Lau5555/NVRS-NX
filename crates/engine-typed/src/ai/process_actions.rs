@@ -1,5 +1,6 @@
 use super::components::{component_attacker_of, component_controller_state};
 use crate::native::Real;
+use engine_core::x87::x87_step;
 use engine_core::{args, entry, AbiFn, Engine, Ptr};
 
 fn component_scaled_group_value(e: &mut Engine, this: u32, group: u32) -> f32 {
@@ -795,7 +796,7 @@ pub fn highprocess_update_time_stamp_value(e: &mut Engine, this: Ptr, source: Pt
 pub fn highprocess_test_clock(e: &mut Engine, this: Ptr) -> bool {
     const F_DELAY: u32 = 4;
     let now = engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0043_5dd0, crate::cell_refs::fields::extradataobjects_read_hit_clock(e); registers ).f64();
-    let elapsed = now - f64::from(e.mem.f32(this.addr()));
+    let elapsed = (x87_step(now) - f64::from(e.mem.f32(this.addr()))).value();
     f64::from(e.mem.f32(this.byte_add(F_DELAY).addr())) < elapsed
 }
 
@@ -805,7 +806,7 @@ pub fn middle_high_process_add_gun_drift(e: &mut Engine, this: Ptr, amount: f32)
     const FIELD_1D0: u32 = 0x1d0;
     let factor = e.mem.f64(DEGREES_TO_RADIANS);
     let current = f64::from(e.mem.f32(this.addr() + FIELD_1D0));
-    let result = current - (f64::from(amount) * factor);
+    let result = (x87_step(current) - (x87_step(f64::from(amount)) * factor)).value();
     e.mem
         .set_f32(this.addr() + FIELD_1D0, crate::native::to_float(result));
 }
@@ -903,7 +904,7 @@ pub fn high_process_process_searchfor_target(e: &mut Engine, this: Ptr, actor: P
         0x0084_d030,
         crate::scripts::run::float_at_c(e, crate::word_as(FRAME_TIMER))
     );
-    let timer = crate::native::to_float(frame + f64::from(e.mem.f32(process + FIELD_2E0)));
+    let timer = (x87_step(frame) + f64::from(e.mem.f32(process + FIELD_2E0))).single();
     e.mem.set_f32(process + FIELD_2E0, timer);
     e.vcall(process, SLOT_3, &args![actor, ARGUMENT, 1u32]);
     if !engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
@@ -917,7 +918,16 @@ pub fn high_process_process_searchfor_target(e: &mut Engine, this: Ptr, actor: P
     }
     e.vcall(process, SLOT_4, &args![1u32]);
     e.with_stack(FRAME_BYTES, |e, location| {
-        e.call(0x009f_6900, &args![search, location, actor]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x009f_6900,
+            crate::ai::searchpackage::search_package_calculate_location_to_examine(
+                e,
+                crate::word_as(search),
+                crate::word_as(location),
+                crate::word_as(actor)
+            )
+        );
         let target = e.mem.u32(process + LOW_TARGET);
         let world_space = engine_core::typed_call!(
             crate::cell_refs::FAMILY,
@@ -992,7 +1002,7 @@ pub fn high_process_process_surface(e: &mut Engine, this: Ptr, actor: Ptr) {
             e.mem.set_u32(position.addr() + word * STEP, value);
         }
         let water = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0057_b0a0, crate::cell_refs::reference_streams::tes_object_refr_get_relevant_water_height(e, crate::word_as(actor)))).f64();
-        let height = crate::native::to_float(water + f64::from(rise));
+        let height = (x87_step(water) + f64::from(rise)).single();
         e.mem.set_f32(position.addr() + FIELD_8, height);
         e.with_stack(FRAME_BYTES_2, |e, request| {
             engine_core::typed_call!(crate::pathing::FAMILY, 0x006e_2420, crate::pathing::requests::request_construct(e, crate::word_as(request)));
@@ -1031,7 +1041,7 @@ pub fn high_process_reduce_detection_timer(e: &mut Engine, this: Ptr) {
     let timer = e.mem.f32(this.addr() + FIELD_2F8);
     e.mem.set_f32(
         this.addr() + FIELD_2F8,
-        crate::native::to_float(f64::from(timer) - frame),
+        (x87_step(f64::from(timer)) - frame).single(),
     );
 }
 
@@ -1047,7 +1057,7 @@ pub fn high_process_mod_detection_modifier_timer(e: &mut Engine, this: Ptr) {
     let timer = e.mem.f32(this.byte_add(F_DETECTION_MODIFIER_TIMER).addr());
     e.mem.set_f32(
         this.byte_add(F_DETECTION_MODIFIER_TIMER).addr(),
-        crate::native::to_float(f64::from(timer) - frame),
+        (x87_step(f64::from(timer)) - frame).single(),
     );
 }
 
@@ -1281,7 +1291,7 @@ pub fn high_process_get_current_head_track_type_string(e: &mut Engine, this: Ptr
 // Typed from 00903160
 pub fn highprocess_set_offset_2(e: &mut Engine, this: Ptr, value: f32) {
     const FIELD_10: u32 = 0x10;
-    let sum = (f64::from(e.mem.f32(this.addr() + FIELD_10))) + f64::from(value);
+    let sum = (x87_step(f64::from(e.mem.f32(this.addr() + FIELD_10))) + f64::from(value)).value();
     e.mem
         .set_f32(this.addr() + FIELD_10, crate::native::to_float(sum));
 }
@@ -1427,7 +1437,8 @@ pub fn middle_high_process_process_combat_one_hour(
         0x0040_3e20,
         crate::game_update::readers::setting_float(e, crate::word_as(COMBAT_ROUNDS_SETTING))
     );
-    let scaled = f64::from(e.mem.f32(setting)) * e.mem.f64(COMBAT_ONE_HOUR_FACTOR);
+    let scaled =
+        (x87_step(f64::from(e.mem.f32(setting))) * e.mem.f64(COMBAT_ONE_HOUR_FACTOR)).value();
     let mut rounds = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::crt::FAMILY,
         0x00ec_62c0,
@@ -1738,13 +1749,13 @@ pub fn player_character_get_permanent_actor_float_value(
         let modifier = e.with_stack(FRAME_BYTES, |e, flag| {
             e.vcall(player, SLOT, &args![actor_value, flag]).f64()
         });
-        let sum = modifier + skill;
+        let sum = (x87_step(modifier) + skill).value();
         let base = e.vcall(this.addr(), SLOT_2, &args![actor_value]).f64();
-        crate::native::to_float(base + sum)
+        (x87_step(base) + sum).single()
     } else {
         let first = e.vcall(this.addr(), SLOT_3, &args![actor_value]).f64();
         let base = e.vcall(this.addr(), SLOT_2, &args![actor_value]).f64();
-        crate::native::to_float(base + first)
+        (x87_step(base) + first).single()
     };
     engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::forms::FAMILY,
@@ -2013,7 +2024,7 @@ pub fn player_character_set_slow_mo_camera(
                 !(engine_core::typed_call!(crate::game_update::FAMILY, 0x004e_af60, crate::game_update::readers::third_person(e, crate::word_as(player))) != 0)
             };
             e.mem.set_u8(GLOBAL, u8::from(flag));
-            e.call(0x009c_a2c0, &args![VATS_OBJECT, mode, extra]);
+            engine_core::typed_call!(crate::ai::FAMILY, 0x009c_a2c0, crate::ai::vats::fn_009ca2c0(e, crate::word_as(VATS_OBJECT), crate::word_as(mode), crate::word_as(extra)));
             if (engine_core::typed_call!(super::FAMILY, 0x008b_bc10, super::actor_p6::iron_sights(e, crate::word_as(this))) != 0) {
                 engine_core::typed_call!(crate::interface::FAMILY, 0x0070_9c40, crate::interface::interface_cpp_p3::interface_set_gun_scope_visible(e, 0u8); words 0u32);
             }
@@ -2022,7 +2033,7 @@ pub fn player_character_set_slow_mo_camera(
             let current = e.mem.f32(this.byte_add(F_TIME_IN_SLOW_MO_CAM).addr());
             e.mem.set_f32(
                 this.byte_add(F_TIME_IN_SLOW_MO_CAM).addr(),
-                crate::native::to_float(f64::from(current) * scale),
+                (x87_step(f64::from(current)) * scale).single(),
             );
         }
         let player = e.mem.u32(PLAYER_SINGLETON);
@@ -2061,9 +2072,9 @@ pub fn timed_curve_value(e: &mut Engine, this: Ptr) -> f32 {
     );
     let duration = e.mem.f32(this.byte_add(DURATION).addr());
     let scale = e.mem.f64(GLOBAL);
-    let position = crate::native::to_float(
-        ((f64::from(duration) - f64::from(left)) / f64::from(duration)) * scale,
-    );
+    let position = (((x87_step(f64::from(duration)) - f64::from(left)) / f64::from(duration))
+        * scale)
+        .single();
     let rounded = engine_core::typed_call!(crate::crt::FAMILY, 0x0040_6cc0, crate::crt::game_wrappers::floor_float_copy(e, crate::word_as(position)); registers position).f64();
     let index = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::crt::FAMILY,
@@ -2118,7 +2129,7 @@ pub fn playercharacter_get_f32(e: &mut Engine, this: Ptr) -> f32 {
     let high = f64::from(e.mem.f32(this.addr().wrapping_add(ARGUMENT)));
     let low = f64::from(e.mem.f32(this.addr().wrapping_add(ARGUMENT_2)));
     let span = f64::from(e.mem.f32(this.addr().wrapping_add(ARGUMENT_3)));
-    crate::native::to_float((high - low) / span)
+    ((x87_step(high) - low) / span).single()
 }
 
 // Typed from 0094c3a0
@@ -2520,7 +2531,7 @@ pub fn playercharacter_update_function(e: &mut Engine, this: Ptr, enable: u8) ->
         let height = f64::from(e.mem.f32(camera + FIELD_8));
         e.mem.set_f32(
             camera + FIELD_8,
-            crate::native::to_float((scale * eye_height) + height),
+            ((x87_step(scale) * eye_height) + height).single(),
         );
         let extra = engine_core::typed_call!(
             crate::extra_data::FAMILY,
@@ -2596,7 +2607,17 @@ pub fn ni_matrix3_update_in_order(e: &mut Engine, this: Ptr) {
     if f64::from(f32::from_bits(engine_core::x87::x87_quiet_bits(length))) < e.mem.f64(DOUBLE_ONE) {
         length = 1.0f32.to_bits();
     }
-    e.call(0x0097_9a70, &args![this, node, length, 0.0f32]);
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0097_9a70,
+        crate::ai::run_00979510::fn_00979a70(
+            e,
+            crate::word_as(this),
+            crate::word_as(node),
+            crate::word_as(length),
+            crate::word_as(0.0f32)
+        )
+    );
 }
 
 // Typed from 00979280
@@ -2753,7 +2774,15 @@ pub fn combat_action_get_movement_cost(e: &mut Engine, _unused_0: u32, from: u32
     const MOVEMENT_DIVISOR: u32 = 0x0108_cb08;
     const MOVEMENT_FIRST_BOUND: u32 = 0x0108_cb00;
     const MOVEMENT_SECOND_BOUND: u32 = 0x0101_3ea4;
-    let distance = e.call(0x0052_7a40, &args![from, to]).f64();
+    let distance = f64::from(engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x00527a40,
+        crate::forms::forms_016::bgs_world_location_get_distance_squared(
+            e,
+            crate::word_as(from),
+            crate::word_as(to)
+        )
+    ));
     let divisor = e.mem.f64(MOVEMENT_DIVISOR);
     let scaled = crate::native::to_float(
         (crate::native::Main24::narrow(distance) / crate::native::Main24::narrow(divisor)).wide(),
@@ -3317,7 +3346,11 @@ pub fn combat_controller_creature_attack_value(e: &mut Engine, this: Ptr) -> i32
             )
         );
         if creature != 0 {
-            let skill = e.call(0x008d_46f0, &args![creature]).f64();
+            let skill = engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x008d_46f0,
+                crate::ai::creature::fn_008d46f0(e, crate::word_as(creature))
+            );
             value = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
                 crate::crt::FAMILY,
                 0x00ec_62c0,

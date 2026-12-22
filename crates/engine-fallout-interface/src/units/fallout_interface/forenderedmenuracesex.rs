@@ -24,6 +24,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 /// `NiPointer<T>::operator=(T *)`: `this` is the address of the pointer slot.
 const NI_POINTER_ASSIGN: u32 = 0x0066_b0d0;
@@ -176,9 +177,9 @@ fn find_child_by_name(e: &mut Engine, fixed: u32, parent: u32, name: u32) -> u32
 /// `tan(fov)` is evaluated once per edge, as the game does.
 fn fov_value(e: &mut Engine) -> f32 {
     let angle = setting_float(e, 0x0120_3150);
-    let scaled = angle as f64 * e.global::<f64>(FOV_DOUBLE);
+    let scaled = (x87_step(angle as f64) * e.global::<f64>(FOV_DOUBLE)).value();
     let factor = setting_float(e, 0x011d_b5ec);
-    (factor as f64 * scaled) as f32
+    (x87_step(factor as f64) * scaled).single()
 }
 
 fn trig(e: &mut Engine, value: f32) -> f32 {
@@ -329,7 +330,7 @@ pub fn forendered_menu_race_sex_initialize(e: &mut Engine, this: Ptr<FORenderedM
             setting_float(e, 0x011d_b570)
         };
         if !e.call(0x0070_7b50, &args![]).bool() && e.mem.u8(0x011f_9426) == 0 {
-            depth = (depth as f64 * e.global::<f64>(0x0101_de30)) as f32;
+            depth = (x87_step(depth as f64) * e.global::<f64>(0x0101_de30)).single();
         }
         let context = e.call(0x009b_6600, &args![me]).i32();
         if context == 1 || e.call(0x009b_6600, &args![me]).i32() == 0 {
@@ -384,11 +385,13 @@ pub fn forendered_menu_race_sex_initialize(e: &mut Engine, this: Ptr<FORenderedM
         let t = trig(e, fov);
         e.mem.set_f32(
             frustum + 0xc,
-            (-(t as f64) * aspect as f64 * k as f64) as f32,
+            (-x87_step(t as f64) * aspect as f64 * k as f64).single(),
         );
         let t = trig(e, fov);
-        e.mem
-            .set_f32(frustum + 8, (t as f64 * aspect as f64 * k as f64) as f32);
+        e.mem.set_f32(
+            frustum + 8,
+            (x87_step(t as f64) * aspect as f64 * k as f64).single(),
+        );
         e.mem.set_u8(frustum + 0x18, 0);
         e.call(0x00a6_faf0, &args![camera, frustum]);
         let angle = setting_float(e, 0x011d_b5ec);
@@ -423,7 +426,7 @@ pub fn forendered_menu_race_sex_initialize(e: &mut Engine, this: Ptr<FORenderedM
         // when the graph has no entry for the scene yet it gets a light.
         let bound = typed_call!(leaf::FAMILY, 0x0043_d450, leaf::world_bound(e, node));
         let radius = e.call(0x0084_d030, &args![bound]).f32();
-        let radius = (radius as f64 * e.global::<f64>(SCALE_DOUBLE)) as f32;
+        let radius = (x87_step(radius as f64) * e.global::<f64>(SCALE_DOUBLE)).single();
         let graph = e.call(SCENE_NODE_GETTER, &args![1u32]).u32();
         let existing = e.call(0x00b5_ca70, &args![graph, node, radius]).u32();
         if existing == 0 {
@@ -464,7 +467,7 @@ pub fn forendered_menu_race_sex_initialize(e: &mut Engine, this: Ptr<FORenderedM
             e.call(SET_TRANSLATE_POINT, &args![light, point]);
             let graph = e.call(SCENE_NODE_GETTER, &args![1u32]).u32();
             e.call(0x00b5_c940, &args![graph, light, 0u32]);
-            forendered_menu_race_sex_init_light(e, this);
+            e.call(0x007f_e560, &args![this]);
         }
         e.call(0x007f_c150, &args![me]);
     });
@@ -492,7 +495,7 @@ pub fn fn_007fd660(e: &mut Engine, this: Ptr<FORenderedMenuRaceSex>, scale: f32)
     let player = pointer_value(e, me + 0xfc);
     let bound = typed_call!(leaf::FAMILY, 0x0043_d450, leaf::world_bound(e, player));
     let radius = e.call(0x0084_d030, &args![bound]).f32();
-    let value = ((radius as f64 * e.global::<f64>(SCALE_DOUBLE)) * scale as f64) as f32;
+    let value = ((x87_step(radius as f64) * e.global::<f64>(SCALE_DOUBLE)) * scale as f64).single();
     let parent = pointer_value(e, me + 0x100);
     let graph = e.call(SCENE_NODE_GETTER, &args![3u32]).u32();
     e.call(0x00b5_ca70, &args![graph, parent, value]);
@@ -596,12 +599,14 @@ pub fn forendered_menu_race_sex_on_menu_open(e: &mut Engine, this: Ptr<FORendere
         let player = pointer_value(e, me + 0xfc);
         let bound = typed_call!(leaf::FAMILY, 0x0043_d450, leaf::world_bound(e, player));
         let radius = e.call(0x0084_d030, &args![bound]).f32();
-        let radius = (radius as f64 * e.global::<f64>(SCALE_DOUBLE)) as f32;
+        let radius = (x87_step(radius as f64) * e.global::<f64>(SCALE_DOUBLE)).single();
         let lights = pointer_value(e, me + 0x108);
         let light_node = e.vcall(lights, 0xc, &args![]).u32();
         let graph = e.call(SCENE_NODE_GETTER, &args![3u32]).u32();
         let found = e.call(0x00b5_ca70, &args![graph, light_node, radius]).u32();
-        race_menu_light_check(e, me, lights, light_node, graph, found, radius);
+        engine_core::light_check::race_menu_light_check(
+            e, me, lights, light_node, graph, found, radius,
+        );
         let parent = pointer_value(e, me + 0x100);
         let angle: f32 = e.global(0x0102_b3c8);
         e.call(0x0064_04b0, &args![parent, angle, 0.0f32, 0.0f32, 1.0f32]);
@@ -675,63 +680,6 @@ pub fn forendered_menu_race_sex_on_menu_open(e: &mut Engine, this: Ptr<FORendere
         e.inline_helper()
             .call(0x007f_e950, &engine_core::args![this, value]);
     });
-}
-
-/// Diagnostic only, not exe behaviour (`NV_LIGHT_CHECK`, see
-/// `engine_bs::units::bsshader::shadowscenenode::light_check`): after `OnMenuOpen` added the
-/// face lights to scene node 3, prints the loaded model and its node, how many lights
-/// `AddAllLightsFromNode_Recurse` found, the radius it gave them (3 x the player's bound
-/// radius), the player's bound, and each light in node 3's light list (+0xb4) and add queue (+0xe4).
-fn race_menu_light_check(
-    e: &Engine,
-    me: u32,
-    model: u32,
-    light_node: u32,
-    graph: u32,
-    found: u32,
-    radius: f32,
-) {
-    use crate::units::bsshader::shadowscenenode::light_check;
-    if !light_check::on() {
-        return;
-    }
-    let player = e.mem.u32(me + 0xfc);
-    let bound = if player != 0 {
-        e.mem.u32(player + 0x20)
-    } else {
-        0
-    };
-    let bound_text = if bound != 0 && e.mem.is_mapped(bound) {
-        format!(
-            "({}, {}, {}) r {}",
-            e.mem.f32(bound),
-            e.mem.f32(bound + 4),
-            e.mem.f32(bound + 8),
-            e.mem.f32(bound + 0xc)
-        )
-    } else {
-        format!("{bound:08x}")
-    };
-    light_check::say(&format!(
-        "race menu open: face-light model {model:08x} node {light_node:08x}, scene node 3 \
-         {graph:08x}: {found} lights found, radius {radius}; player {player:08x} bound {bound_text}"
-    ));
-    if graph == 0 {
-        return;
-    }
-    for (list, label) in [(0xb4u32, "light list"), (0xe4, "queued to add")] {
-        let mut item = e.mem.u32(graph + list);
-        while item != 0 && e.mem.is_mapped(item) {
-            let light = e.mem.u32(item + 8);
-            item = e.mem.u32(item);
-            if light != 0 {
-                light_check::say(&format!(
-                    "  node 3 {label}: {}",
-                    light_check::light_text(e, light)
-                ));
-            }
-        }
-    }
 }
 
 // Translated from 007fdf10 (decompiled, FalloutNV.exe 1.4.0.525)

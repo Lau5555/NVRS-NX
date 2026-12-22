@@ -315,9 +315,15 @@ pub fn weapon_copy(e: &mut Engine, this: Ptr, source: Ptr) {
     );
 
     for index in 1u8..=7 {
-        let value = e
-            .call(WEAP_GET_MOD_MODEL, &args![weapon, u32::from(index)])
-            .u32();
+        let value = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_b500,
+            crate::cell_refs::biped_anim::fn_004ab500(
+                e,
+                crate::word_as(weapon),
+                crate::word_as(u32::from(index))
+            )
+        );
         typed_call!(
             FAMILY,
             0x0052_14d0,
@@ -534,8 +540,8 @@ pub fn weapon_compare(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
         (WEAP_GET_MOD_EFFECT, &[1, 2, 4][..]),
     ] {
         for &index in indices {
-            let mine = e.call(getter, &args![base, index]).u32();
-            if mine != e.call(getter, &args![weapon, index]).u32() {
+            let mine = crate::call_one_of!(e, getter, (base, index); (crate::cell_refs::FAMILY, 0x004a_b500, crate::cell_refs::biped_anim::fn_004ab500)).u32();
+            if mine != crate::call_one_of!(e, getter, (weapon, index); (crate::cell_refs::FAMILY, 0x004a_b500, crate::cell_refs::biped_anim::fn_004ab500)).u32() {
                 return true;
             }
         }

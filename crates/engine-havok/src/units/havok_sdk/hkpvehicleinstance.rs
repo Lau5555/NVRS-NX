@@ -11,6 +11,7 @@ use crate::units::havok_sdk::hkpsphereshape::{
     copy_vec, inverse_length, load_bits, load_vec, maxps, minps, profile_record, store_vec,
     zip_with, Vec4, PROFILE_END, SIGN_MASK,
 };
+use engine_core::x87::x87_step;
 
 // hkpVehicleInstance has no type in the Xbox PDB, so its layout is described by the offsets
 // the PC code uses (roles unconfirmed unless said): `+0x18` the chassis rigid body, `+0x1c` the
@@ -252,10 +253,11 @@ pub fn hkp_vehicle_instance_apply_suspension_forces_at_wheel(
             store_vec(e, local, mulps(splat(f32::from_bits(negated)), force));
             let mass = e.call(MOTION_GET_MASS, &args![motion]).f32();
             let allowed = e.mem.f32(entry + 0x20);
-            let limit = ((f64::from(allowed) * f64::from(mass)) * f64::from(factor)) as f32;
+            let limit =
+                ((x87_step(f64::from(allowed)) * f64::from(mass)) * f64::from(factor)).single();
             let scaled = load_vec(e, local);
             let length_squared = sum_of_three(mulps(scaled, scaled));
-            if f64::from(length_squared) > f64::from(limit) * f64::from(limit) {
+            if f64::from(length_squared) > (x87_step(f64::from(limit)) * f64::from(limit)).value() {
                 let root = e.call(X87_SQRT, &args![f64::from(length_squared)]).f64() as f32;
                 let inverse = (1.0f64 / f64::from(root)) as f32;
                 let ratio = (f64::from(inverse) * f64::from(limit)) as f32;
@@ -279,8 +281,10 @@ fn add_weighted(
 ) {
     let parameter = f64::from(e.mem.f32(wheel_params(e, this, wheel) + param_offset));
     let old = f64::from(e.mem.f32(output_slot));
-    e.mem
-        .set_f32(output_slot, (parameter * f64::from(weighted) + old) as f32);
+    e.mem.set_f32(
+        output_slot,
+        (x87_step(parameter) * f64::from(weighted) + old).single(),
+    );
 }
 
 // Translated from 00e37350 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -360,9 +364,12 @@ pub fn hkp_vehicle_instance_get_axle_params_from_wheel(
     };
     e.mem.set_u8(output + 0x50, flag);
     let entry = wheel_params(e, t, wheel);
-    let last = (f64::from(reciprocal) * f64::from(e.mem.f32(entry + 0x18))) * f64::from(factor_4c);
+    let last = ((x87_step(f64::from(reciprocal)) * f64::from(e.mem.f32(entry + 0x18)))
+        * f64::from(factor_4c))
+    .value();
     let old = f64::from(e.mem.f32(output + 0x4c));
-    e.mem.set_f32(output + 0x4c, (last + old) as f32);
+    e.mem
+        .set_f32(output + 0x4c, (x87_step(last) + old).single());
 }
 
 /// Memory router (`00c85750`): its field `+0x10` is the allocator, its field `+0` the top of the
@@ -749,7 +756,7 @@ pub fn hkp_vehicle_instance_update_wheels(e: &mut Engine, this: Ptr, _unused_1: 
         let ground_scale = e.mem.f32(e.mem.u32(t + 0xc0) + 4 * wheel);
         let entries = e.mem.u32(e.mem.u32(t + 0x34) + 8);
         let half = e.mem.f64(0x0101_1588);
-        let scalar = (f64::from(ground_scale) * half) as f32;
+        let scalar = (x87_step(f64::from(ground_scale)) * half).single();
         let entry = load_vec(e, entries + wheel.wrapping_mul(0x30) + 0x10);
         let mut direction = mulps(splat(scalar), entry);
         direction[3] = 1.0;
@@ -857,7 +864,7 @@ pub fn hkp_vehicle_instance_get_axle_params(
             let data = e.mem.u32(t + 0x1c);
             let limit = x87_quiet(e.mem.f32(data + 0x88));
             let motion_w = load_vec(e, motion + 0xc0)[3];
-            if f64::from(motion_w) > f64::from(chassis_w) * f64::from(limit) {
+            if f64::from(motion_w) > (x87_step(f64::from(chassis_w)) * f64::from(limit)).value() {
                 let ratio = (f64::from(chassis_w) / f64::from(motion_w)) as f32;
                 let factor = (f64::from(limit) * f64::from(ratio)) as f32;
                 let old = load_vec(e, accumulator + 0x30);
@@ -963,7 +970,7 @@ pub fn fn_00e38140(e: &mut Engine, this: Ptr, factor: f32, records: u32, bodies:
                 .mem
                 .u32(records.wrapping_add(index.wrapping_mul(0x60)) + 0x30);
             let ten = e.mem.f64(0x0102_0758);
-            let limit = (f64::from(factor) * ten) as f32;
+            let limit = (x87_step(f64::from(factor)) * ten).single();
             let row_0 = load_vec(e, record + 0x50);
             let row_1 = load_vec(e, record + 0x60);
             let row_2 = load_vec(e, record + 0x70);

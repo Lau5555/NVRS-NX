@@ -76,13 +76,6 @@ const WATER_ZONE_MAP_INIT: u32 = 0x0043_7750;
 const IGNORED_BY_SANDBOX_INIT: u32 = 0x0043_7970;
 const PATROL_REF_IN_USE_INIT: u32 = 0x0043_79a0;
 const FOLLOWER_SWIM_BREADCRUMBS_INIT: u32 = 0x0043_7c40;
-
-/// Other units' members: the simple list's count (`thiscall(list)`), the menu topic's forward
-/// (`thiscall(topic, a, b, c, argument)`), the said-once list's add (`thiscall(list, &value)`), the
-/// water zone map's update (`thiscall(extra, zone, flag)`), its key (`thiscall(map)`) and lookup
-/// (`thiscall(map, &key, &out, &other)`), and the patrol reference's `GetCanBeUsedBy`
-/// (`thiscall(extra, user)`, a byte).
-const LIST_COUNT: u32 = 0x005a_e380;
 const WATER_ZONE_MAP_KEY: u32 = 0x004b_9ba0;
 const WATER_ZONE_MAP_LOOKUP: u32 = 0x006b_7f20;
 
@@ -237,7 +230,13 @@ pub fn info_general_topic(e: &mut Engine, this: u32, argument: u32) -> u32 {
 // Typed from 0042dff0
 /// Whether the simple list at +0xc of the menu topic has no item (its count, `005ae380`, 0).
 pub fn topic_is_empty(e: &mut Engine, this: u32) -> bool {
-    e.call(LIST_COUNT, &args![this.wrapping_add(0x0c)]).u32() == 0
+    engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x005a_e380,
+        crate::ai::vats::vats_get_count(e, crate::word_as(this.wrapping_add(0x0c)))
+    ))
+    .u32()
+        == 0
 }
 
 // Typed from 0042e010

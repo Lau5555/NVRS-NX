@@ -11,6 +11,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 use super::hkdisplaygeometry::allocate_geometry_block;
 use super::hkpsphereshape::{load_vec, store_vec, zip_with};
@@ -80,8 +81,8 @@ pub fn hk_display_semi_circle_generate_points(
         let start = e.get(this, HkDisplaySemiCircle::startAngle);
         let end = e.get(this, HkDisplaySemiCircle::endAngle);
         let segments = e.get(this, HkDisplaySemiCircle::segments);
-        let span = f64::from(x87_quiet(end)) - f64::from(x87_quiet(start));
-        let step = (span / f64::from(segments)) as f32;
+        let span = (x87_step(f64::from(x87_quiet(end))) - f64::from(x87_quiet(start))).value();
+        let step = (x87_step(span) / f64::from(segments)).single();
         e.mem.set_f32(b + STEP, step);
         let start = e.get(this, HkDisplaySemiCircle::startAngle);
         e.call(
@@ -168,7 +169,7 @@ pub fn hk_display_semi_circle_get_wireframe_geometry(
         e.mem.set_u32(local, 0);
         e.mem.set_u32(local + 4, 0);
         e.mem.set_u32(local + 8, 0x8000_0000);
-        hk_display_semi_circle_generate_points(e, this, Ptr::new(local));
+        e.call(0x00de_4af0, &args![this, local]);
         let array = out.addr();
         let segments = e.get(this, HkDisplaySemiCircle::segments);
         let doubled = segments.wrapping_add(e.get(this, HkDisplaySemiCircle::segments));
@@ -225,7 +226,7 @@ pub fn hk_display_semi_circle_get_wireframe_geometry(
 pub fn hk_display_semi_circle_build_geometry(e: &mut Engine, this: Ptr<HkDisplaySemiCircle>) {
     let block = allocate_geometry_block(e);
     e.set(this, HkDisplaySemiCircle::geometry, Ptr::new(block));
-    hk_display_semi_circle_generate_points(e, this, Ptr::new(block));
+    e.call(0x00de_4af0, &args![this, block]);
     let geometry = e.get(this, HkDisplaySemiCircle::geometry).addr();
     let allocator = router_allocator(e);
     if e.mem.u32(geometry + 4) == e.mem.u32(geometry + 8) & 0x3fff_ffff {

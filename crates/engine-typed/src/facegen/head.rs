@@ -47,6 +47,7 @@
 use crate::forms;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::x87::{
     fistp_chop, fistp_chop64, x87_add, x87_load32, x87_m32, x87_mul, x87_quiet_bits, x87_store32,
     x87_sub,
@@ -81,9 +82,9 @@ const NI_POINTER_ASSIGN: u32 = 0x0066_b0d0;
 /// `0049ec60`; the iterator's stride word; the geometry's vertex count.
 const MORPH_EXTRA_DATA: u32 = 0x0065_3430;
 const GEOMETRY_DATA_MARK_AS_CHANGED: u32 = 0x00a6_7090;
-const ITERATOR_STRIDE_WORD: u32 = 0x0071_7e50;
 /// `0.0` (`double`).
 const ZERO: u32 = 0x0101_2060;
+/// The iterator's constructor step (`0065db40`, what `0065cf90` calls).
 /// The coordinates' texture morph count (`009611e0`), the "texture coordinates" message and its
 /// printer, `fr2Assert` and the model's source file name.
 const COORD_TEXTURE_COUNT: u32 = 0x0096_11e0;
@@ -374,7 +375,7 @@ fn single_step(offset: i16, weight: f32, word: u32) -> (u32, bool) {
 #[inline(always)]
 fn double_step(offset: i16, weight: f64, word: u32) -> (u32, bool) {
     let coordinate = f32::from_bits(word);
-    let sum = f64::from(offset) * weight + f64::from(coordinate);
+    let sum = (x87_step(f64::from(offset)) * weight + f64::from(coordinate)).value();
     (x87_store32(sum), !coordinate.is_nan())
 }
 
@@ -482,7 +483,11 @@ pub fn apply_coordinates(
                 )
             );
             // The word the iterator answers is kept in a local nothing reads.
-            let word = e.call(ITERATOR_STRIDE_WORD, &args![iterator]).u32();
+            let word = engine_core::typed_call!(
+                engine_core::typed::shared::FAMILY,
+                0x0071_7e50,
+                engine_core::typed::shared::address_plus_4(e, iterator)
+            );
             let _stride = e.mem.u32(word);
             vertices = pointer_get(e, iterator);
         }
@@ -1206,13 +1211,13 @@ fn scaled_sums(sums: &[i32], factor: f64, out: &mut [u32]) -> usize {
     }
     if control & 0x0300 != 0 {
         for (value, &sum) in out.iter_mut().zip(sums) {
-            *value = x87_store32(f64::from(sum) * factor);
+            *value = x87_store32((x87_step(f64::from(sum)) * factor).value());
         }
         return 0;
     }
     let mut helped = 0;
     for (value, &sum) in out.iter_mut().zip(sums) {
-        let bits = x87_store32(f64::from(sum) * factor);
+        let bits = x87_store32((x87_step(f64::from(sum)) * factor).value());
         *value = if (sum.unsigned_abs() < 1 << 29) & normal_or_zero(f32::from_bits(bits)) {
             bits
         } else {
@@ -1392,9 +1397,9 @@ const TEXTURE_PREFERENCES: u32 = 0x011a_9598;
 #[inline]
 fn float_floor(sse2: bool, value: f32) -> f64 {
     let mut truncated = f32::from_bits(x87_store32(f64::from(ftol_body(sse2, f64::from(value)))));
-    let difference = f64::from(value) - f64::from(truncated);
+    let difference = (x87_step(f64::from(value)) - f64::from(truncated)).value();
     if !(difference >= 0.0) {
-        truncated = f32::from_bits(x87_store32(f64::from(truncated) - 1.0));
+        truncated = f32::from_bits(x87_store32((x87_step(f64::from(truncated)) - 1.0).value()));
     }
     f64::from(truncated)
 }

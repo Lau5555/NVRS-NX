@@ -5146,6 +5146,7 @@ fn world_check_proxy_support() {
     .inputs(&[Input::Of(&[0])])
     .max_calls(4096)
     .setup(|e, _| prepare_proxy_checks_the_support_without_the_collector(e))
+    .goes_by_address(&[0x00d2_4360])
     .run()
     .assert_same();
 }
@@ -5185,6 +5186,7 @@ fn world_hkp_character_proxy_check_support_with_collector() {
         1 => prepare_proxy_checks_the_support_with_a_collector(e, 1),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x00d2_4360])
     .run()
     .assert_same();
 }
@@ -5624,6 +5626,7 @@ fn world_nearest_ray_hit() {
             17 => prepare_ray_test_visits_the_children(e, 1),
             _ => unreachable!(),
         })
+        .goes_by_address(&[0x0056_df80])
         .run()
         .assert_same();
 }
@@ -5772,6 +5775,7 @@ fn world_set_filter_layer() {
         1 => prepare_filter_word_low_bits_are_replaced(e, 1),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0062_6cb0])
     .run()
     .assert_same();
 }
@@ -6283,6 +6287,7 @@ fn world_bhk_world_get_viewer_strings() {
     .max_calls(4096)
     .setup(|e, _| prepare_viewer_strings_append_the_flags_and_counters_in_order(e))
     .goes_by_address(&[0x00a7_d330, 0x00a7_d370, 0x00a7_d510])
+    .goes_by_address(&[0x0096_ad30])
     .run()
     .assert_same();
 }
@@ -6607,7 +6612,7 @@ fn world_bhk_world_init_system() {
             1 => prepare_init_system_builds_the_havok_system_once(e, 1),
             _ => unreachable!(),
         })
-        .goes_by_address(&[0x00a6_4900])
+        .goes_by_address(&[0x00cd_0a60, 0x00a6_4900])
         .run()
         .assert_same();
 }
@@ -6638,7 +6643,6 @@ fn world_initialize_proxy() {
         world_queries::initialize_proxy(Ptr<HkpCharacterProxy>, Ptr)
     ))
     .goes_by_address(WORLD_CALLS)
-    .translation_calls_plainly(&[0x00ca_c920])
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0])])
     .max_calls(4096)
@@ -6693,6 +6697,7 @@ fn world_bhk_world_scale_solver_info() {
 _=>unreachable!(),
 }
     })
+    .goes_by_address(&[0x00cb_fef0])
     .run()
     .assert_same();
 }

@@ -14,6 +14,7 @@ use crate::dispatch::tile;
 use crate::{crt, dispatch};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::x87::{fistp_chop64, x87_quiet};
 use engine_core::{args, typed_call, Engine};
 
@@ -74,33 +75,11 @@ const HOLD_TRAIT_NAME: u32 = 0x0107_3474;
 /// The callees by address.
 const PROCESS_OF: u32 = 0x008d_6f30;
 const UPDATE_COMPASS: u32 = 0x0077_9070;
-const HUD_TILES_UPDATE: u32 = 0x0077_da60;
-const WEAPON_UPDATE: u32 = 0x0077_21c0;
-const BARS_UPDATE: u32 = 0x0077_e750;
-const LATE_UPDATE: u32 = 0x0077_f700;
-const SCREEN_WIDTH: u32 = 0x0071_5da0;
-const SCREEN_RIGHT: u32 = 0x0071_5d40;
-const COMPASS_WIDTH: u32 = 0x0071_77c0;
-const SET_TRAIT_TIME: u32 = 0x0071_5c60;
 const SNEAKING: u32 = 0x0049_97b0;
-const UPDATE_SNEAK: u32 = 0x0077_32d0;
-const AMMO_UPDATE: u32 = 0x0077_a650;
-const HOTKEYS_UPDATE: u32 = 0x0077_c4e0;
-const RADIATION_UPDATE: u32 = 0x0077_4090;
 const STATUS_MODE: u32 = 0x004d_1360;
-const STATUS_MODE_UI: u32 = 0x0077_39f0;
-const HEADING_BETWEEN: u32 = 0x0077_2840;
-const SET_ENEMY_ACTOR: u32 = 0x0077_3190;
-const SET_INFO_FOR_REF: u32 = 0x0077_5a00;
 const SHOWS_HEALTH: u32 = 0x0049_3bb0;
-const UPDATE_ENEMY_HEALTH: u32 = 0x0077_01e0;
-const OBJECTIVES_DONE: u32 = 0x0077_f500;
-const KILL_OBJECTIVES: u32 = 0x0077_f5e0;
 const LIST_EMPTY: u32 = 0x0076_b610;
 const FREE: u32 = 0x0040_1030;
-const NEXT_SUBTITLE: u32 = 0x0077_5230;
-const LIST_COUNT: u32 = 0x005a_e380;
-const HIDE_MESSAGE: u32 = 0x0077_56e0;
 
 /// JIP LN NVSE's places in the update: H21 at the HUD tiles' update (`0x7704AE`, a fix row), O14
 /// at the sneak test (`0x770B0E`, `bSneakBoundingBoxFix`) and G10 at the corner message's display
@@ -191,7 +170,7 @@ fn float_setting(e: &mut Engine, at: u32) -> f32 {
 /// The HUD opacity times 255 (`FLD; FMUL double; FSTP float`).
 fn opacity_alpha(e: &mut Engine) -> f32 {
     let opacity = float_setting(e, HUD_OPACITY);
-    narrow(f64::from(opacity) * global_f64(e, TWO_FIFTY_FIVE))
+    narrow((x87_step(f64::from(opacity)) * global_f64(e, TWO_FIFTY_FIVE)).value())
 }
 
 /// `_ftol2` of a double the exe has on the x87 stack (an `ST0` answer of a settings getter).
@@ -220,7 +199,14 @@ fn hud_tiles_update(e: &mut Engine, this: u32) {
     if e.jip_patches() & engine_core::extend::jip_patches::FIXES != 0 {
         e.site(JIP_ORPHANED_TILES, &[this]);
     }
-    e.call(HUD_TILES_UPDATE, &args![this]);
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0077_da60,
+        crate::interface::hud_main_menu::hud_main_menu_update_hotkeys_wheel(
+            e,
+            crate::word_as(this)
+        )
+    );
 }
 
 // Typed from 00770430
@@ -246,9 +232,21 @@ pub fn do_idle(e: &mut Engine, this: Ptr) {
         &args![scene, landmarks, objectives, ticks_pool],
     );
     hud_tiles_update(e, this);
-    e.call(WEAPON_UPDATE, &args![this]);
-    e.call(BARS_UPDATE, &args![this]);
-    e.call(LATE_UPDATE, &args![this]);
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0077_21c0,
+        crate::interface::hud_main_menu::fn_007721c0(e, crate::word_as(this))
+    );
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0077_e750,
+        crate::interface::hud_main_menu::fn_0077e750(e, crate::word_as(this))
+    );
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0077_f700,
+        crate::interface::hud_main_menu::fn_0077f700(e, crate::word_as(this))
+    );
     let guard = e.mem.u32(LAST_TICK_GUARD);
     if guard & 1 == 0 {
         e.mem.set_u32(LAST_TICK_GUARD, guard | 1);
@@ -275,13 +273,39 @@ pub fn do_idle(e: &mut Engine, this: Ptr) {
     geometry(e, this);
     fades(e);
     if !matches!(e.mem.u32(hud(e) + 0x1c4), 0x12 | 0x13) {
-        e.call(AMMO_UPDATE, &args![this]);
+        engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0077_a650,
+            crate::interface::hud_main_menu::hud_main_menu_update_quest_text(
+                e,
+                crate::word_as(this)
+            )
+        );
     }
-    e.call(HOTKEYS_UPDATE, &args![this]);
-    e.call(RADIATION_UPDATE, &args![this]);
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0077_c4e0,
+        crate::interface::hud_main_menu::hud_main_menu_update_xp_meter(e, crate::word_as(this))
+    );
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0077_4090,
+        crate::interface::hud_main_menu::hud_main_menu_update_radiation_meter(
+            e,
+            crate::word_as(this)
+        )
+    );
     let me = player(e);
     let status = e.call(STATUS_MODE, &args![me]).u8() != 0;
-    e.call(STATUS_MODE_UI, &args![this, status]);
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0077_39f0,
+        crate::interface::hud_main_menu::hud_main_menu_update_status_mode_ui(
+            e,
+            crate::word_as(this),
+            crate::word_as(status)
+        )
+    );
     target(e, this);
     quests(e, this);
     messages(e, this);
@@ -292,11 +316,25 @@ pub fn do_idle(e: &mut Engine, this: Ptr) {
 /// The two lower bars (+0x118, +0x114) placed by the screen's width, the compass's width and the
 /// safe inset; the action points and health values; the experience; the damage tiles' alpha.
 fn geometry(e: &mut Engine, this: u32) {
-    let width = e.call(SCREEN_WIDTH, &args![]).f64();
+    let width = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0071_5da0,
+        crate::interface::interface_manager::fn_00715da0(e)
+    ))
+    .f64();
     let width = to_int(e, width);
-    let right = e.call(SCREEN_RIGHT, &args![]).f64();
+    let right = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0071_5d40,
+        crate::interface::interface_manager::interface_manager_get_screen_width(e)
+    ))
+    .f64();
     let right = to_int(e, right);
-    let compass = e.call(COMPASS_WIDTH, &args![]).f64();
+    let compass = engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0071_77c0,
+        crate::interface::interface_manager_p2::fn_007177c0(e)
+    );
     let compass = to_int(e, compass);
     let inset = typed_call!(
         crate::interface::FAMILY,
@@ -310,19 +348,29 @@ fn geometry(e: &mut Engine, this: u32) {
     let lower = hud_tile(e, 0x118);
     let current = get_float(e, lower, WIDTH);
     let lower = hud_tile(e, 0x118);
-    set_float(e, lower, WIDTH_SET, narrow(span - f64::from(current)));
+    set_float(
+        e,
+        lower,
+        WIDTH_SET,
+        narrow((x87_step(span) - f64::from(current)).value()),
+    );
     let upper = hud_tile(e, 0x114);
     let current_x = get_float(e, upper, ABSOLUTE_X);
     // 007706c7..007706d0: FSUBR float, FADD double, FSTP float (each at 24 bits).
     let left = f64::from(right.wrapping_sub(compass.wrapping_mul(2)));
-    let moved = narrow(left - f64::from(current_x));
-    let x = narrow(f64::from(moved) + global_f64(e, BAR_ADJUSTMENT));
+    let moved = narrow((x87_step(left) - f64::from(current_x)).value());
+    let x = narrow((x87_step(f64::from(moved)) + global_f64(e, BAR_ADJUSTMENT)).value());
     let upper = hud_tile(e, 0x114);
     set_float(e, upper, X, x);
     let upper = hud_tile(e, 0x114);
     let current = get_float(e, upper, WIDTH);
     let upper = hud_tile(e, 0x114);
-    set_float(e, upper, WIDTH_SET, narrow(span - f64::from(current)));
+    set_float(
+        e,
+        upper,
+        WIDTH_SET,
+        narrow((x87_step(span) - f64::from(current)).value()),
+    );
     for offset in [0x118, 0x114] {
         let tile = hud_tile(e, offset);
         engine_core::typed_call!(
@@ -369,7 +417,9 @@ fn fades(e: &mut Engine) {
             let now = ticks(e, TIMER);
             let tile = hud_tile(e, offset);
             let start = get_float(e, tile, FADE_START);
-            if f64::from(now) - f64::from(start) > global_f64(e, SUBTITLE_TIMEOUT) {
+            if (x87_step(f64::from(now)) - f64::from(start)).value()
+                > global_f64(e, SUBTITLE_TIMEOUT)
+            {
                 let alpha = if from_setting {
                     opacity_alpha(e)
                 } else {
@@ -403,7 +453,16 @@ fn fades(e: &mut Engine) {
                 start_fade(e, tile, 0.0, alpha, duration);
                 let now = ticks(e, TIMER);
                 let tile = hud_tile(e, 0x64);
-                e.call(SET_TRAIT_TIME, &args![tile, FADE_START, now]);
+                engine_core::typed_call!(
+                    crate::interface::FAMILY,
+                    0x0071_5c60,
+                    crate::interface::interface_manager::fn_00715c60(
+                        e,
+                        crate::word_as(tile),
+                        crate::word_as(FADE_START),
+                        crate::word_as(now)
+                    )
+                );
                 let hold = u32::from_ne_bytes(
                     engine_core::typed_call!(
                         crate::dispatch::FAMILY,
@@ -431,7 +490,11 @@ fn fades(e: &mut Engine) {
     };
     if sneaking {
         let menu = hud(e);
-        e.call(UPDATE_SNEAK, &args![menu]);
+        engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0077_32d0,
+            crate::interface::hud_main_menu::hud_main_menu_update_sneak(e, crate::word_as(menu))
+        );
     } else if f64::from(alpha_of(e, 0x88)) > global_f64(e, ZERO) && fade_finished(e, 0x88) {
         let duration = x87_quiet(e.mem.f32(SNEAK_FADE_DURATION));
         let alpha = alpha_of(e, 0x88);
@@ -468,14 +531,22 @@ fn target(e: &mut Engine, this: u32) {
     }
     let me = player(e);
     let heading = e.vcall(me, 0x2bc, &args![0u32]).f64();
-    let heading = narrow(heading * global_f64(e, DEGREES_PER_RADIAN));
+    let heading = narrow((x87_step(heading) * global_f64(e, DEGREES_PER_RADIAN)).value());
     let mut target_heading = 0.0f32;
     let enemy = e.mem.u32(this + 0x21c);
     if enemy != 0 {
         let to = e.vcall(enemy, 0x1f4, &args![]).u32();
         let me = player(e);
         let from = e.vcall(me, 0x1f4, &args![]).u32();
-        target_heading = narrow(e.call(HEADING_BETWEEN, &args![from, to]).f64());
+        target_heading = narrow(engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0077_2840,
+            crate::interface::hud_main_menu::hud_main_menu_heading_between_locations(
+                e,
+                crate::word_as(from),
+                crate::word_as(to)
+            )
+        ));
     }
     let now = ticks(e, this + 0x224);
     let elapsed = now.wrapping_sub(e.mem.u32(this + 0x244));
@@ -484,7 +555,7 @@ fn target(e: &mut Engine, this: u32) {
     let close_enough = if elapsed <= timeout {
         true
     } else {
-        let difference = narrow(f64::from(heading) - f64::from(target_heading));
+        let difference = narrow((x87_step(f64::from(heading)) - f64::from(target_heading)).value());
         let angle = abs(e, difference);
         f64::from(angle) < global_f64(e, HEADING_TOLERANCE)
     };
@@ -501,7 +572,14 @@ fn target(e: &mut Engine, this: u32) {
             if e.vcall(actor, 0x22c, &args![0u32]).u8() == 0 {
                 show_enemy = true;
                 let actor = e.mem.u32(MODE_ACTOR);
-                e.call(SET_ENEMY_ACTOR, &args![actor]);
+                engine_core::typed_call!(
+                    crate::interface::FAMILY,
+                    0x0077_3190,
+                    crate::interface::hud_main_menu::hud_main_menu_set_enemy_actor(
+                        e,
+                        crate::word_as(actor)
+                    )
+                );
             }
         }
     } else {
@@ -528,7 +606,16 @@ fn target(e: &mut Engine, this: u32) {
         if show_ref {
             show_enemy = true;
             let last = e.mem.u32(this + 0x1b8);
-            e.call(SET_INFO_FOR_REF, &args![last, 0u32, 1u32]);
+            engine_core::typed_call!(
+                crate::interface::FAMILY,
+                0x0077_5a00,
+                crate::interface::hud_main_menu::hud_main_menu_set_info_for_ref(
+                    e,
+                    crate::word_as(last),
+                    crate::word_as(0u32),
+                    crate::word_as(1u32)
+                )
+            );
         } else {
             let tile = hud_tile(e, 0x120);
             let state = get_float(e, tile, TARGET_STATE);
@@ -610,7 +697,15 @@ fn target(e: &mut Engine, this: u32) {
             ) == 4;
         if shows {
             let enemy = e.mem.u32(this + 0x21c);
-            e.call(UPDATE_ENEMY_HEALTH, &args![this, enemy]);
+            engine_core::typed_call!(
+                crate::interface::FAMILY,
+                0x0077_01e0,
+                crate::interface::hud_main_menu::hud_main_menu_update_enemy_health(
+                    e,
+                    crate::word_as(this),
+                    crate::word_as(enemy)
+                )
+            );
         }
     }
     let last = e.mem.u32(this + 0x1b8);
@@ -632,7 +727,16 @@ fn target(e: &mut Engine, this: u32) {
             .u8();
             e.mem.set_u8(LAST_OBJECT_STATE, current);
             let last = e.mem.u32(this + 0x1b8);
-            e.call(SET_INFO_FOR_REF, &args![last, 0u32, 1u32]);
+            engine_core::typed_call!(
+                crate::interface::FAMILY,
+                0x0077_5a00,
+                crate::interface::hud_main_menu::hud_main_menu_set_info_for_ref(
+                    e,
+                    crate::word_as(last),
+                    crate::word_as(0u32),
+                    crate::word_as(1u32)
+                )
+            );
         }
     }
 }
@@ -689,8 +793,19 @@ fn quests(e: &mut Engine, this: u32) {
         e.mem.set_u8(this + 0x254, 0);
     }
     if e.mem.u8(this + 0x254) != 0 {
-        e.call(OBJECTIVES_DONE, &args![this]);
-        e.call(KILL_OBJECTIVES, &args![this]);
+        engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0077_f500,
+            crate::interface::hud_main_menu::hud_main_menu_kill_quest_name(e, crate::word_as(this))
+        );
+        engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0077_f5e0,
+            crate::interface::hud_main_menu::hud_main_menu_kill_quest_objectives(
+                e,
+                crate::word_as(this)
+            )
+        );
         e.mem.set_u8(this + 0x254, 0);
         return;
     }
@@ -748,7 +863,12 @@ fn quests(e: &mut Engine, this: u32) {
         }
     }
     if e.mem.u32(this + 0x1a8) == 0 {
-        let text = e.call(NEXT_SUBTITLE, &args![this]).u32();
+        let text = engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0077_5230,
+            crate::interface::hud_main_menu::fn_00775230(e, crate::word_as(this))
+        )
+        .addr();
         e.mem.set_u32(this + 0x1a8, text);
         if e.mem.u32(this + 0x1a8) != 0 {
             let text = e.mem.u32(this + 0x1a8);
@@ -763,7 +883,15 @@ fn quests(e: &mut Engine, this: u32) {
 /// The corner messages (+0x18C): faded in when their tiles are clear; the first one hidden once its
 /// display time has passed.
 fn messages(e: &mut Engine, this: u32) {
-    if e.call(LIST_COUNT, &args![this + 0x18c]).u32() == 0 || !visible(e, 0x134) {
+    if engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x005a_e380,
+        crate::ai::vats::vats_get_count(e, crate::word_as(this + 0x18c))
+    ))
+    .u32()
+        == 0
+        || !visible(e, 0x134)
+    {
         return;
     }
     if f64::from(alpha_of(e, 0x94)) == global_f64(e, ZERO) {
@@ -793,7 +921,14 @@ fn messages(e: &mut Engine, this: u32) {
         };
         let duration = seconds_to_ms(e, e.mem.f32(message + text + 0x208));
         if duration <= f64::from(elapsed) {
-            e.call(HIDE_MESSAGE, &args![this]);
+            engine_core::typed_call!(
+                crate::interface::FAMILY,
+                0x0077_56e0,
+                crate::interface::hud_main_menu::hud_main_menu_hide_message(
+                    e,
+                    crate::word_as(this)
+                )
+            );
         }
     }
 }

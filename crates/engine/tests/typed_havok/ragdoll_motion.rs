@@ -5898,6 +5898,7 @@ fn motion_tree_mass_centre() {
         0x00c8_e940,
         ragdoll_motion::tree_mass_centre(Ptr, Ptr, Ptr)
     ))
+    .goes_by_address(&[0x0062_ab20])
     .goes_by_address(MOTION_CALLS)
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1])])
@@ -6292,7 +6293,6 @@ fn motion_save_binary() {
     ))
     .goes_by_address(&[0x00c9_d530])
     .goes_by_address(MOTION_CALLS)
-    .translation_calls_plainly(&[0x00c8_d0d0])
     .inputs(&[Input::Of(&[0, 1])])
     .max_calls(4096)
     .setup(|e, c: &Case| match c.word(0) {
@@ -6300,6 +6300,7 @@ fn motion_save_binary() {
         1 => prepare_save_binary_writes_the_counts_and_swaps_the_cinfo_around_the_base(e, 1),
         _ => unreachable!(),
     })
+    .translation_calls_plainly(&[0x00c8_d0d0])
     .run()
     .assert_same();
 }
@@ -6430,6 +6431,7 @@ fn motion_load_binary() {
         0x00c8_ea30,
         ragdoll_motion::load_binary(Ptr<BhkRigidBody>, u32)
     ))
+    .goes_by_address(&[0x0062_ab20])
     .goes_by_address(&[0x00c9_d4f0])
     .goes_by_address(MOTION_CALLS)
     .control_words(ROUNDING_BY_THREAD)
@@ -6463,6 +6465,7 @@ fn motion_copy_cinfo() {
         _ => unreachable!(),
     })
     .goes_by_address(&[0x00c8_cd20])
+    .goes_by_address(&[0x00c8_6430])
     .run()
     .assert_same();
 }
@@ -6509,6 +6512,7 @@ fn motion_accumulate_mass_centre() {
         0x00c8_e800,
         ragdoll_motion::accumulate_mass_centre(Ptr, Ptr, Ptr)
     ))
+    .goes_by_address(&[0x0062_ab20])
     .goes_by_address(MOTION_CALLS)
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1])])
@@ -6708,6 +6712,7 @@ fn motion_do_grab_ik() {
             5 => prepare_do_grab_ik_only_steps_the_active_entries(e, 1),
             _ => unreachable!(),
         })
+        .goes_by_address(&[0x00cd_bae0])
         .run()
         .assert_same();
 }
@@ -6925,7 +6930,6 @@ fn motion_get_viewer_strings() {
         ragdoll_motion::get_viewer_strings(Ptr<BhkRigidBody>, Ptr)
     ))
     .goes_by_address(MOTION_CALLS)
-    .translation_calls_plainly(&[0x00c8_d0d0])
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0])])
     .max_calls(4096)
@@ -6938,6 +6942,7 @@ fn motion_get_viewer_strings() {
         0x00c9_d6b0,
     ])
     .goes_by_address(&[0x00c8_ee20, 0x00c8_d4a0])
+    .translation_calls_plainly(&[0x00c8_d0d0])
     .run()
     .assert_same();
 }
@@ -7069,7 +7074,6 @@ fn motion_initialize_controller() {
         ragdoll_motion::initialize_controller(Ptr, u32, u32)
     ))
     .goes_by_address(MOTION_CALLS)
-    .translation_calls_plainly(&[0x00c7_4910])
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
     .max_calls(4096)

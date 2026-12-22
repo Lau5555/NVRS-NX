@@ -51,9 +51,6 @@ const STREAM_OLD_FLAGS: u32 = 0x286;
 const BINARY_STREAM_POSITION: u32 = 0x4;
 const BINARY_STREAM_READ: u32 = 0x8;
 const BINARY_STREAM_WRITE: u32 = 0xc;
-/// `NiGetViewerString` (`00a7d330`, cdecl) and the viewer-string array's resize (`0096ad30`)
-/// and `SetAt` (`0096ae90`).
-const VIEWER_STRINGS_GROW: u32 = 0x0096_ad30;
 const VIEWER_STRINGS_SET_AT: u32 = 0x0096_ae90;
 /// `Update`'s constants: the smallest squared distance that turns the target (`01017d00`),
 /// the bounds of a direction's z near +1 (`01098c00` float, `01098bf8` double), the up
@@ -542,7 +539,15 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     let size = u32::from(e.mem.u16(strings + 0xa));
     if size >= u32::from(e.mem.u16(strings + 8)) {
         let step = u32::from(e.mem.u16(strings + 0xe));
-        e.call(VIEWER_STRINGS_GROW, &args![strings, step + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step + size)
+            )
+        );
     }
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), text);

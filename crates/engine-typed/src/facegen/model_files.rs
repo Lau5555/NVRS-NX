@@ -49,9 +49,6 @@ const HAIR_MORPH_APPLY: u32 = 0x0066_2460;
 const ZERO: u32 = 0x0101_2060;
 const SPRINTF_S: u32 = 0x0040_6d00;
 const STRCAT: u32 = 0x00ec_6380;
-/// `BSStringT`: its constructor, destructor, set (`thiscall`: text, 0) and format (cdecl: string,
-/// format, words).
-const STRING_FORMAT: u32 = 0x0040_6f60;
 /// The file name's split (cdecl: path, the two parts) and the archive look-up (cdecl: a flag, the
 /// two parts, the path).
 const SPLIT_PATH: u32 = 0x00af_d270;
@@ -95,7 +92,6 @@ const MODEL_LOADER: u32 = 0x011c_3b3c;
 /// `0048e6c0`, cdecl: name, buffer).
 const TEXTURES_FOLDER: u32 = 0x0101_d7fc;
 const DEFAULT_EYES: u32 = 0x0106_5804;
-const HEAD_PART_TEXTURE: u32 = 0x0060_4310;
 /// The vector's base constructor (`thiscall`: the allocator word) and destructor; the length
 /// error (none); the allocator's deallocation (`thiscall`: block, count); the iterator category
 /// (`thiscall` on the first word: the two words); `_invalid_parameter_noinfo`.
@@ -418,7 +414,7 @@ pub fn nearest_detail_file(e: &mut Engine, result: u32, sex: i32, age: u8, name:
         }
         e.mem.set_u8(dot, 0);
         let letter = u32::from(if sex == 1 { b'F' } else { b'M' });
-        e.call(STRING_FORMAT, &args![result, DETAIL_DDX, stem, letter, age]);
+        engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![result, DETAIL_DDX, stem, letter, age]); words result, DETAIL_DDX, stem, letter, age);
         e.with_stack(0x14, |e, parts| {
             let directory = parts.addr();
             let file = directory + 0xc;
@@ -435,7 +431,7 @@ pub fn nearest_detail_file(e: &mut Engine, result: u32, sex: i32, age: u8, name:
             }
             age = (age / 10) * 10;
             loop {
-                e.call(STRING_FORMAT, &args![result, DETAIL_DDS, stem, letter, age]);
+                engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![result, DETAIL_DDS, stem, letter, age]); words result, DETAIL_DDS, stem, letter, age);
                 let text = held(e, result);
                 if e.call(FILE_EXISTS, &args![1u32, directory, file, text])
                     .u32()
@@ -591,7 +587,7 @@ pub fn low_lod_file(e: &mut Engine, out: u32, name: u32) -> u32 {
                         )
                     );
                     let text = held(e, out);
-                    e.call(STRING_FORMAT, &args![string, MESHES_FORMAT, text]);
+                    engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![string, MESHES_FORMAT, text]); words string, MESHES_FORMAT, text);
                     typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, first_word));
                     typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, second_word));
                     let path = held(e, string);
@@ -961,9 +957,17 @@ fn queue_from_data(e: &mut Engine, npc: u32, data: u32, a2: u32, a3: u32) {
             );
         }
 
-        if e.call(HEAD_PART_TEXTURE, &args![npc, 0u32, head_buffer, 0x104u32])
-            .bool()
-        {
+        if engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0060_4310,
+            crate::forms::npc::tesnpc_get_head_part_mod_texture_file_name(
+                e,
+                crate::word_as(npc),
+                crate::word_as(0u32),
+                crate::word_as(head_buffer),
+                crate::word_as(0x104u32)
+            )
+        ) {
             queue_texture(e, head_buffer, a2, a3);
         }
 

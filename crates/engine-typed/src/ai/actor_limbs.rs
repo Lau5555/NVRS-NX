@@ -211,7 +211,7 @@ fn compose_into(e: &mut Engine, this: u32, out: u32, other: u32, into: u32) {
     copy_words(e, composed, into, 13);
 }
 
-fn copy_words(e: &mut Engine, from: u32, to: u32, count: u32) {
+pub(crate) fn copy_words(e: &mut Engine, from: u32, to: u32, count: u32) {
     for word in 0..count {
         let value = e.mem.u32(from + 4 * word);
         e.mem.set_u32(to + 4 * word, value);
@@ -263,7 +263,16 @@ fn add_limb_velocity(e: &mut Engine, bound_owner: u32, node: u32, locals: [u32; 
         0x0045_bb20,
         dispatch::math::times(e, Ptr::new(direction), Ptr::new(velocity), factor)
     );
-    e.call(0x0062_b8d0, &args![node, velocity, 0u32]);
+    engine_core::typed_call!(
+        crate::env::FAMILY,
+        0x0062_b8d0,
+        crate::env::velocity::change_linear(
+            e,
+            crate::word_as(node),
+            crate::word_as(velocity),
+            false
+        )
+    );
 }
 
 /// The flags of [`limb_piece`]: hide only (the model of the body part instead of a clone), the
@@ -345,7 +354,12 @@ fn piece_in_frame(
         0x00ec_43fb,
         crt::rtti::rt_dyn_cast(e, form, 0, CAST_SOURCE, CAST_TARGET, 0)
     );
-    let humanoid = cast != 0 && e.call(0x005f_bf20, &args![cast]).bool();
+    let humanoid = cast != 0
+        && engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x005f_bf20,
+            crate::forms::creature::is_humanoid(e, crate::word_as(cast))
+        );
     if humanoid || e.vcall(this, 0x218, &args![]).bool() {
         let setting = typed_call!(
             game_update::FAMILY,
@@ -793,7 +807,29 @@ fn explosion_and_debris(e: &mut Engine, this: u32, part_data: u32, transform: u3
         for word in 0..9 {
             words.push(e.mem.u32(transform + 4 * word));
         }
-        e.call(0x009a_c9c0, &words);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x009a_c9c0,
+            crate::ai::explosion::fn_009ac9c0(
+                e,
+                crate::word_as(words[0]),
+                crate::word_as(words[1]),
+                crate::word_as(words[2]),
+                crate::word_as(words[3]),
+                crate::word_as(words[4]),
+                crate::word_as(words[5]),
+                crate::word_as(words[6]),
+                crate::word_as(words[7]),
+                crate::word_as(words[8]),
+                crate::word_as(words[9]),
+                crate::word_as(words[10]),
+                crate::word_as(words[11]),
+                crate::word_as(words[12]),
+                crate::word_as(words[13]),
+                crate::word_as(words[14]),
+                crate::word_as(words[15])
+            )
+        );
     }
     if typed_call!(
         crate::magic::FAMILY,
@@ -820,9 +856,17 @@ fn explosion_and_debris(e: &mut Engine, this: u32, part_data: u32, transform: u3
             0x0040_7840,
             crate::magic::effect_setting::enchant_effect(e, crate::word_as(part_data))
         );
-        e.call(
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
             0x004f_a6f0,
-            &args![object, place, transform + 0x24, u32::from(count), scale],
+            crate::forms::run_004fa1a0::fn_004fa6f0(
+                e,
+                crate::word_as(object),
+                crate::word_as(place),
+                crate::word_as(transform + 0x24),
+                crate::word_as(u32::from(count)),
+                crate::word_as(scale)
+            )
         );
     }
 }
@@ -905,7 +949,31 @@ fn sound_effects(
         words.extend(matrix);
         words.extend(position);
         words.extend_from_slice(&[actor_scale, 7, target]);
-        let created = e.call(0x0068_9210, &words).u32();
+        let created = engine_core::typed_call!(
+            crate::magic::FAMILY,
+            0x0068_9210,
+            crate::magic::temp_effects::bs_temp_effect_particle_create(
+                e,
+                crate::word_as(words[0]),
+                crate::word_as(words[1]),
+                crate::word_as(words[2]),
+                crate::word_as(words[3]),
+                crate::word_as(words[4]),
+                crate::word_as(words[5]),
+                crate::word_as(words[6]),
+                crate::word_as(words[7]),
+                crate::word_as(words[8]),
+                crate::word_as(words[9]),
+                crate::word_as(words[10]),
+                crate::word_as(words[11]),
+                crate::word_as(words[12]),
+                crate::word_as(words[13]),
+                crate::word_as(words[14]),
+                crate::word_as(words[15]),
+                crate::word_as(words[16]),
+                crate::word_as(words[17])
+            )
+        );
         if typed_call!(
             multibound::FAMILY,
             0x0067_33e0,
@@ -1152,7 +1220,7 @@ pub fn hide_dismembered_limb(
                     );
                     e.vcall(world, 0xdc, &args![clone, 1u32]);
                     let skeleton = e.vcall(owner, 0xc, &args![]).u32();
-                    e.call(0x004a_de40, &args![skeleton, clone, 0u32, 0u32]);
+                    engine_core::typed_call!(crate::cell_refs::FAMILY, 0x004a_de40, crate::cell_refs::biped_anim::biped_anim_attach_to_skeleton(e, crate::word_as(skeleton), crate::word_as(clone), crate::word_as(0u32), crate::word_as(0u32)));
                     typed_call!(
                         crate::cell_refs::FAMILY,
                         0x004a_d270,
@@ -1754,7 +1822,11 @@ pub fn fill_bone_array(e: &mut Engine, this: Ptr, node: u32, keep: u8) {
     }
     let count = e.mem.u32(LIMB_BONE_COUNT);
     if count >= LIMB_BONE_CAPACITY {
-        let name = e.call(0x0055_d520, &args![this]).u32();
+        let name = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_d520,
+            crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(this))
+        );
         e.call(
             0x005b_5e40,
             &args![LIMB_BONES_MESSAGE, name, count, LIMB_BONE_CAPACITY],

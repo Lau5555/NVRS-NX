@@ -73,9 +73,6 @@ const TEXT_KEY_LOAD_BINARY: u32 = 0x00a5_78d0;
 const NI_GET_VIEWER_STRING_COUNT: u32 = 0x00a7_d510;
 const NI_GET_VIEWER_STRING_FLOAT: u32 = 0x00a7_d550;
 const NI_GET_VIEWER_STRING_TEXT: u32 = 0x00a7_d5e0;
-/// The viewer-string array's `SetSize` (`0096ad30`) and `SetAt` (`0096ae90`, (index, address of
-/// the string)).
-const STRINGS_SET_SIZE: u32 = 0x0096_ad30;
 const STRINGS_SET_AT: u32 = 0x0096_ae90;
 /// `NiSprintf` (`cdecl`: buffer, size, format, ...), the `char` allocation (`00aa1070`,
 /// `cdecl`, size) and its free (`00aa10f0`, `cdecl`, pointer).
@@ -151,7 +148,15 @@ fn append_string(e: &mut Engine, strings: Ptr, slot: u32, text: u32) {
     e.mem.set_u32(slot, text);
     if index >= u32::from(e.mem.u16(base.wrapping_add(8))) {
         let grow_by = u32::from(e.mem.u16(base.wrapping_add(14)));
-        e.call(STRINGS_SET_SIZE, &args![strings, index + grow_by]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(index + grow_by)
+            )
+        );
     }
     e.call(STRINGS_SET_AT, &args![strings, index, slot]);
 }
@@ -535,7 +540,15 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr<NiTextKeyExtraData>, strings
         let at = u32::from(e.mem.u16(s.wrapping_add(0xa)));
         if at >= u32::from(e.mem.u16(s.wrapping_add(8))) {
             let step = u32::from(e.mem.u16(s.wrapping_add(0xe)));
-            e.call(STRINGS_SET_SIZE, &args![strings, step + at]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x0096_ad30,
+                crate::ai::run_0096ad00::fn_0096ad30(
+                    e,
+                    crate::word_as(strings),
+                    crate::word_as(step + at)
+                )
+            );
         }
         let array = e.mem.u32(s.wrapping_add(4));
         let held = e.mem.u16(s.wrapping_add(0xc));

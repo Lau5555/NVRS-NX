@@ -18,6 +18,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 mod pause_backdrop;
 
@@ -341,7 +342,7 @@ fn highlight_outside(e: &mut Engine, container: Ptr, highlighted: Ptr) -> (bool,
     let above = f64::from(y) < 0.0;
     let y = tile_value(e, highlighted, TRAIT_Y);
     let height = tile_value(e, highlighted, TRAIT_HEIGHT);
-    let bottom = f64::from(height) + f64::from(y);
+    let bottom = (x87_step(f64::from(height)) + f64::from(y)).value();
     let container_height = tile_value(e, container, TRAIT_HEIGHT);
     (above, f64::from(container_height) < bottom)
 }
@@ -1175,7 +1176,7 @@ fn start_menu_create_inner_body(
             e,
             Ptr::new(tile),
             TRAIT_Y,
-            (f64::from(y) + offset) as f32,
+            (x87_step(f64::from(y)) + offset).single(),
             1,
         );
     }
@@ -1210,7 +1211,7 @@ fn start_menu_create_inner_body(
             if e.call(START_MENU_CLASS_GETTER, &args![]).u32() == entry {
                 break;
             }
-            if fn_007cc5f0(e, entry) {
+            if e.call(0x007c_c5f0, &args![entry]).bool() {
                 let tile = e.call(TILE_GET_MENU_BY_CLASS, &args![entry]).u32();
                 if tile != 0 && e.call(TILE_GET_MENU, &args![tile]).u32() != 0 {
                     let menu = e.call(TILE_GET_MENU, &args![tile]).u32();
@@ -2489,9 +2490,9 @@ pub fn start_menu_do_still_down(e: &mut Engine, this: Ptr<StartMenu>, code: i32,
     let manager = e.call(INTERFACE_MANAGER_GETTER, &args![]).u32();
     let width = e.call(MANAGER_WIDTH, &args![manager]).i32();
     let position = e.call(TILE_POSITION_A, &args![tile]).f32();
-    let scaled = (f64::from(width) - f64::from(position)) * scale;
+    let scaled = ((x87_step(f64::from(width)) - f64::from(position)) * scale).value();
     let tile_width = tile_value(e, tile, TRAIT_WIDTH);
-    let ratio = (scaled / f64::from(tile_width)) as f32;
+    let ratio = (x87_step(scaled) / f64::from(tile_width)).single();
     let rounded = e.call(ROUND_FLOAT, &args![ratio]).f64();
     let value = e.call(FLOAT_TO_INT, &args![rounded]).i32();
     let count = e.mem.u32(user_option + 0x20);
@@ -3511,7 +3512,7 @@ fn last_step(e: &Engine, option: Ptr) -> f64 {
 /// slider position as a `float`.
 fn slider_ratio(e: &Engine, option: Ptr) -> f32 {
     let value = f64::from(e.mem.u32(option.addr() + 0x14) as i32);
-    (value / last_step(e, option)) as f32
+    (x87_step(value) / last_step(e, option)).single()
 }
 
 /// `004bd510(scaled, 1.0)` then `_ftol2`: the whole step the slider rounds
@@ -3532,7 +3533,7 @@ fn store_slider_step(e: &mut Engine, option: Ptr, offset: u32, ratio: f32) {
 /// first: `step(float(last * ratio))`.
 fn store_slider_step_f64(e: &mut Engine, option: Ptr, offset: u32, ratio: f64) {
     let last = last_step(e, option);
-    let step = slider_step_index(e, (last * ratio) as f32);
+    let step = slider_step_index(e, (x87_step(last) * ratio).single());
     e.mem.set_u32(option.addr() + offset, step);
 }
 
@@ -3545,12 +3546,12 @@ fn store_slider_steps(e: &mut Engine, option: Ptr, first: f32, second: f32) {
 /// `(value - min) / (max - min)` computed in extended precision and stored
 /// as a `float`.
 fn range_ratio(value: f64, min: f32, max: f32) -> f32 {
-    ((value - f64::from(min)) / (f64::from(max) - f64::from(min))) as f32
+    ((x87_step(value) - f64::from(min)) / (x87_step(f64::from(max)) - f64::from(min))).single()
 }
 
 /// `(max - min) * ratio + min` stored as a `float`.
 fn range_value(min: f32, max: f32, ratio: f32) -> f32 {
-    ((f64::from(max) - f64::from(min)) * f64::from(ratio) + f64::from(min)) as f32
+    ((x87_step(f64::from(max)) - f64::from(min)) * f64::from(ratio) + f64::from(min)).single()
 }
 
 // Translated from 007d0bf0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4126,20 +4127,22 @@ pub fn fn_007d19c0(e: &mut Engine, option: Ptr) {
         let current = e.call(0x007d_1b30, &[]).f32();
         // The difference is stored as a double (FSTP qword), the divisor is
         // formed on the x87 stack.
-        let diff = f64::from(current) - f64::from(setting_float(e, SETTING_MINIMUM_011DAB98));
+        let diff = (x87_step(f64::from(current))
+            - f64::from(setting_float(e, SETTING_MINIMUM_011DAB98)))
+        .value();
         let max = setting_float(e, SETTING_MAXIMUM_011DAB60);
         let min = setting_float(e, SETTING_MINIMUM_011DAB98);
-        let first = (diff / (f64::from(max) - f64::from(min))) as f32;
+        let first = (x87_step(diff) / (x87_step(f64::from(max)) - f64::from(min))).single();
         let last = last_step(e, option);
-        let value = slider_step_index(e, (last * f64::from(first)) as f32);
+        let value = slider_step_index(e, (x87_step(last) * f64::from(first)).single());
         e.mem.set_u32(option.addr() + 0x14, value);
         let min = setting_float(e, SETTING_MINIMUM_011DAB98);
-        let diff = 1.0 - f64::from(min);
+        let diff = (x87_step(1.0) - f64::from(min)).value();
         let max = setting_float(e, SETTING_MAXIMUM_011DAB60);
         let min = setting_float(e, SETTING_MINIMUM_011DAB98);
-        let second = (diff / (f64::from(max) - f64::from(min))) as f32;
+        let second = (x87_step(diff) / (x87_step(f64::from(max)) - f64::from(min))).single();
         let last = last_step(e, option);
-        let default = slider_step_index(e, (last * f64::from(second)) as f32);
+        let default = slider_step_index(e, (x87_step(last) * f64::from(second)).single());
         e.mem.set_u32(option.addr() + 0x18, default);
     }
 }
@@ -4326,7 +4329,7 @@ fn setting_range_slider_with_copies(
         e.mem.set_f32(slot, value);
         e.mem.set_f32(copy, value);
         let extra_slot = e.call(FLOAT_SLOT, &args![extra]).u32();
-        let added = f64::from(value) + f64::from(e.mem.f32(extra_slot));
+        let added = (x87_step(f64::from(value)) + f64::from(e.mem.f32(extra_slot))).value();
         e.mem.set_f32(sum, added as f32);
     } else {
         let current = setting_float(e, setting);
@@ -4546,7 +4549,7 @@ pub fn fn_007d2eb0(e: &mut Engine, option: Ptr) {
         let ratio = slider_ratio(e, option);
         let scale = e.global::<f64>(DOUBLE_SLIDER_SCALE);
         let offset = e.global::<f64>(DOUBLE_SLIDER_OFFSET);
-        let value = f64::from(ratio) * scale + offset;
+        let value = (x87_step(f64::from(ratio)) * scale + offset).value();
         let slot = e.call(FLOAT_SLOT, &args![SETTING_011E0A6C]).u32();
         e.mem.set_f32(slot, value as f32);
     } else {
@@ -4554,7 +4557,7 @@ pub fn fn_007d2eb0(e: &mut Engine, option: Ptr) {
         let current = f64::from(e.mem.f32(slot));
         let scale = e.global::<f64>(DOUBLE_SLIDER_SCALE);
         let offset = e.global::<f64>(DOUBLE_SLIDER_OFFSET);
-        let first = ((current - offset) / scale) as f32;
+        let first = ((x87_step(current) - offset) / scale).single();
         let full = e.global::<f32>(FLOAT_SLIDER_FULL);
         store_slider_steps(e, option, first, full);
     }
@@ -4978,8 +4981,9 @@ pub fn fn_007d3620(e: &mut Engine) {
             if f64::from(threshold) == current {
                 let menu = start_menu_global(e);
                 let threshold = e.get(menu.cast::<StartMenu>(), StartMenu::fSaveLoadThreshold);
-                let position =
-                    f64::from(limit) + f64::from(threshold) - e.global::<f64>(DOUBLE_ONE);
+                let position = (x87_step(f64::from(limit)) + f64::from(threshold)
+                    - e.global::<f64>(DOUBLE_ONE))
+                .value();
                 let index = e.call(FLOAT_TO_INT, &args![position]).i32();
                 e.call(
                     LIST_BOX_FOR_EACH,
@@ -5023,7 +5027,8 @@ pub fn fn_007d3620(e: &mut Engine) {
             if f64::from(threshold) != e.global::<f64>(DOUBLE_ZERO) {
                 let menu = start_menu_global(e);
                 let threshold = e.get(menu.cast::<StartMenu>(), StartMenu::fSaveLoadThreshold);
-                let lowered = f64::from(threshold) - e.global::<f64>(DOUBLE_ONE);
+                let lowered =
+                    (x87_step(f64::from(threshold)) - e.global::<f64>(DOUBLE_ONE)).value();
                 let menu = start_menu_global(e);
                 e.set(
                     menu.cast::<StartMenu>(),

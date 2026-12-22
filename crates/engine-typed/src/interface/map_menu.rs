@@ -42,19 +42,15 @@ use crate::{dispatch, pathing};
 use engine_core::prelude::*;
 use engine_core::typed_call;
 use engine_core::x87::fistp_chop64;
+use engine_core::x87::x87_step;
 
 /// The tile's id trait (`0xfaa`), which the restore hands the menu.
 const TRAIT_ID: i32 = 0xfaa;
 /// The container's trait `007a5a30` sets.
 const TRAIT_FA3: i32 = 0xfa3;
-/// `Tile::SetIntegerValue`-style setter (`00715c60`, thiscall: trait, count) `Filter` gives the
-/// container's `"_num_filtered"` with.
-const TILE_SET_COUNT: u32 = 0x0071_5c60;
 /// `"_current_value"` (the scroll bar's) and `"_SetInCode"`.
 const CURRENT_VALUE_TEXT: u32 = 0x0107_02d8;
 const SET_IN_CODE_TEXT: u32 = 0x0107_0250;
-/// `InterfaceManager::SetCurrentFocusTarget` (thiscall: tile, trait, word) and the trait it takes.
-const SET_FOCUS_TARGET: u32 = 0x0071_5860;
 const TRAIT_FOCUS: u32 = 0xfc3;
 /// The manager's state test the restore leaves early on (cdecl, `AL`).
 const MANAGER_STATE_TEST: u32 = 0x004b_71d0;
@@ -170,7 +166,16 @@ fn filter(
     }
     let num_filtered = e.mem.u32(guard.wrapping_sub(4));
     let container = e.mem.u32(at.wrapping_add(CONTAINER));
-    e.call(TILE_SET_COUNT, &args![container, num_filtered, filtered]);
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0071_5c60,
+        crate::interface::interface_manager::fn_00715c60(
+            e,
+            crate::word_as(container),
+            crate::word_as(num_filtered),
+            crate::word_as(filtered)
+        )
+    );
     template::set_total_list_height_of(e, of, this);
     if kept >= 0 && e.mem.u32(at.wrapping_add(HIGHLIGHTED)) == 0 {
         let tile = e.vcall(at, TILE_AT_SLOT, &args![kept, 0u32]).u32();
@@ -400,16 +405,23 @@ pub fn fn_007a3580(e: &mut Engine, this: Ptr, focus: u8) {
     );
     let count = typed_call!(super::FAMILY, 0x007a_6a50, fn_007a6a50(e, this));
     // The count a whole number (`FILD qword`, its high word zero) less the double 1.0: the float.
-    let last = super::narrow(f64::from(super::bits(count)) - 1.0);
+    let last = super::narrow((x87_step(f64::from(super::bits(count))) - 1.0).value());
     let index = e.mem.f32(at.wrapping_add(SAVED_HIGHLIGHT_INDEX));
     // `0040ebd0` (in place): the last unless it is above the saved index; truncated by `FISTP qword`.
     let chosen = if last > index { index } else { last };
     let chosen = super::bits(super::low_dword_signed(fistp_chop64(f64::from(chosen))));
     let tile = e.vcall(at, TILE_AT_SLOT, &args![chosen, 0u32]).u32();
     let manager = in_place::manager(e);
-    e.call(
-        SET_FOCUS_TARGET,
-        &args![manager, tile, TRAIT_FOCUS, u32::from(focus)],
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0071_5860,
+        crate::interface::interface_manager::interface_manager_set_current_focus_target(
+            e,
+            crate::word_as(manager),
+            crate::word_as(tile),
+            crate::word_as(TRAIT_FOCUS),
+            crate::word_as(u32::from(focus))
+        )
     );
     e.vcall(at, HIGHLIGHT_SLOT, &args![tile]);
     if e.call(MANAGER_STATE_TEST, &[]).bool() {

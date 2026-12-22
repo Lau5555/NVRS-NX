@@ -4,6 +4,7 @@
 
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::{args, typed_call, Engine};
 
 use super::FAMILY;
@@ -23,7 +24,6 @@ const BOX_OVERLAP: u32 = 0x006d_93d0;
 const CELL_IS_INTERIOR: u32 = 0x0042_5fd0;
 const CELL_IS_IN_STATE_SIX: u32 = 0x0045_0ff0;
 const FLOAT_TO_INT: u32 = 0x00ec_62c0;
-const HAVOK_TRANSFORM_BUILD: u32 = 0x0063_2b40;
 const TRANSFORM_DEFAULT: u32 = 0x0047_6a80;
 const VECTOR_CONSTRUCTOR_ITERATOR: u32 = 0x0040_1050;
 const MATRIX_TIMES_POINT: u32 = 0x004b_4500;
@@ -200,8 +200,8 @@ pub fn get_cell_list_for_obstacle(e: &mut Engine, obstacle: u32, cells: u32) -> 
                     );
                     let highest = e.global::<f32>(POSITIVE_FLOAT_MAX);
                     let cell_size = e.global::<f64>(CELL_SIZE_DOUBLE);
-                    let high_y = (e.mem.f32(low + 4) as f64 + cell_size) as f32;
-                    let high_x = (e.mem.f32(low) as f64 + cell_size) as f32;
+                    let high_y = (x87_step(e.mem.f32(low + 4) as f64) + cell_size).single();
+                    let high_x = (x87_step(e.mem.f32(low) as f64) + cell_size).single();
                     typed_call!(
                         leaf::FAMILY,
                         0x0041_6870,
@@ -270,7 +270,8 @@ pub fn overlapping_navmeshes(e: &mut Engine, obstacle: u32, found: u32) -> bool 
                         if bounds_known {
                             let top = e.mem.f32(high + 8);
                             let margin = e.global::<f64>(NAVMESH_TOP_MARGIN_DOUBLE);
-                            e.mem.set_f32(high + 8, (f64::from(top) + margin) as f32);
+                            e.mem
+                                .set_f32(high + 8, (x87_step(f64::from(top)) + margin).single());
                             let data = pointer_get(e, obstacle);
                             let bounds_max = data + AABB_MAX;
                             let data = pointer_get(e, obstacle);
@@ -396,7 +397,7 @@ pub fn prepare_obstacle(e: &mut Engine, data: u32) -> bool {
         let corners_world = at(0x340);
 
         let source = engine_core::typed_call!(crate::scene::FAMILY, 0x004b_4f00, crate::scene::unplaced_a_004::motion_member_at_10(e, crate::word_as(havok_object))).addr();
-        e.call(HAVOK_TRANSFORM_BUILD, &args![transform_source, source]);
+        typed_call!(crate::env::FAMILY, 0x0063_2b40, crate::env::view::copy_transform(e, crate::word_as(transform_source), crate::word_as(source)));
         e.call(TRANSFORM_DEFAULT, &args![transform]);
         e.mem.set_f32(transform_scale, 1.0);
         engine_core::typed_call!(crate::havok::FAMILY, 0x0062_4ad0, crate::havok::unplaced_a_006::hk_to_ni_transform_copy(e, crate::word_as(transform), crate::word_as(transform_source)); registers transform, transform_source);
@@ -607,7 +608,7 @@ pub fn prepare_obstacle(e: &mut Engine, data: u32) -> bool {
                     )
                 );
                 if float_abs(e, remainder) < edge {
-                    let pushed = (f64::from(edge) + f64::from(edge) + f64::from(coordinate)) as f32;
+                    let pushed = (x87_step(f64::from(edge)) + f64::from(edge) + f64::from(coordinate)).single();
                     e.mem.set_f32(world + 4 * axis, pushed);
                     let offset = typed_call!(
                         FAMILY,

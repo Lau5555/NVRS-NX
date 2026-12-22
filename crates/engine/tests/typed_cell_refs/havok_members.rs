@@ -136,11 +136,10 @@ fn world_object(e: &mut Engine, answer: u32) -> u32 {
 }
 
 pub(super) const RIGID_BODY_POST_INIT: u32 = 0x00ff_81bc;
+pub(super) const SHAPE_ITERATOR: u32 = 0x00ff_8210;
 pub(super) const SHAPE_BOUNDS: u32 = 0x00ff_821c;
-const UFLOAT_ASSIGN: u32 = 0x00ca_9360;
 const ADD_REFERENCE: u32 = 0x00c9_0510;
 const REMOVE_REFERENCE: u32 = 0x00c9_05b0;
-const SHAPE_KEY_LIMIT: u32 = 0x00d2_1960;
 
 // These nested maths paths inline helpers also reached at the water entry's own level.
 pub(super) const RIGID_BODY_MATHS: &[u32] = &[0x0056_1730, 0x00ec_6040];
@@ -228,10 +227,10 @@ pub(super) fn install_rigid_body_init(e: &mut Engine) {
         }
     }
 
-    for address in [UFLOAT_ASSIGN, ADD_REFERENCE, REMOVE_REFERENCE] {
+    for address in [ADD_REFERENCE, REMOVE_REFERENCE] {
         e.register(address, nothing);
     }
-    e.register(SHAPE_KEY_LIMIT, |_, _| ret(0));
+    e.register(SHAPE_ITERATOR, |_, _| ret(0));
     e.register(SHAPE_BOUNDS, |e, a| {
         for (offset, value) in [(0, -1.0f32), (0x10, 1.0f32)] {
             for lane in 0..4 {
@@ -246,6 +245,7 @@ fn rigid_body_init_world(e: &mut Engine) {
     install_rigid_body_init(e);
     const PATTERN_SHAPE: u32 = 0x6b6b_6b6b;
     let shape_table = patterned(e, 0x20);
+    e.mem.set_u32(shape_table + 0x10, SHAPE_ITERATOR);
     e.mem.set_u32(shape_table + 0x1c, SHAPE_BOUNDS);
     e.map(PATTERN_SHAPE, 0x20);
     e.mem.set_u32(PATTERN_SHAPE, shape_table);
@@ -265,7 +265,7 @@ fn havok_set_identity_quaternion() {
         0x0056_d250,
         havok_members::set_identity_quaternion(Ptr)
     ))
-    .family(&CELL_REFS)
+    .family_with_doubles(&CELL_REFS)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Of(SEEDS)])
     .setup(|e, case| {
@@ -281,7 +281,7 @@ fn havok_allocate() {
     // Sizes: below 0x10000, at the half-word's top, one past it, and with high bits that the
     // half-word drops.
     Diff::new(entry!(0x0056_d280, havok_members::havok_allocate(u32) -> u32))
-        .family(&CELL_REFS)
+        .family_with_doubles(&CELL_REFS)
         .family_with_doubles(&havok::HAVOK)
         .family(&facegen::FACEGEN)
         .inputs(&[
@@ -326,7 +326,7 @@ fn havok_allocate() {
 #[test]
 fn havok_world_add() {
     Diff::new(entry!(0x0056_d2c0, havok_members::world_add(Ptr, Ptr) -> u8))
-        .family(&CELL_REFS)
+        .family_with_doubles(&CELL_REFS)
         .inputs(&[Input::Of(SEEDS), Input::Flag, Input::Of(ANSWERS)])
         .setup(|e, case| {
             world(e, case.word(0));
@@ -348,7 +348,7 @@ fn havok_world_object_force_add() {
         0x0056_d490,
         havok_members::world_object_force_add(Ptr, u32) -> u32
     ))
-    .family(&CELL_REFS)
+    .family_with_doubles(&CELL_REFS)
     .inputs(&[Input::Of(SEEDS), Input::Of(ANSWERS)])
     .setup(|e, case| {
         world(e, case.word(0));
@@ -376,7 +376,7 @@ fn havok_cinfo_set_position() {
         0x0056_d300,
         havok_members::cinfo_set_position(Ptr, Ptr)
     ))
-    .family(&CELL_REFS)
+    .family_with_doubles(&CELL_REFS)
     .inputs(&[Input::Of(SEEDS)])
     .setup(|e, case| cinfo_and_vector(e, case.word(0)))
     .run()
@@ -389,7 +389,7 @@ fn havok_cinfo_set_rotation() {
         0x0056_d320,
         havok_members::cinfo_set_rotation(Ptr, Ptr)
     ))
-    .family(&CELL_REFS)
+    .family_with_doubles(&CELL_REFS)
     .inputs(&[Input::Of(SEEDS)])
     .setup(|e, case| cinfo_and_vector(e, case.word(0)))
     .run()
@@ -399,7 +399,7 @@ fn havok_cinfo_set_rotation() {
 #[test]
 fn havok_copy_vector4() {
     Diff::new(entry!(0x0056_d340, havok_members::copy_vector4(Ptr, Ptr)))
-        .family(&CELL_REFS)
+        .family_with_doubles(&CELL_REFS)
         .inputs(&[Input::Of(SEEDS)])
         .setup(|e, case| cinfo_and_vector(e, case.word(0)))
         .run()
@@ -413,7 +413,7 @@ fn havok_cinfo_set_byte_d4() {
         0x0056_d360,
         havok_members::cinfo_set_byte_d4(Ptr, u32)
     ))
-    .family(&CELL_REFS)
+    .family_with_doubles(&CELL_REFS)
     .inputs(&[Input::Of(SEEDS), Input::Of(&[5, 2, 0x1234_5603])])
     .setup(|e, case| {
         world(e, case.word(0));
@@ -429,7 +429,7 @@ fn havok_rigid_body_new() {
         0x0056_d380,
         havok_members::rigid_body_new(Ptr, Ptr) -> Ptr
     ))
-    .family(&CELL_REFS)
+    .family_with_doubles(&CELL_REFS)
     .family_with_doubles(&havok::HAVOK)
     .family(&crt::CRT)
     .ignore_calls(RIGID_BODY_MATHS)
@@ -449,7 +449,7 @@ fn havok_rigid_body_new() {
 #[test]
 fn havok_entity_new() {
     Diff::new(entry!(0x0056_d410, havok_members::entity_new(Ptr) -> Ptr))
-        .family(&CELL_REFS)
+        .family_with_doubles(&CELL_REFS)
         .goes_by_address(&[0x004b_5120])
         .inputs(&[Input::Of(SEEDS)])
         .setup(|e, case| {
@@ -466,7 +466,7 @@ fn havok_world_object_new() {
         0x0056_d440,
         havok_members::world_object_new(Ptr) -> Ptr
     ))
-    .family(&CELL_REFS)
+    .family_with_doubles(&CELL_REFS)
     .goes_by_address(&[0x004b_5120])
     .inputs(&[Input::Of(SEEDS)])
     .setup(|e, case| {
@@ -483,7 +483,7 @@ fn havok_collision_object_new() {
         0x0056_d580,
         havok_members::collision_object_new(Ptr, Ptr) -> Ptr
     ))
-    .family(&CELL_REFS)
+    .family_with_doubles(&CELL_REFS)
     .goes_by_address(&[0x00c6_b950])
     .inputs(&[Input::Of(SEEDS), Input::Of(&[0, 0x0712_3450])])
     .setup(|e, case| {
@@ -523,7 +523,7 @@ trait Deleted {
 
 impl Deleted for Diff {
     fn deleted(self) -> Diff {
-        self.family(&CELL_REFS)
+        self.family_with_doubles(&CELL_REFS)
             .inputs(&[Input::Of(SEEDS), Input::Of(FLAGS)])
             .setup(|e, case| {
                 world(e, case.word(0));
@@ -601,7 +601,7 @@ trait ConstantCase {
 
 impl ConstantCase for Diff {
     fn constant_case(self) -> Diff {
-        self.family(&CELL_REFS)
+        self.family_with_doubles(&CELL_REFS)
             .setup(|e, _| vec![patterned(e, 0x14)])
     }
 }

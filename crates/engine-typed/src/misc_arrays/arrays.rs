@@ -24,9 +24,6 @@ const ARRAY_VTABLE_REFERENCES: u32 = 0x0108_27f0;
 const ARRAY_VTABLE_BIPED_ANIMS: u32 = 0x0108_2800;
 const ARRAY_VTABLE_ANIMATIONS: u32 = 0x0108_2810;
 const ARRAY_VTABLE_TEMP_EFFECTS: u32 = 0x0108_2820;
-/// `NiTNewInterface<NiPointer<NiAVObject>>::Allocate` (engine map,
-/// `005e0ba0`, `cdecl`, one word: the count; the `NiPointer` arrays share it).
-const POINTER_ARRAY_ALLOCATE: u32 = 0x005e_0ba0;
 /// The function-local `static` empty element `00869870` compares with
 /// (`011de95c`, 4 bytes) and the guard word whose bit 0 says it is made.
 const EMPTY_ELEMENT: u32 = 0x011d_e95c;
@@ -34,7 +31,6 @@ const EMPTY_ELEMENT_GUARD: u32 = 0x011d_e960;
 const EMPTY_ELEMENT_DESTRUCTOR: u32 = 0x00fd_8df0;
 /// `00631820` (`thiscall`, `RET 4`): whether the pointer at `this` differs
 /// from the one at its argument (true in `AL`).
-const POINTER_DIFFERS: u32 = 0x0063_1820;
 /// The `Main` singleton (`011dea0c`, `Main*`; `0086a0a0` reads it at every
 /// use).
 const MAIN: u32 = 0x011d_ea0c;
@@ -482,7 +478,14 @@ pub fn fn_00869e90(
         max_size,
         grow_by,
         ARRAY_VTABLE_TEMP_EFFECTS,
-        |e, max| e.call(POINTER_ARRAY_ALLOCATE, &args![max]).u32(),
+        |e, max| {
+            engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x005e_0ba0,
+                crate::cell_refs::biped_anim::fn_005e0ba0(e, crate::word_as(max))
+            )
+            .addr()
+        },
     )
 }
 
@@ -896,15 +899,22 @@ pub fn fn_00869870(e: &mut Engine, this: Ptr<NiTArray>, index: u32, element: Ptr
             NiTArray::m_usSize,
             crate::crt::low_half(index.wrapping_add(1)),
         );
-        if e.call(POINTER_DIFFERS, &args![element, EMPTY_ELEMENT])
-            .bool()
+        if engine_core::typed_call!(
+            crate::env::FAMILY,
+            0x0063_1820,
+            crate::env::water_listener::first_words_differ(e, element, Ptr::new(EMPTY_ELEMENT))
+        ) & 0xff
+            != 0
         {
             let count = e.get(this, NiTArray::m_usESize);
             e.set(this, NiTArray::m_usESize, count.wrapping_add(1));
         }
-    } else if e
-        .call(POINTER_DIFFERS, &args![element, EMPTY_ELEMENT])
-        .bool()
+    } else if engine_core::typed_call!(
+        crate::env::FAMILY,
+        0x0063_1820,
+        crate::env::water_listener::first_words_differ(e, element, Ptr::new(EMPTY_ELEMENT))
+    ) & 0xff
+        != 0
     {
         let old = slot(e);
         if typed_call!(
@@ -921,7 +931,17 @@ pub fn fn_00869870(e: &mut Engine, this: Ptr<NiTArray>, index: u32, element: Ptr
         }
     } else {
         let old = slot(e);
-        if e.call(POINTER_DIFFERS, &args![old, EMPTY_ELEMENT]).bool() {
+        if engine_core::typed_call!(
+            crate::env::FAMILY,
+            0x0063_1820,
+            crate::env::water_listener::first_words_differ(
+                e,
+                Ptr::new(old),
+                Ptr::new(EMPTY_ELEMENT)
+            )
+        ) & 0xff
+            != 0
+        {
             let count = e.get(this, NiTArray::m_usESize);
             e.set(this, NiTArray::m_usESize, count.wrapping_sub(1));
         }

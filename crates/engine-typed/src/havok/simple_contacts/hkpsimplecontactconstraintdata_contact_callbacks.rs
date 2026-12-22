@@ -2,6 +2,7 @@ use crate::havok::box_contacts::hkpboxboxagent_collection::rounded;
 use crate::havok::FAMILY;
 use engine_core::prelude::*;
 use engine_core::typed_call;
+use engine_core::x87::x87_step;
 struct ContactEventContext {
     frame: u32,
     data: Ptr,
@@ -94,7 +95,7 @@ fn respond_to_contact(
     let collision_input = e.mem.u32(context.world + 0x78);
     let tolerances = e.mem.u32(collision_input + 0x68);
     let restitution_bits = store_float(rounded(
-        f64::from(i32::from(restitution_byte)) * e.mem.f64(RESTITUTION_SCALE),
+        (x87_step(f64::from(i32::from(restitution_byte))) * e.mem.f64(RESTITUTION_SCALE)).value(),
     ));
     let restitution = x87_load32(restitution_bits);
     let impulse = x87_load32(impulse_bits);
@@ -148,24 +149,26 @@ fn respond_to_contact(
     let inverse_mass_b = e.mem.u32(context.entity_b + 0x1ac);
     let inverse_mass_a = e.mem.u32(context.entity_a + 0x1ac);
     let sum = store_float(rounded(
-        x87_load32(inverse_mass_b) + x87_m32(inverse_mass_a),
+        (x87_step(x87_load32(inverse_mass_b)) + x87_m32(inverse_mass_a)).value(),
     ));
-    let sum = rounded(x87_load32(sum) + e.mem.f64(INVERSE_MASS_EPSILON));
+    let sum = rounded((x87_step(x87_load32(sum)) + e.mem.f64(INVERSE_MASS_EPSILON)).value());
     let inverse = store_float(rounded(1.0 / sum));
-    let scaled = rounded(x87_load32(inverse) * e.mem.f64(IMPULSE_FACTOR));
+    let scaled = rounded((x87_step(x87_load32(inverse)) * e.mem.f64(IMPULSE_FACTOR)).value());
     let scaled = rounded(scaled * impulse);
-    let bounce = rounded(1.0 + restitution);
+    let bounce = rounded((x87_step(1.0) + restitution).value());
     let first = rounded(scaled * bounce);
     e.mem.set_u32(properties, store_float(first));
-    let velocity = rounded(impulse * restitution);
+    let velocity = rounded((x87_step(impulse) * restitution).value());
     let velocity = store_float(rounded(velocity * x87_m32(e.mem.u32(info))));
-    let velocity = store_float(rounded(x87_load32(velocity) * e.mem.f64(VELOCITY_FACTOR)));
+    let velocity = store_float(rounded(
+        (x87_step(x87_load32(velocity)) * e.mem.f64(VELOCITY_FACTOR)).value(),
+    ));
     e.mem
         .set_u32(properties + 4, store_float(x87_load32(velocity)));
 
     let last = if 0.0 < restitution {
         let total = store_float(rounded(
-            x87_load32(velocity) + x87_m32(e.mem.u32(point + 0x1c)),
+            (x87_step(x87_load32(velocity)) + x87_m32(e.mem.u32(point + 0x1c))).value(),
         ));
         store_float(x87_load32(total))
     } else {
@@ -235,16 +238,11 @@ pub fn hk_simple_contact_constraint_data_fire_callbacks(
                 let motion_a = e.mem.u32(info + 0x30);
                 let motion_b = e.mem.u32(info + 0x34);
                 let estimate = f64::from(
-                    e.call(
-                        0x00df_2510,
-                        &args![
-                            Ptr::<()>::new(entity_a),
+                    engine_core::typed_call!(crate::havok::FAMILY, 0x00df_2510, crate::havok::display_construction_helpers::support_101_the_drift_along_the_normal_is_a_difference_of_two_cross_products_contact::the_drift_along_the_normal_is_a_difference_of_two_cross_products(e,crate::word_as(Ptr::<()>::new(entity_a)),crate::word_as(Ptr::<()>::new(entity_b)),crate::word_as(Ptr::<()>::new(motion_a.wrapping_add(0x40))),crate::word_as(Ptr::<()>::new(motion_b.wrapping_add(0x40))),crate::word_as(Ptr::<()>::new(point))); registers Ptr::<()>::new(entity_a),
                             Ptr::<()>::new(entity_b),
                             Ptr::<()>::new(motion_a.wrapping_add(0x40)),
                             Ptr::<()>::new(motion_b.wrapping_add(0x40)),
-                            Ptr::<()>::new(point)
-                        ],
-                    )
+                            Ptr::<()>::new(point))
                     .f32(),
                 );
                 let slot = context.frame + 0x30;
@@ -273,6 +271,4 @@ pub fn hk_simple_contact_constraint_data_fire_callbacks(
     e.mem.set_u8(bits, e.mem.u8(bits) & 0xf6);
 }
 
-fn store_float(v: f64) -> u32 {
-    crate::native::to_float(v).to_bits()
-}
+use engine_core::x87::x87_store32 as store_float;

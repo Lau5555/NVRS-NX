@@ -20,6 +20,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 layout! {
     /// `Explosion` (Xbox PDB), PC offsets confirmed by 009abf30; the TESForm
@@ -512,10 +513,22 @@ pub fn explosion_attach_distant(e: &mut Engine, this: Ptr) {
 /// computes explosion power and image-space effects, initializes water and
 /// 3D, spawns its impact placed object, attaches the reference, starts sound,
 /// and registers a newly created process. The PC disassembly fixes the call order and all pending stack
-/// arguments. The debug-scope TLS pair has no gameplay state.
+/// arguments.
 // open: compiler SEH cleanup for the high process and sound temporaries.
 // Translation incomplete: 009acd60 - compiler SEH cleanup on an exception
 pub fn explosion_initialize(e: &mut Engine, this: Ptr) {
+    e.with_stack(8, |e, scope| {
+        e.call(
+            0x0040_4eb0,
+            &args![scope, 0x31u32, 1u32, 0x0108_f128u32, 0x178u32],
+        );
+        initialize_in_scope(e, this);
+        e.call(0x0040_4ee0, &args![scope]);
+    });
+}
+
+/// [`explosion_initialize`] inside its heap scope.
+fn initialize_in_scope(e: &mut Engine, this: Ptr) {
     let scene_manager = e.global::<u32>(0x011d_df38);
     let scene_mode = e.call(0x0042_ce10, &args![scene_manager]).bool();
     let needs_process = e.mem.u32(this.addr() + 0x68) == 0;
@@ -561,7 +574,7 @@ pub fn explosion_initialize(e: &mut Engine, this: Ptr) {
             e.call(0x0052_99a0, &args![modifier, 1.0f32, 0u32]);
         }
 
-        fn_009b2940(e, this);
+        e.call(0x009b_2940, &args![this]);
         // Keep this through the registry so Initialize's existing regression
         // doubles can still isolate its 3D initialization branch.
         e.call(0x009a_d670, &args![this]);
@@ -608,7 +621,7 @@ pub fn explosion_initialize(e: &mut Engine, this: Ptr) {
                     let radiation = e.call(0x008d_01e0, &args![base]).f32();
                     let zero = e.global::<f64>(0x0101_2060);
                     if radiation as f64 > zero {
-                        fn_009b13a0(e, this);
+                        e.call(0x009b_13a0, &args![this]);
                         let base = e.call(0x0041_81e0, &args![this]).u32();
                         let radius = e.inline_helper().call(0x009a_d5a0, &args![base]).f32();
                         let extra = e.call(0x005d_43c0, &args![this]).u32();
@@ -668,7 +681,7 @@ pub fn explosion_initialize(e: &mut Engine, this: Ptr) {
                             typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, actor));
                         let saved =
                             typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, process));
-                        let exploded = fn_009ad610(e, this);
+                        let exploded = e.call(0x009a_d610, &args![this]).u32();
                         let base = e.call(0x0041_81e0, &args![this]).u32();
                         // The exploded reference and 2 were pushed before
                         // this no-argument getter; both belong to slot FC.
@@ -682,15 +695,7 @@ pub fn explosion_initialize(e: &mut Engine, this: Ptr) {
                         e.vcall(
                             saved,
                             0xfc,
-                            &[
-                                process,
-                                xyz[0],
-                                xyz[1],
-                                xyz[2],
-                                sound_level,
-                                2,
-                                exploded.addr(),
-                            ],
+                            &[process, xyz[0], xyz[1], xyz[2], sound_level, 2, exploded],
                         );
                     }
                 }
@@ -837,7 +842,7 @@ pub fn explosion_init_3d(e: &mut Engine, this: Ptr) {
             let radius = e.call(0x0064_4930, &args![this]).f64();
             let world_radius = e.call(0x0043_c490, &args![radius_node]).u32();
             let world_radius = e.call(0x0045_7990, &args![world_radius]).f64();
-            scale = quiet_f32((radius / world_radius) as f32);
+            scale = quiet_f32((x87_step(radius) / world_radius).single());
         } else {
             let base = e.call(0x0041_81e0, &args![this]).u32();
             let display = if e.call(0x0047_4cb0, &args![base]).u32() == 0 {
@@ -906,9 +911,11 @@ pub fn explosion_init_3d(e: &mut Engine, this: Ptr) {
                 let random_coordinate = |e: &mut Engine| {
                     let source = e.call(0x0047_6c00, &args![]).u32();
                     let random = e.call(0x004d_fec0, &args![source]).f64();
-                    random * e.global::<f64>(0x0102_0758)
+                    (x87_step(random) * e.global::<f64>(0x0102_0758)).value()
                 };
-                let x = quiet_f32((random_coordinate(e) + e.global::<f64>(0x0102_f070)) as f32);
+                let x = quiet_f32(
+                    (x87_step(random_coordinate(e)) + e.global::<f64>(0x0102_f070)).single(),
+                );
                 let y = quiet_f32(random_coordinate(e) as f32);
                 let z = quiet_f32(random_coordinate(e) as f32);
                 e.call(0x004b_c1f0, &args![collision, z, y, x]);
@@ -1272,7 +1279,7 @@ pub fn fn_009ae5d0(e: &mut Engine, this: Ptr, _unused_1: u32) {
     let frame_count = e.mem.u32(this.addr() + 0xe4).wrapping_add(1);
     e.mem.set_u32(this.addr() + 0xe4, frame_count);
     if !e.call(0x009a_d5f0, &args![this]).bool() {
-        fn_009b13a0(e, this);
+        e.call(0x009b_13a0, &args![this]);
         light_fade(e, this);
     }
 
@@ -1297,7 +1304,7 @@ fn light_fade(e: &mut Engine, this: Ptr) {
     {
         return;
     }
-    fn_009b1320(e, this);
+    e.call(0x009b_1320, &args![this]);
 }
 
 // Translated from 009afbb0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1683,9 +1690,9 @@ pub fn fn_009b1320(e: &mut Engine, this: Ptr) {
     let member = this.addr() + 0xc4;
     if typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, member)) != 0 {
         let age = e.call(0x0051_b8e0, &args![this]).f32() as f64;
-        let scaled = age * e.global::<f64>(0x0101_1590);
+        let scaled = (x87_step(age) * e.global::<f64>(0x0101_1590)).value();
         let lifetime = e.call(0x0050_7e10, &args![this]).f32() as f64;
-        let factor = (1.0 - scaled / lifetime) as f32;
+        let factor = (x87_step(1.0) - x87_step(scaled) / lifetime).single();
         let factor = e.call(0x0040_ebd0, &args![1.0f32, factor]).f32();
         let factor = e.call(0x0040_4010, &args![0.0f32, factor]).f32();
         let light = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, member));
@@ -1704,7 +1711,7 @@ pub fn fn_009b13a0(e: &mut Engine, this: Ptr) {
     let zero = e.global::<f64>(0x0101_2060);
     if rads as f64 > zero && duration as f64 > zero {
         let age = e.call(0x0051_b8e0, &args![this]).f32() as f64;
-        let mut scaled = ((1.0 - age / duration as f64) * rads as f64) as f32;
+        let mut scaled = ((x87_step(1.0) - x87_step(age) / duration as f64) * rads as f64).single();
         // TEST AH,0x41; JP skips the replacement for unordered or strictly greater.
         if scaled as f64 <= zero {
             scaled = e.global::<f32>(0x0101_3ea4);
@@ -1946,9 +1953,11 @@ pub fn fn_009b0f80(e: &mut Engine, this: Ptr) -> f32 {
                     let skill = explosion_skill(e, owner.addr(), value);
                     let additive = e.call(0x0040_3e20, &args![0x011c_ece8u32]).u32();
                     let factor = e.call(0x0040_3e20, &args![0x011c_f350u32]).u32();
-                    let multiplier =
-                        ((skill as f64) * e.global::<f64>(0x0101_6408) * (e.mem.f32(factor) as f64)
-                            + (e.mem.f32(additive) as f64)) as f32;
+                    let multiplier = (x87_step(skill as f64)
+                        * e.global::<f64>(0x0101_6408)
+                        * e.mem.f32(factor) as f64
+                        + e.mem.f32(additive) as f64)
+                        .single();
                     let result =
                         ((e.mem.f32(this.addr() + 0x100) as f64) * (multiplier as f64)) as f32;
                     e.mem.set_f32(this.addr() + 0x100, result);
@@ -2068,7 +2077,7 @@ pub fn fn_009afef0(e: &mut Engine, this: Ptr) {
                 .call(0x009a_fed0, &engine_core::args![Ptr::<()>::new(phantom)])
                 .ptr();
             let count = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, array));
-            if index >= count {
+            if index as i32 >= count as i32 {
                 break;
             }
 
@@ -2093,12 +2102,7 @@ pub fn fn_009afef0(e: &mut Engine, this: Ptr) {
                 })
             };
 
-            let owner_layer = if collision_layer == 0 {
-                None
-            } else {
-                Some(e.call(0x0051_7630, &args![collision_layer]).u32())
-            };
-            let eligible_layer = owner_layer.is_some_and(|value| value < 4) || layer == 0x14;
+            let mut skipped = false;
             if always_process || layer == 0x1d {
                 let havok_body = e.call(0x004b_5a20, &args![owner]).u32();
                 let entity = if havok_body == 0 {
@@ -2108,15 +2112,18 @@ pub fn fn_009afef0(e: &mut Engine, this: Ptr) {
                 };
                 let reference = e.call(0x0056_f930, &args![entity]).u32();
                 let exploded_reference = e.mem.u32(this.addr() + 0xcc);
-                if !always_process || reference == exploded_reference {
+                if always_process && reference != exploded_reference {
+                    skipped = true;
+                } else {
                     let is_actor = reference != 0 && e.vcall(reference, 0x100, &args![]).bool();
-                    let skipped_idle =
-                        is_actor && e.call(0x005a_29b0, &args![reference]).u32() == 1;
-                    if !skipped_idle && eligible_layer {
-                        e.call(0x009b_0920, &args![this, collision_layer]);
-                    }
+                    skipped = is_actor && e.call(0x005a_29b0, &args![reference]).u32() == 1;
                 }
-            } else if eligible_layer {
+            }
+            // 009b0064: only a body that passed those tests is asked for its motion type.
+            if !skipped
+                && collision_layer != 0
+                && (e.call(0x0051_7630, &args![collision_layer]).i32() < 4 || layer == 0x14)
+            {
                 e.call(0x009b_0920, &args![this, collision_layer]);
             }
             index = index.wrapping_add(1);
@@ -2283,7 +2290,7 @@ pub fn fn_009b1510(e: &mut Engine, this: Ptr, target: Ptr, object: Ptr, distance
         let name = e.vcall(object.addr(), 0xc, &args![]).u32();
         let part = e.call(0x008b_3ef0, &args![actor, name]).i32();
         if part != -1 && part != 0xe {
-            fn_009b1630(e, this, target, part, quiet_f32(distance));
+            e.call(0x009b_1630, &args![this, target, part, quiet_f32(distance)]);
         }
     }
 }
@@ -2658,7 +2665,8 @@ pub fn fn_009b2940(e: &mut Engine, this: Ptr) -> bool {
     if !e.call(0x009a_d5f0, &args![this]).bool() && !cell.is_null() {
         let bounds = e.vcall(this.addr(), 0x1f4, &args![]).ptr::<()>();
         let radius = e.call(0x0064_4930, &args![this]).f32();
-        let top_z = radius as f64 * margin as f64 + e.mem.f32(bounds.addr() + 8) as f64;
+        let top_z =
+            (x87_step(radius as f64) * margin as f64 + e.mem.f32(bounds.addr() + 8) as f64).value();
         let water_height = e.call(0x0054_71e0, &args![cell]).f32();
 
         if water_height as f64 > top_z {
@@ -2743,9 +2751,11 @@ pub fn fn_009b2940(e: &mut Engine, this: Ptr) -> bool {
                             if e.call(0x0040_1170, &args![form]).u32() == 0x23 {
                                 let explosion_position =
                                     e.vcall(this.addr(), 0x1f4, &args![]).ptr::<()>();
-                                let explosion_top = e.call(0x0064_4930, &args![this]).f32() as f64
-                                    * margin as f64
-                                    + e.mem.f32(explosion_position.addr() + 8) as f64;
+                                let explosion_top =
+                                    (x87_step(e.call(0x0064_4930, &args![this]).f32() as f64)
+                                        * margin as f64
+                                        + e.mem.f32(explosion_position.addr() + 8) as f64)
+                                        .value();
                                 e.mem.set_f64(frame.addr() - 4, explosion_top);
                                 let water_position =
                                     e.vcall(reference.addr(), 0x1f4, &args![]).ptr::<()>();
@@ -2910,7 +2920,7 @@ pub fn fn_009b2ed0(e: &mut Engine, records: Ptr, mut first: i32, last: i32, stat
                 }
             }
             if first < high {
-                fn_009b2ed0(e, records, first, high, state);
+                e.call(0x009b_2ed0, &args![records, first, high, state]);
             }
             if low >= last {
                 break;
@@ -3418,13 +3428,13 @@ fn explosion_decal_for_hit(
     e.mem.set_f32(frame.at(0x838), lifetime);
     let packed = e.call(0x004a_4220, &args![effect]).u32();
     let divisor: f64 = e.global(0x0101_e568);
-    let r = quiet_f32(((packed >> 16 & 0xff) as f64 / divisor) as f32);
+    let r = quiet_f32((x87_step((packed >> 16 & 0xff) as f64) / divisor).single());
     let packed = e.call(0x004a_4220, &args![effect]).u32();
     let divisor: f64 = e.global(0x0101_e568);
-    let g = quiet_f32(((packed >> 8 & 0xff) as f64 / divisor) as f32);
+    let g = quiet_f32((x87_step((packed >> 8 & 0xff) as f64) / divisor).single());
     let packed = e.call(0x004a_4220, &args![effect]).u32();
     let divisor: f64 = e.global(0x0101_e568);
-    let b = quiet_f32(((packed & 0xff) as f64 / divisor) as f32);
+    let b = quiet_f32((x87_step((packed & 0xff) as f64) / divisor).single());
     let colour = typed_call!(
         leaf::FAMILY,
         0x0041_6870,
@@ -3473,7 +3483,7 @@ fn explosion_play_hit_sound(e: &mut Engine, this: Ptr, frame: &ExplosionEffectFr
                 leaf::point3_dot(e, frame.point(0x8ec), frame.point(0x8e0))
             );
             let two: f64 = e.global(0x0101_1590);
-            let projection = quiet_f32((dot as f64 * two) as f32);
+            let projection = quiet_f32((x87_step(dot as f64) * two).single());
             let scaled = e
                 .call(
                     0x004a_3760,
@@ -3553,7 +3563,7 @@ pub fn explosion_apply_effects(e: &mut Engine, this: Ptr) {
     }
     if e.mem.i32(object + 0xe4) > 0 && e.mem.u8(object + 0xd6) != 0 && e.mem.u8(object + 0xd7) == 0
     {
-        fn_009afef0(e, this);
+        e.call(0x009a_fef0, &args![this]);
     }
     if e.mem.u8(object + 0xd5) == 0 || e.mem.u8(object + 0xd4) != 0 {
         return;
@@ -3577,7 +3587,10 @@ pub fn explosion_apply_effects(e: &mut Engine, this: Ptr) {
             0x0055_9450,
             leaf::word_at_0(e, frame.point(0x28))
         );
-        fn_009afaf0(e, frame.point(0x40), collider_buffer, collider_capacity);
+        e.call(
+            0x009a_faf0,
+            &args![frame.point(0x40), collider_buffer, collider_capacity],
+        );
         e.call(0x00cb_d960, &args![]);
         let phantom = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, object + 0xa0));
         e.call(0x00c9_f1e0, &args![phantom, frame.point(0x40)]);
@@ -3661,7 +3674,7 @@ pub fn explosion_apply_effects(e: &mut Engine, this: Ptr) {
             index += 1;
         }
         if e.mem.u8(object + 0xd5) != 0 && e.mem.u8(object + 0xd6) == 0 {
-            explosion_process_targets(e, this);
+            e.call(0x009b_00a0, &args![this]);
         }
         e.call(0x009a_fc10, &engine_core::args![frame.point(0x40)]);
         e.inline_helper()
@@ -3773,7 +3786,7 @@ pub fn explosion_process_targets(e: &mut Engine, this: Ptr) {
                 e.call(0x0041_81e0, &args![this]).u32()
             };
             e.call(0x005a_c750, &args![weapon, action, 0x100u32]);
-            let damage = (fn_009b0f80(e, this) as f64 * power as f64) as f32;
+            let damage = (e.call(0x009b_0f80, &args![this]).f32() as f64 * power as f64) as f32;
             let target = e.mem.u32(target_record);
             if e.call(0x0047_7ba0, &args![target]).bool()
                 && e.call(0x009a_cce0, &engine_core::args![this]).u32()
@@ -3795,14 +3808,19 @@ pub fn explosion_process_targets(e: &mut Engine, this: Ptr) {
                 e.mem.u32(origin + 4),
                 e.mem.u32(origin + 8),
             ];
-            if !explosion_run_los_pick(
-                e,
-                this,
-                position[0],
-                position[1],
-                position[2],
-                Ptr::new(actor),
-            ) {
+            if !e
+                .call(
+                    0x009b_1810,
+                    &args![
+                        this,
+                        position[0],
+                        position[1],
+                        position[2],
+                        Ptr::<()>::new(actor)
+                    ],
+                )
+                .bool()
+            {
                 continue;
             }
 
@@ -3998,7 +4016,8 @@ pub fn explosion_run_los_pick(
                 let initial = e.mem.f32(axis_address);
                 e.mem.set_f32(
                     axis_address,
-                    (initial as f64 + sign * (radius + radius)) as f32,
+                    (x87_step(initial as f64) + x87_step(sign) * (x87_step(radius) + radius))
+                        .single(),
                 );
             }
         }

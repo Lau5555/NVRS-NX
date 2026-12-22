@@ -601,6 +601,7 @@ const POINTS: [Look; 8] = [
 
 /// The sight calculations run the real scale and reach other families by address.
 const SIGHT_BY_ADDRESS: &[u32] = &[
+    0x0062_a190,
     0x0059_ce80,
     0x0059_ceb0,
     0x0059_cee0,
@@ -662,7 +663,7 @@ fn sight_stand_ins(e: &mut Engine) {
     const PICK_SLOT: u32 = 0xc8;
     e.register(VT_FN + PICK_SLOT, world_pick);
     e.register(0x00c6_6fd0, |_, _| ret(0));
-    e.register(0x0063_2ce0, per_ray::<BLOCKED>);
+    e.register_double(0x0063_2ce0, per_ray::<BLOCKED>);
     // What the callers read back: the setting's value, the reference's and an object's position,
     // the base form, the process word +0x28 and +0x68, the vector's constructor, the word store,
     // the vector copy, a lane, the difference's point and the magnitude.
@@ -797,8 +798,9 @@ fn actor_p2_sight_line_of_sight_and_point() {
         0x0088_b880,
         actor_p2_sight::line_of_sight(Ptr<_>, bool, Ptr<_>, u8, Ptr<_>, u8) -> bool
     ))
-    .family(&engine_typed::cell_refs::CELL_REFS)
+    .family_with_doubles(&engine_typed::cell_refs::CELL_REFS)
     .goes_by_address(SIGHT_BY_ADDRESS)
+    .goes_by_address(&[0x0063_2ce0])
     .goes_by_address(&[0x005e_0b60])
     .goes_by_address(&[0x0050_0a20])
     .goes_by_address(&[0x0062_86d0])
@@ -828,8 +830,9 @@ fn actor_p2_sight_line_of_sight_and_point() {
         0x0088_c240,
         actor_p2_sight::point_in_sight(Ptr<_>, Ptr<_>, u8, bool) -> bool
     ))
-    .family(&engine_typed::cell_refs::CELL_REFS)
+    .family_with_doubles(&engine_typed::cell_refs::CELL_REFS)
     .goes_by_address(SIGHT_BY_ADDRESS)
+    .goes_by_address(&[0x0063_2ce0])
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7])])
     .max_cases(POINTS.len())
     .setup(|e, case| {

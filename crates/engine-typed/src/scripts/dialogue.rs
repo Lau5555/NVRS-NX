@@ -31,7 +31,6 @@ const SOUND_HANDLE_SIZE: u32 = 0x0c;
 
 /// `-1.0` (`float`), stored at +0x78 of the speaking actor.
 const MINUS_ONE: u32 = 0x0101_2054;
-const SET_LOCATION_ON_REFERENCE: u32 = 0x0057_5830;
 
 /// The two handlers' shared body: the actor `thisObj` is (by `__RTDynamicCast`), unless one of
 /// its checks (`00440da0`, `00440d80`, virtual slot `0x360`) is true, evaluates its package with
@@ -657,7 +656,15 @@ pub fn fn_005c8a50(e: &mut Engine, a: ScriptArgs) -> bool {
                 )
             );
             let location = e.vcall(this_obj, 0x1f4, &args![]).u32();
-            e.call(SET_LOCATION_ON_REFERENCE, &args![temporary, location]);
+            engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0057_5830,
+                crate::cell_refs::object_refr_p4::tes_object_refr_set_location_on_reference(
+                    e,
+                    crate::word_as(temporary),
+                    crate::word_as(location)
+                )
+            );
             e.with_stack(SOUND_HANDLE_SIZE, |e, handle| {
                 say_through(
                     e, this_obj, temporary, temporary, topic, flag_b, flag_c, flag_a, handle,

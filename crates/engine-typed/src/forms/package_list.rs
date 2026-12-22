@@ -64,7 +64,6 @@ const TEXT_PICKED_PACKAGE: u32 = 0x0106_8cd8;
 const SPRINTF: u32 = 0x00ec_623a;
 const LINE_SIZE: u32 = 0x134;
 const CONSOLE_PRINT: u32 = 0x0070_3c00;
-const REFERENCE_NAME: u32 = 0x0055_d520;
 const PACKAGE_TYPE_NAMES: u32 = 0x0119_bcb0;
 /// The package's vtable slots: whether it may run for a reference (one word), its name.
 const SLOT_MAY_RUN: u32 = 0x138;
@@ -540,7 +539,11 @@ fn picked(e: &mut Engine, package: u32, reference: u32, current: u32) {
             .mem
             .u32(PACKAGE_TYPE_NAMES.wrapping_add(kind.wrapping_mul(4)));
         let kind_name = typed_call!(crate::forms::FAMILY, 0x0046_4f30, crate::forms::fields::tesdatahandler_return_self(e, crate::word_as(kind_text)); words kind_text; unused 0u32);
-        let reference_name = e.call(REFERENCE_NAME, &args![reference]).u32();
+        let reference_name = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_d520,
+            crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(reference))
+        );
         e.with_stack(LINE_SIZE, |e, line| {
             e.call(
                 SPRINTF,

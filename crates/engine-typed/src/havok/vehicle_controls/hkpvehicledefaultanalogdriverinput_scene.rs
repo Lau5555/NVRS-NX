@@ -2,6 +2,7 @@ use super::HkpVehicleDefaultAnalogDriverInput;
 use super::HkpVehicleDriverInputAnalogStatus;
 use crate::havok::box_contacts::hkpboxboxagent_collection::rounded;
 use engine_core::prelude::*;
+use engine_core::x87::x87_step;
 fn pedal(
     e: &mut Engine,
     this: Ptr<HkpVehicleDefaultAnalogDriverInput>,
@@ -45,9 +46,7 @@ pub fn calc_accelerator_input(
     }
     // `black_box` keeps the multiply (00e4358f `FMUL`): LLVM folds `x * -1.0` into a negation
     // in release builds, which would flip a NaN's sign.
-    x87_quiet(crate::native::to_float(
-        f64::from(value) * std::hint::black_box(-1.0),
-    ))
+    x87_quiet((x87_step(f64::from(value)) * std::hint::black_box(-1.0)).single())
 }
 
 // Typed from 00e435f0
@@ -121,25 +120,25 @@ pub fn calc_steering_input(
     if point > a {
         // FSUB dword deadZone; FMUL dword initialSlope; FSTP/FLD; FMUL dword sign.
         let y = crate::native::to_float(rounded(
-            rounded(wide(a) - dead_zone_m) * x87_m32(slope.to_bits()),
+            rounded((x87_step(wide(a)) - dead_zone_m).value()) * x87_m32(slope.to_bits()),
         ));
         return x87_quiet(crate::native::to_float(rounded(
-            wide(y) * x87_m32(sign.to_bits()),
+            (x87_step(wide(y)) * x87_m32(sign.to_bits())).value(),
         )));
     }
     // FLD point; FSUB dword deadZone; FLD initialSlope; FMUL ST0,ST1 (D8 C9).
-    let span = rounded(wide(x87_quiet(point)) - dead_zone_m);
+    let span = rounded((x87_step(wide(x87_quiet(point))) - dead_zone_m).value());
     let c = crate::native::to_float(rounded(wide(x87_quiet(slope)) * span));
     // FSUBRP ST2 (1 - c); FSUB dword deadZone; FSUBRP ST3; FDIVRP ST2.
-    let one_minus_c = rounded(1.0 - wide(c));
+    let one_minus_c = rounded((x87_step(1.0) - wide(c)).value());
     let q = crate::native::to_float(rounded(
-        one_minus_c / rounded(rounded(1.0 - dead_zone_m) - span),
+        one_minus_c / rounded(rounded((x87_step(1.0) - dead_zone_m).value()) - span),
     ));
     // FLD point; FSUBP ST3 (a - point); FMULP ST2; FADDP.
     let z = crate::native::to_float(rounded(
-        rounded(rounded(wide(a) - wide(x87_quiet(point))) * wide(q)) + wide(c),
+        rounded(rounded((x87_step(wide(a)) - wide(x87_quiet(point))).value()) * wide(q)) + wide(c),
     ));
     x87_quiet(crate::native::to_float(rounded(
-        wide(z) * x87_m32(sign.to_bits()),
+        (x87_step(wide(z)) * x87_m32(sign.to_bits())).value(),
     )))
 }

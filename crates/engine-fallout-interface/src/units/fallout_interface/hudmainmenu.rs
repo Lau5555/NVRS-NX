@@ -3,6 +3,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 layout! {
     /// `HUDMainMenu` (Xbox PDB), 0x278 bytes. The offsets used here are
@@ -59,30 +60,95 @@ fn set_hud_field(e: &mut Engine, offset: u32, value: u32) {
     e.mem.set_u32(menu + offset, value);
 }
 
-fn create_lookup(e: &mut Engine, offset: u32, name: u32) -> u32 {
-    let parent = e.call(0x00a0_9030, &args![0x3ec_u32]).u32();
-    let found = e.call(0x00a0_8b20, &args![parent, name]).u32();
-    set_hud_field(e, offset, found);
-    found
+/// The original checks the tile slots at 00770070 only *after* layout. The crash
+/// fix rejects a missing tile at the point where its name is still known, before
+/// layout can use it. Keep the policy local to this invocation of Create.
+#[derive(Clone, Copy)]
+struct HudLayout {
+    menu: u32,
+    checked: bool,
 }
 
-fn create_child(e: &mut Engine, offset: u32, parent_offset: u32, name: u32) -> u32 {
-    let parent = hud_field(e, parent_offset);
-    let found = e.call(0x00a0_8b20, &args![parent, name]).u32();
-    set_hud_field(e, offset, found);
-    found
-}
+impl HudLayout {
+    // A null RenderTemplate result doesn't tell us whether the definition was
+    // missing or failed to build. Check Menu::xTemplates (00a1ddb0) only on
+    // failure, before the root is deleted. TileTemplate::xList starts at +8.
+    fn template_items(self, e: &Engine, name: &[u8]) -> Option<u32> {
+        let mut node = self.menu + 8;
+        while node != 0 {
+            let template = e.mem.u32(node);
+            if template != 0 {
+                let handle = e.mem.u32(template);
+                if handle != 0 && e.mem.cstr(handle) == name {
+                    return Some(e.mem.u32(template + 0x10));
+                }
+            }
+            node = e.mem.u32(node + 4);
+        }
+        None
+    }
 
-fn create_render(e: &mut Engine, menu: u32, offset: u32, parent_offset: u32, name: u32) -> u32 {
-    let parent = hud_field(e, parent_offset);
-    let rendered = e.call(0x00a1_ddb0, &args![menu, parent, name, 0_u32]).u32();
-    set_hud_field(e, offset, rendered);
-    rendered
-}
+    fn store(
+        self,
+        e: &mut Engine,
+        offset: u32,
+        name: u32,
+        tile: u32,
+        rendered: bool,
+    ) -> Option<()> {
+        set_hud_field(e, offset, tile);
+        if self.checked && tile == 0 {
+            let name = e.mem.cstr(name);
+            let reason = if rendered {
+                match self.template_items(e, &name) {
+                    None => "template not found in parsed HUD".to_owned(),
+                    Some(n) => format!("template produced no tile ({n} parsed items)"),
+                }
+            } else {
+                "missing tile".to_owned()
+            };
+            eprintln!(
+                "HUDMainMenu::Create: {reason}: '{}' (HUD +{offset:#x}); check Menus/Main/hud_main_menu.xml and its includes, especially Menus/Prefabs/HUDTemplates.xml. Closing the incomplete HUD.",
+                String::from_utf8_lossy(&name)
+            );
+            return None;
+        }
+        Some(())
+    }
 
-fn create_render_discard(e: &mut Engine, menu: u32, parent_offset: u32, name: u32) -> u32 {
-    let parent = hud_field(e, parent_offset);
-    e.call(0x00a1_ddb0, &args![menu, parent, name, 0_u32]).u32()
+    fn lookup(self, e: &mut Engine, offset: u32, name: u32) -> Option<()> {
+        let parent = e.call(0x00a0_9030, &args![0x3ec_u32]).u32();
+        let found = e.call(0x00a0_8b20, &args![parent, name]).u32();
+        self.store(e, offset, name, found, false)
+    }
+
+    fn child(self, e: &mut Engine, offset: u32, parent_offset: u32, name: u32) -> Option<()> {
+        let parent = hud_field(e, parent_offset);
+        let found = e.call(0x00a0_8b20, &args![parent, name]).u32();
+        self.store(e, offset, name, found, false)
+    }
+
+    fn render(self, e: &mut Engine, offset: u32, parent_offset: u32, name: u32) -> Option<()> {
+        let rendered = self.render_template(e, parent_offset, name);
+        self.store(e, offset, name, rendered, true)
+    }
+
+    fn render_template(self, e: &mut Engine, parent_offset: u32, name: u32) -> u32 {
+        let parent = hud_field(e, parent_offset);
+        e.call(0x00a1_ddb0, &args![self.menu, parent, name, 0_u32])
+            .u32()
+    }
+
+    fn populate(self, e: &mut Engine, d: HudDimensions) -> Option<()> {
+        create_action_points(e, self, d)?;
+        create_hit_points(e, self, d)?;
+        create_radiation_enemy_quest(e, self, d)?;
+        create_region_reticle_sneak_messages(e, self, d)?;
+        create_info_subtitles(e, self, d)?;
+        create_hotkeys_xp_breath_explosives(e, self, d)?;
+        let icon_size = create_crippled_limbs(e, self, d)?;
+        create_ddt_and_hardcore(e, self, icon_size)
+    }
 }
 
 fn create_brightness(e: &mut Engine, offset: u32, level: u32) {
@@ -119,8 +185,8 @@ struct HudDimensions {
     image_width: u32,
 }
 
-fn create_action_points(e: &mut Engine, menu: u32, d: HudDimensions) {
-    create_lookup(e, 0x114, 0x0106_7858);
+fn create_action_points(e: &mut Engine, hud: HudLayout, d: HudDimensions) -> Option<()> {
+    hud.lookup(e, 0x114, 0x0106_7858)?;
     // 0076c1c8..0076c1d4: FSUBR double, FADD double, FSTP float; each rounds with the running
     // thread's control word.
     let left = f64::from(d.screen_width.wrapping_sub(d.bracket_width.wrapping_mul(2)));
@@ -133,24 +199,24 @@ fn create_action_points(e: &mut Engine, menu: u32, d: HudDimensions) {
     ) - create_get_float(e, 0x114, 0xfb0)) as f32;
     create_float(e, 0x114, 0xfa2, y);
     create_trait(e, 0x114, 0xfa8, 1);
-    create_render(e, menu, 0xd4, 0x114, 0x0107_3400);
+    hud.render(e, 0xd4, 0x114, 0x0107_3400)?;
     create_brightness(e, 0xd4, 2);
     create_trait(e, 0xd4, 0xfa1, (-0x25_i32) as u32);
-    create_render(e, menu, 0x44, 0x114, 0x0107_33f0);
+    hud.render(e, 0x44, 0x114, 0x0107_33f0)?;
     create_trait(e, 0x44, d.original_x, 0x146);
     let meter_height: f32 = e.global(0x0107_33ec);
     create_float(e, 0x44, 0xfa2, meter_height);
     create_brightness(e, 0x44, 3);
-    create_render(e, menu, 0x48, 0x114, 0x0107_33d0);
+    hud.render(e, 0x48, 0x114, 0x0107_33d0)?;
     create_trait(e, 0x48, 0xfa1, 0x13b);
     create_trait(e, 0x48, 0xfa2, 8);
     create_brightness(e, 0x48, 0);
-    create_render(e, menu, 0x58, 0x114, 0x0107_33d0);
+    hud.render(e, 0x58, 0x114, 0x0107_33d0)?;
     create_trait(e, 0x58, 0xfa1, 0x13b);
     create_trait(e, 0x58, 0xfa2, 0x50);
     create_trait(e, 0x58, 0xfb9, 7);
     create_brightness(e, 0x58, 0);
-    create_render(e, menu, 0x4c, 0x114, 0x0107_33d0);
+    hud.render(e, 0x4c, 0x114, 0x0107_33d0)?;
     create_trait(e, 0x4c, 0xfa1, 0x50);
     let y = create_get_float(e, 0x58, 0xfa2) as f32;
     create_float(e, 0x4c, 0xfa2, y);
@@ -159,7 +225,7 @@ fn create_action_points(e: &mut Engine, menu: u32, d: HudDimensions) {
     let current_tile = hud_field(e, 0x4c);
     hud_set_text(e, current_tile, label);
     create_brightness(e, 0x4c, 0);
-    create_render(e, menu, 0x50, 0x114, 0x0107_33f0);
+    hud.render(e, 0x50, 0x114, 0x0107_33f0)?;
     create_trait(e, 0x50, d.original_x, 0x5a);
     let y = (create_get_float(e, 0x58, 0xfa2) + e.global::<f64>(0x0102_1928)) as f32;
     create_float(e, 0x50, 0xfa2, y);
@@ -172,11 +238,11 @@ fn create_action_points(e: &mut Engine, menu: u32, d: HudDimensions) {
     create_trait(e, 0x50, d.image_width, 1);
     create_trait(e, 0x50, 0xfb8, 200);
     create_brightness(e, 0x50, 3);
-    create_render(e, menu, 0x54, 0x114, 0x0107_3398);
+    hud.render(e, 0x54, 0x114, 0x0107_3398)?;
     let y = (create_get_float(e, 0x58, 0xfa2) + e.global::<f64>(0x0102_1928)) as f32;
     create_float(e, 0x54, 0xfa2, y);
     create_brightness(e, 0x54, 4);
-    create_lookup(e, 0x180, 0x0106_ed0c);
+    hud.lookup(e, 0x180, 0x0106_ed0c)?;
     let first = create_get_float(e, 0x114, 0xfa1);
     let second = create_get_float(e, 0x4c, 0xfa1);
     let third = create_get_float(e, 0x50, 0xfa1);
@@ -192,10 +258,11 @@ fn create_action_points(e: &mut Engine, menu: u32, d: HudDimensions) {
     let height = create_get_float(e, 0x54, 0xfb0) as f32;
     create_float(e, 0x180, 0xfb0, height);
     create_trait(e, 0x180, 0xfa3, 0);
+    Some(())
 }
 
-fn create_hit_points(e: &mut Engine, menu: u32, d: HudDimensions) {
-    create_lookup(e, 0x118, 0x0107_338c);
+fn create_hit_points(e: &mut Engine, hud: HudLayout, d: HudDimensions) -> Option<()> {
+    hud.lookup(e, 0x118, 0x0107_338c)?;
     create_trait(
         e,
         0x118,
@@ -208,25 +275,25 @@ fn create_hit_points(e: &mut Engine, menu: u32, d: HudDimensions) {
     ) - create_get_float(e, 0x118, 0xfb0)) as f32;
     create_float(e, 0x118, 0xfa2, y);
     create_trait(e, 0x118, 0xfa8, 1);
-    create_render(e, menu, 0xd0, 0x118, 0x0107_3374);
+    hud.render(e, 0xd0, 0x118, 0x0107_3374)?;
     create_brightness(e, 0xd0, 2);
-    create_render(e, menu, 0x2c, 0x118, 0x0107_33f0);
+    hud.render(e, 0x2c, 0x118, 0x0107_33f0)?;
     create_trait(e, 0x2c, d.original_x, 0x14);
     let meter_height: f32 = e.global(0x0107_33ec);
     create_float(e, 0x2c, 0xfa2, meter_height);
     create_brightness(e, 0x2c, 3);
-    create_render(e, menu, 0x30, 0x118, 0x0107_33d0);
+    hud.render(e, 0x30, 0x118, 0x0107_33d0)?;
     create_trait(e, 0x30, 0xfa1, 0x35);
     create_trait(e, 0x30, 0xfa2, 8);
     create_brightness(e, 0x30, 0);
-    create_render(e, menu, 0x40, 0x118, 0x0107_335c);
-    create_render(e, menu, 0x34, 0x40, 0x0107_3340);
+    hud.render(e, 0x40, 0x118, 0x0107_335c)?;
+    hud.render(e, 0x34, 0x40, 0x0107_3340)?;
     create_trait(e, 0x34, 0xfa2, 0x1e);
     create_trait(e, 0x34, 0xfad, 4);
-    create_render(e, menu, 0x38, 0x40, 0x0107_3340);
+    hud.render(e, 0x38, 0x40, 0x0107_3340)?;
     create_trait(e, 0x38, 0xfa2, 0x1e);
     create_trait(e, 0x38, 0xfad, 3);
-    create_render(e, menu, 0x3c, 0x40, 0x0107_3340);
+    hud.render(e, 0x3c, 0x40, 0x0107_3340)?;
     create_trait(e, 0x3c, 0xfa2, 10);
     create_trait(e, 0x3c, 0xfad, 2);
     let mut index = 0_i32;
@@ -235,36 +302,37 @@ fn create_hit_points(e: &mut Engine, menu: u32, d: HudDimensions) {
         if index >= e.mem.i32(setting) {
             break;
         }
-        create_render_discard(e, menu, 0x3c, 0x0107_332c);
+        hud.render_template(e, 0x3c, 0x0107_332c);
         index = index.wrapping_add(1);
     }
     for _ in 0..10 {
-        create_render_discard(e, menu, 0x38, 0x0107_3310);
+        hud.render_template(e, 0x38, 0x0107_3310);
     }
-    create_render_discard(e, menu, 0x38, 0x0107_32f0);
+    hud.render_template(e, 0x38, 0x0107_32f0);
     for _ in 0..10 {
-        create_render_discard(e, menu, 0x34, 0x0107_32d0);
+        hud.render_template(e, 0x34, 0x0107_32d0);
     }
+    Some(())
 }
 
-fn create_radiation_enemy_quest(e: &mut Engine, menu: u32, d: HudDimensions) {
-    create_lookup(e, 0x11c, 0x0107_32c0);
+fn create_radiation_enemy_quest(e: &mut Engine, hud: HudLayout, d: HudDimensions) -> Option<()> {
+    hud.lookup(e, 0x11c, 0x0107_32c0)?;
     let x = (f64::from(d.screen_width.wrapping_sub(d.bracket_width.wrapping_mul(2)))
         - create_get_float(e, 0x11c, 0xfb1)
         - e.global::<f64>(0x0102_fc70)) as f32;
     create_float(e, 0x11c, 0xfa1, x);
     create_trait(e, 0x11c, 0xfa2, d.bracket_height.wrapping_mul(2) as u32);
-    create_child(e, 0x6c, 0x11c, 0x0107_32ac);
-    create_child(e, 0x70, 0x11c, 0x0107_3298);
-    create_child(e, 0x78, 0x11c, 0x0107_3288);
-    create_child(e, 0x74, 0x11c, 0x0107_3270);
+    hud.child(e, 0x6c, 0x11c, 0x0107_32ac)?;
+    hud.child(e, 0x70, 0x11c, 0x0107_3298)?;
+    hud.child(e, 0x78, 0x11c, 0x0107_3288)?;
+    hud.child(e, 0x74, 0x11c, 0x0107_3270)?;
     let current_tile = hud_field(e, 0x74);
     hud_set_text(e, current_tile, 0x0107_326c);
     let text = e.call(0x0040_3df0, &args![0x011d_21d8_u32]).u32();
     let current_tile = hud_field(e, 0x78);
     hud_set_text(e, current_tile, text);
 
-    create_lookup(e, 0x120, 0x0107_3260);
+    hud.lookup(e, 0x120, 0x0107_3260)?;
     let half_screen = d.screen_width / 2;
     let enemy_width = create_get_float(e, 0x120, 0xfb1);
     let half: f64 = e.global(0x0101_1590);
@@ -274,23 +342,23 @@ fn create_radiation_enemy_quest(e: &mut Engine, menu: u32, d: HudDimensions) {
     create_float(e, 0x120, 0xfa2, y);
     create_trait(e, 0x120, 0xfa8, 1);
     create_trait(e, 0x120, 0xff4, 2);
-    create_render(e, menu, 0x7c, 0x120, 0x0107_3240);
+    hud.render(e, 0x7c, 0x120, 0x0107_3240)?;
     create_brightness(e, 0x7c, 1);
     create_trait(e, 0x7c, 0xfa3, 1);
-    create_render(e, menu, 0x80, 0x120, 0x0107_33f0);
+    hud.render(e, 0x80, 0x120, 0x0107_33f0)?;
     create_trait(e, 0x80, d.original_x, 0xab);
     create_trait(e, 0x80, d.total_width, 0xf0);
     create_trait(e, 0x80, 0xfa2, 3);
     create_brightness(e, 0x80, 3);
     create_trait(e, 0x80, 0xfa3, 1);
-    create_render(e, menu, 0x84, 0x120, 0x0107_3220);
+    hud.render(e, 0x84, 0x120, 0x0107_3220)?;
     create_trait(e, 0x84, 0xfa1, 0xaa);
     create_trait(e, 0x84, 0xfa2, 0x23);
     create_trait(e, 0x84, 0xfba, 0x15e);
     create_brightness(e, 0x84, 0);
 
     let quest_y = d.bracket_height.wrapping_mul(2).wrapping_add(0xaa);
-    create_lookup(e, 0x124, 0x0107_3210);
+    hud.lookup(e, 0x124, 0x0107_3210)?;
     create_trait(
         e,
         0x124,
@@ -298,17 +366,18 @@ fn create_radiation_enemy_quest(e: &mut Engine, menu: u32, d: HudDimensions) {
         d.bracket_width.wrapping_mul(2).wrapping_add(0xf) as u32,
     );
     create_trait(e, 0x124, 0xfa2, quest_y as u32);
-    create_child(e, 0x5c, 0x124, 0x0107_3204);
-    create_child(e, 0x60, 0x124, 0x0107_31f8);
+    hud.child(e, 0x5c, 0x124, 0x0107_3204)?;
+    hud.child(e, 0x60, 0x124, 0x0107_31f8)?;
     for _ in 0..0x40 {
-        create_render_discard(e, menu, 0x60, 0x0107_31dc);
+        hud.render_template(e, 0x60, 0x0107_31dc);
     }
     for _ in 0..0x20 {
-        create_render_discard(e, menu, 0x5c, 0x0107_31c0);
+        hud.render_template(e, 0x5c, 0x0107_31c0);
     }
     for _ in 0..0x20 {
-        create_render_discard(e, menu, 0x5c, 0x0107_31dc);
+        hud.render_template(e, 0x5c, 0x0107_31dc);
     }
+    Some(())
 }
 
 fn create_text_height(e: &mut Engine, text_offset: u32) -> f32 {
@@ -327,8 +396,12 @@ fn create_text_height(e: &mut Engine, text_offset: u32) -> f32 {
     })
 }
 
-fn create_region_reticle_sneak_messages(e: &mut Engine, menu: u32, d: HudDimensions) {
-    create_lookup(e, 0x128, 0x0107_31b0);
+fn create_region_reticle_sneak_messages(
+    e: &mut Engine,
+    hud: HudLayout,
+    d: HudDimensions,
+) -> Option<()> {
+    hud.lookup(e, 0x128, 0x0107_31b0)?;
     create_trait(
         e,
         0x128,
@@ -337,17 +410,17 @@ fn create_region_reticle_sneak_messages(e: &mut Engine, menu: u32, d: HudDimensi
     );
     let y = (create_get_float(e, 0x118, 0xfa2) - e.global::<f64>(0x0107_31a8)) as f32;
     create_float(e, 0x128, 0xfa2, y);
-    create_render(e, menu, 0x64, 0x128, 0x0107_31dc);
+    hud.render(e, 0x64, 0x128, 0x0107_31dc)?;
     create_brightness(e, 0x64, 0);
     create_trait(e, 0x64, 0xfa3, 1);
     let text_height = create_text_height(e, 0x64);
     create_float(e, 0x64, 0xfa2, quiet_f32(text_height));
-    create_render(e, menu, 0x68, 0x128, 0x0107_31dc);
+    hud.render(e, 0x68, 0x128, 0x0107_31dc)?;
     create_brightness(e, 0x68, 0);
     create_trait(e, 0x68, 0xfa3, 1);
     create_float(e, 0x68, 0xfa2, quiet_f32(text_height));
 
-    create_lookup(e, 0x12c, 0x0107_3188);
+    hud.lookup(e, 0x12c, 0x0107_3188)?;
     let center_width = create_get_float(e, 0x12c, 0xfb1);
     let half: f64 = e.global(0x0101_1590);
     let x =
@@ -360,19 +433,19 @@ fn create_region_reticle_sneak_messages(e: &mut Engine, menu: u32, d: HudDimensi
     create_float(e, 0x12c, 0xfa2, y);
     create_trait(e, 0x12c, 0xfa8, 1);
     create_trait(e, 0x12c, 0xfa3, 1);
-    create_render(e, menu, 0xf4, 0x12c, 0x0107_3170);
+    hud.render(e, 0xf4, 0x12c, 0x0107_3170)?;
     create_trait(e, 0xf4, 0xff4, 1);
     create_trait(e, 0xf4, 0xfa3, 1);
 
-    create_lookup(e, 0x130, 0x0107_3164);
+    hud.lookup(e, 0x130, 0x0107_3164)?;
     create_trait(e, 0x130, 0xfa1, (d.screen_width / 2) as u32);
     create_trait(e, 0x130, 0xfa2, d.bracket_height.wrapping_mul(2) as u32);
     create_trait(e, 0x130, 0xfa8, 1);
     create_trait(e, 0x130, 0xfa3, 0);
-    create_child(e, 0x88, 0x130, 0x0107_3158);
+    hud.child(e, 0x88, 0x130, 0x0107_3158)?;
     create_trait(e, 0x88, 0xfa9, 0);
 
-    create_lookup(e, 0x134, 0x0107_314c);
+    hud.lookup(e, 0x134, 0x0107_314c)?;
     create_trait(
         e,
         0x134,
@@ -386,9 +459,9 @@ fn create_region_reticle_sneak_messages(e: &mut Engine, menu: u32, d: HudDimensi
         d.bracket_height.wrapping_mul(2).wrapping_add(0x19) as u32,
     );
     create_trait(e, 0x134, 0xfa8, 1);
-    create_render(e, menu, 0x8c, 0x134, 0x0107_3134);
+    hud.render(e, 0x8c, 0x134, 0x0107_3134)?;
     create_brightness(e, 0x8c, 6);
-    create_render(e, menu, 0x90, 0x134, 0x0107_31dc);
+    hud.render(e, 0x90, 0x134, 0x0107_31dc)?;
     create_brightness(e, 0x90, 0);
     for (trait_id, value) in [
         (0xfa1, 0x82),
@@ -400,12 +473,19 @@ fn create_region_reticle_sneak_messages(e: &mut Engine, menu: u32, d: HudDimensi
     ] {
         create_trait(e, 0x90, trait_id, value);
     }
-    create_render(e, menu, 0x94, 0x134, 0x0107_3118);
+    hud.render(e, 0x94, 0x134, 0x0107_3118)?;
     create_brightness(e, 0x94, 1);
+    Some(())
 }
 
-fn create_centered_text(e: &mut Engine, menu: u32, offset: u32, y: u32, label: Option<u32>) {
-    create_render(e, menu, offset, 0x138, 0x0107_3220);
+fn create_centered_text(
+    e: &mut Engine,
+    hud: HudLayout,
+    offset: u32,
+    y: u32,
+    label: Option<u32>,
+) -> Option<()> {
+    hud.render(e, offset, 0x138, 0x0107_3220)?;
     create_brightness(e, offset, 0);
     let width = create_get_float(e, 0x138, 0xfb1);
     let half: f64 = e.global(0x0101_1590);
@@ -420,10 +500,11 @@ fn create_centered_text(e: &mut Engine, menu: u32, offset: u32, y: u32, label: O
         hud_set_text(e, current_tile, label);
         create_trait(e, offset, 0xfa3, 0);
     }
+    Some(())
 }
 
-fn create_info_subtitles(e: &mut Engine, menu: u32, d: HudDimensions) {
-    create_lookup(e, 0x138, 0x0107_3110);
+fn create_info_subtitles(e: &mut Engine, hud: HudLayout, d: HudDimensions) -> Option<()> {
+    hud.lookup(e, 0x138, 0x0107_3110)?;
     let center_width = create_get_float(e, 0x138, 0xfb1);
     let half: f64 = e.global(0x0101_1590);
     let x = (f64::from(d.screen_width / 2) - center_width / half) as f32;
@@ -437,9 +518,9 @@ fn create_info_subtitles(e: &mut Engine, menu: u32, d: HudDimensions) {
     let y = x87_sub(inner, e.global::<f64>(0x0101_db88)) as f32;
     create_float(e, 0x138, 0xfa2, y);
     create_trait(e, 0x138, 0xfa8, 1);
-    create_child(e, 0x9c, 0x138, 0x0107_30f8);
-    create_child(e, 0xa0, 0x9c, 0x0106_f46c);
-    create_child(e, 0xa4, 0x9c, 0x0106_f47c);
+    hud.child(e, 0x9c, 0x138, 0x0107_30f8)?;
+    hud.child(e, 0xa0, 0x9c, 0x0106_f46c)?;
+    hud.child(e, 0xa4, 0x9c, 0x0106_f47c)?;
     create_brightness(e, 0x9c, 0);
     let width = create_get_float(e, 0x138, 0xfb1);
     let half: f64 = e.global(0x0101_1590);
@@ -447,12 +528,12 @@ fn create_info_subtitles(e: &mut Engine, menu: u32, d: HudDimensions) {
     let trait_id = e.call(0x00a0_1860, &args![0x0106_ec90_u32]).u32();
     create_float(e, 0x9c, trait_id, half_width);
 
-    create_centered_text(e, menu, 0xa8, 0, None);
+    create_centered_text(e, hud, 0xa8, 0, None)?;
     let height = create_text_height(e, 0xa8);
     create_float(e, 0xa8, 0x100c, quiet_f32(height));
-    create_centered_text(e, menu, 0xac, 0x41, Some(0x011d_2454));
-    create_centered_text(e, menu, 0xb0, 0x41, Some(0x011d_1f68));
-    create_render(e, menu, 0xb4, 0x138, 0x0107_33d0);
+    create_centered_text(e, hud, 0xac, 0x41, Some(0x011d_2454))?;
+    create_centered_text(e, hud, 0xb0, 0x41, Some(0x011d_1f68))?;
+    hud.render(e, 0xb4, 0x138, 0x0107_33d0)?;
     create_brightness(e, 0xb4, 0);
     let width = create_get_float(e, 0x138, 0xfb1);
     let half: f64 = e.global(0x0101_1590);
@@ -460,27 +541,27 @@ fn create_info_subtitles(e: &mut Engine, menu: u32, d: HudDimensions) {
     create_trait(e, 0xb4, 0xfa2, 0x3c);
     let alpha = quiet_f32(e.mem.f32(0x011d_979c));
     create_float(e, 0xb4, 0xfa9, alpha);
-    create_render(e, menu, 0xb8, 0x138, 0x0107_31dc);
+    hud.render(e, 0xb8, 0x138, 0x0107_31dc)?;
     create_brightness(e, 0xb8, 0);
     create_trait(e, 0xb8, 0xfa1, 10);
     create_trait(e, 0xb8, 0xfa2, 0x3c);
-    create_render(e, menu, 0xbc, 0x138, 0x0107_33d0);
+    hud.render(e, 0xbc, 0x138, 0x0107_33d0)?;
     create_brightness(e, 0xbc, 0);
     let width = create_get_float(e, 0x138, 0xfb1);
     create_float(e, 0xbc, 0xfa1, (width - 30.0) as f32);
     create_trait(e, 0xbc, 0xfa2, 0x3c);
     let alpha = quiet_f32(e.mem.f32(0x011d_979c));
     create_float(e, 0xbc, 0xfa9, alpha);
-    create_render(e, menu, 0xc0, 0x138, 0x0107_31dc);
+    hud.render(e, 0xc0, 0x138, 0x0107_31dc)?;
     create_brightness(e, 0xc0, 0);
     let width = create_get_float(e, 0x138, 0xfb1);
     let half: f64 = e.global(0x0101_1590);
     create_float(e, 0xc0, 0xfa1, (width / half + 5.0) as f32);
     create_trait(e, 0xc0, 0xfa2, 0x3c);
-    create_render(e, menu, 0xc4, 0x138, 0x0107_30e0);
+    hud.render(e, 0xc4, 0x138, 0x0107_30e0)?;
     create_brightness(e, 0xc4, 2);
 
-    create_lookup(e, 0x13c, 0x0107_30d4);
+    hud.lookup(e, 0x13c, 0x0107_30d4)?;
     let width = create_get_float(e, 0x13c, 0xfb1);
     let half: f64 = e.global(0x0101_1590);
     create_float(
@@ -495,17 +576,22 @@ fn create_info_subtitles(e: &mut Engine, menu: u32, d: HudDimensions) {
     let height = create_get_float(e, 0x13c, 0xfb0);
     create_float(e, 0x13c, 0xfa2, (top - height - 50.0) as f32);
     create_trait(e, 0x13c, 0xfa8, 1);
-    create_render(e, menu, 0x98, 0x13c, 0x0107_3220);
+    hud.render(e, 0x98, 0x13c, 0x0107_3220)?;
     create_brightness(e, 0x98, 0);
     let width = create_get_float(e, 0x13c, 0xfb1);
     let half: f64 = e.global(0x0101_1590);
     create_float(e, 0x98, 0xfa1, (width / half) as f32);
     let width = create_get_float(e, 0x13c, 0xfb1) as f32;
     create_float(e, 0x98, 0xfba, width);
+    Some(())
 }
 
-fn create_hotkeys_xp_breath_explosives(e: &mut Engine, menu: u32, d: HudDimensions) {
-    create_lookup(e, 0x140, 0x0107_30cc);
+fn create_hotkeys_xp_breath_explosives(
+    e: &mut Engine,
+    hud: HudLayout,
+    d: HudDimensions,
+) -> Option<()> {
+    hud.lookup(e, 0x140, 0x0107_30cc)?;
     let x = (create_get_float(e, 0x114, 0xfa1) + e.global::<f64>(0x0101_5a38)) as f32;
     create_float(e, 0x140, 0xfa1, x);
     let y = (f64::from(
@@ -516,18 +602,18 @@ fn create_hotkeys_xp_breath_explosives(e: &mut Engine, menu: u32, d: HudDimensio
         - e.global::<f64>(0x0102_fc70)) as f32;
     create_float(e, 0x140, 0xfa2, y);
     create_trait(e, 0x140, 0xfa8, 1);
-    create_render(e, menu, 0xc8, 0x140, 0x0107_30b0);
+    hud.render(e, 0xc8, 0x140, 0x0107_30b0)?;
     let current_menu = current_hud(e);
     let selector = hud_field(e, 0xc8);
     e.call(0x0070_1610, &args![current_menu + 0x1c8, selector]);
-    create_render(e, menu, 0xcc, 0x140, 0x0107_3220);
+    hud.render(e, 0xcc, 0x140, 0x0107_3220)?;
     let width = create_get_float(e, 0x140, 0xfb1);
     let half: f64 = e.global(0x0101_1590);
     create_float(e, 0xcc, 0xfa1, (width / half) as f32);
     create_trait(e, 0xcc, 0xfa2, (-0x32_i32) as u32);
     create_trait(e, 0xcc, 0xfa3, 0);
 
-    create_lookup(e, 0x144, 0x0107_30a8);
+    hud.lookup(e, 0x144, 0x0107_30a8)?;
     let x = d
         .screen_width
         .wrapping_sub(d.bracket_width.wrapping_mul(2))
@@ -548,19 +634,20 @@ fn create_hotkeys_xp_breath_explosives(e: &mut Engine, menu: u32, d: HudDimensio
         (0xec, 0x0107_3064),
         (0xf0, 0x0107_3058),
     ] {
-        create_child(e, offset, 0x144, name);
+        hud.child(e, offset, 0x144, name)?;
     }
 
-    create_lookup(e, 0x148, 0x0107_304c);
+    hud.lookup(e, 0x148, 0x0107_304c)?;
     create_trait(e, 0x148, 0xfa1, (d.screen_width / 2) as u32);
     let y = (create_get_float(e, 0x130, 0xfa2) + e.global::<f64>(0x0107_2310)) as f32;
     create_float(e, 0x148, 0xfa2, y);
-    create_lookup(e, 0x14c, 0x0107_3030);
+    hud.lookup(e, 0x14c, 0x0107_3030)?;
     create_trait(e, 0x14c, 0xfa1, (d.screen_width / 2) as u32);
     create_trait(e, 0x14c, 0xfa2, (d.screen_height / 2) as u32);
     for _ in 0..6 {
-        create_render_discard(e, menu, 0x14c, 0x0107_3010);
+        hud.render_template(e, 0x14c, 0x0107_3010);
     }
+    Some(())
 }
 
 fn cripple_scale(e: &Engine, size: f32, numerator: u32) -> f32 {
@@ -569,22 +656,24 @@ fn cripple_scale(e: &Engine, size: f32, numerator: u32) -> f32 {
 
 fn create_crippled_part(
     e: &mut Engine,
+    hud: HudLayout,
     offset: u32,
     name: u32,
     size: f32,
     width: u32,
     height: u32,
-) {
-    create_child(e, offset, 0x150, name);
+) -> Option<()> {
+    hud.child(e, offset, 0x150, name)?;
     create_float(e, offset, 0xfb8, quiet_f32(size));
     let scaled_width = cripple_scale(e, size, width);
     create_float(e, offset, 0xfb1, scaled_width);
     let scaled_height = cripple_scale(e, size, height);
     create_float(e, offset, 0xfb0, scaled_height);
+    Some(())
 }
 
-fn create_crippled_limbs(e: &mut Engine, d: HudDimensions) -> f32 {
-    create_lookup(e, 0x150, 0x0107_2ff8);
+fn create_crippled_limbs(e: &mut Engine, hud: HudLayout, d: HudDimensions) -> Option<f32> {
+    hud.lookup(e, 0x150, 0x0107_2ff8)?;
     let size: f32 = quiet_f32(e.global(0x0102_f0f8));
     create_trait(
         e,
@@ -601,10 +690,10 @@ fn create_crippled_limbs(e: &mut Engine, d: HudDimensions) -> f32 {
         d.bracket_height.wrapping_mul(2).wrapping_add(100) as u32,
     );
 
-    create_crippled_part(e, 0xfc, 0x0101_f604, size, 0x0107_2ff0, 0x0107_2fe8);
+    create_crippled_part(e, hud, 0xfc, 0x0101_f604, size, 0x0107_2ff0, 0x0107_2fe8)?;
     create_trait(e, 0xfc, 0xfa1, 0);
     create_trait(e, 0xfc, 0xfa2, 0x28);
-    create_crippled_part(e, 0xf8, 0x0105_c2c8, size, 0x0107_2fe0, 0x0102_40c0);
+    create_crippled_part(e, hud, 0xf8, 0x0105_c2c8, size, 0x0107_2fe0, 0x0102_40c0)?;
     let head_x = create_get_float(e, 0xfc, 0xfa1);
     let head_width = create_get_float(e, 0xfc, 0xfb1);
     let torso_width = create_get_float(e, 0xf8, 0xfb1);
@@ -627,7 +716,7 @@ fn create_crippled_limbs(e: &mut Engine, d: HudDimensions) -> f32 {
         (head_y + (head_height - torso_height) / half + offset) as f32,
     );
 
-    create_crippled_part(e, 0x100, 0x0107_2fd8, size, 0x0107_04e8, 0x0102_e430);
+    create_crippled_part(e, hud, 0x100, 0x0107_2fd8, size, 0x0107_04e8, 0x0102_e430)?;
     let x = create_get_float(e, 0xfc, 0xfa1);
     let shift = f64::from(cripple_scale(e, size, 0x0107_2fd0));
     create_float(e, 0x100, 0xfa1, (x + shift) as f32);
@@ -635,14 +724,14 @@ fn create_crippled_limbs(e: &mut Engine, d: HudDimensions) -> f32 {
     let shift = f64::from(cripple_scale(e, size, 0x0107_2fc8));
     create_float(e, 0x100, 0xfa2, (y + shift) as f32);
 
-    create_crippled_part(e, 0x104, 0x0107_2fb8, size, 0x0101_7a40, 0x0107_2fb0);
+    create_crippled_part(e, hud, 0x104, 0x0107_2fb8, size, 0x0101_7a40, 0x0107_2fb0)?;
     let x = create_get_float(e, 0x100, 0xfa1);
     let shift = f64::from(cripple_scale(e, size, 0x0106_6808));
     create_float(e, 0x104, 0xfa1, (x + shift) as f32);
     let y = create_get_float(e, 0x100, 0xfa2) as f32;
     create_float(e, 0x104, 0xfa2, y);
 
-    create_crippled_part(e, 0x108, 0x0107_2fa0, size, 0x0107_2f98, 0x0107_2f90);
+    create_crippled_part(e, hud, 0x108, 0x0107_2fa0, size, 0x0107_2f98, 0x0107_2f90)?;
     let x = create_get_float(e, 0x100, 0xfa1);
     let shift = f64::from(cripple_scale(e, size, 0x0107_2f88));
     create_float(e, 0x108, 0xfa1, (x + shift) as f32);
@@ -650,7 +739,7 @@ fn create_crippled_limbs(e: &mut Engine, d: HudDimensions) -> f32 {
     let shift = f64::from(cripple_scale(e, size, 0x0107_2f80));
     create_float(e, 0x108, 0xfa2, (y + shift) as f32);
 
-    create_crippled_part(e, 0x10c, 0x0107_2f70, size, 0x0107_2f68, 0x0106_ebd0);
+    create_crippled_part(e, hud, 0x10c, 0x0107_2f70, size, 0x0107_2f68, 0x0106_ebd0)?;
     let x = create_get_float(e, 0x100, 0xfa1);
     let shift = f64::from(cripple_scale(e, size, 0x0103_57a8));
     create_float(e, 0x10c, 0xfa1, (x + shift) as f32);
@@ -658,24 +747,24 @@ fn create_crippled_limbs(e: &mut Engine, d: HudDimensions) -> f32 {
     let shift = f64::from(cripple_scale(e, size, 0x0107_2fc8));
     create_float(e, 0x10c, 0xfa2, (y + shift) as f32);
 
-    create_crippled_part(e, 0x110, 0x0107_2f58, size, 0x0107_2f50, 0x0106_ebd0);
+    create_crippled_part(e, hud, 0x110, 0x0107_2f58, size, 0x0107_2f50, 0x0106_ebd0)?;
     let x = create_get_float(e, 0x100, 0xfa1);
     let shift = f64::from(cripple_scale(e, size, 0x0107_2f48));
     create_float(e, 0x110, 0xfa1, (x + shift) as f32);
     let y = create_get_float(e, 0x100, 0xfa2);
     let shift = f64::from(cripple_scale(e, size, 0x0107_2f40));
     create_float(e, 0x110, 0xfa2, (y + shift) as f32);
-    size
+    Some(size)
 }
 
-fn create_ddt_and_hardcore(e: &mut Engine, icon_size: f32) {
+fn create_ddt_and_hardcore(e: &mut Engine, hud: HudLayout, icon_size: f32) -> Option<()> {
     for (offset, name, visible) in [
         (0x154, 0x0107_2f38, 0_u32),
         (0x158, 0x0107_2f28, 1),
         (0x170, 0x0107_2f38, 1),
         (0x174, 0x0107_2f18, 1),
     ] {
-        create_lookup(e, offset, name);
+        hud.lookup(e, offset, name)?;
         if matches!(offset, 0x154 | 0x170) {
             let first_x = create_get_float(e, 0x118, 0xfa1);
             let second_x = create_get_float(e, 0x118, 0xfb1);
@@ -700,7 +789,7 @@ fn create_ddt_and_hardcore(e: &mut Engine, icon_size: f32) {
             create_trait(e, offset, 0xff4, 2);
         }
     }
-    create_lookup(e, 0x15c, 0x0107_2f08);
+    hud.lookup(e, 0x15c, 0x0107_2f08)?;
     let first_x = create_get_float(e, 0x114, 0xfa1);
     let second_x = create_get_float(e, 0x58, 0xfa1);
     let shift: f64 = e.global(0x0107_2f00);
@@ -711,7 +800,7 @@ fn create_ddt_and_hardcore(e: &mut Engine, icon_size: f32) {
     create_brightness(e, 0x15c, 0);
     create_trait(e, 0x15c, 0xfa3, 1);
 
-    create_lookup(e, 0x160, 0x0107_2eec);
+    hud.lookup(e, 0x160, 0x0107_2eec)?;
     let x = (create_get_float(e, 0x118, 0xfa1) + e.global::<f64>(0x0106_c948)) as f32;
     create_float(e, 0x160, 0xfa1, x);
     let y = create_get_float(e, 0x118, 0xfa2) as f32;
@@ -719,7 +808,7 @@ fn create_ddt_and_hardcore(e: &mut Engine, icon_size: f32) {
     create_brightness(e, 0x160, 0);
     create_trait(e, 0x160, 0xfa3, 1);
     create_trait(e, 0x160, 0xfa8, 1);
-    create_child(e, 0x164, 0x160, 0x0106_75c0);
+    hud.child(e, 0x164, 0x160, 0x0106_75c0)?;
     create_trait(e, 0x164, 0xfa1, 0);
     create_trait(e, 0x164, 0xfa2, 0);
     // UI Organizer's short jumps (0076f688 here, then one per tile below) skip the zooms.
@@ -733,7 +822,7 @@ fn create_ddt_and_hardcore(e: &mut Engine, icon_size: f32) {
         (0x178, 0x0105_afd0, &[0x16c, 0x164, 0x168][..]),
         (0x17c, 0x0107_2ee4, &[0x16c, 0x164, 0x168, 0x178][..]),
     ] {
-        create_child(e, offset, 0x160, name);
+        hud.child(e, offset, 0x160, name)?;
         let mut x = 0.0;
         for &previous in predecessors {
             x += create_get_float(e, previous, 0xfb1);
@@ -746,6 +835,7 @@ fn create_ddt_and_hardcore(e: &mut Engine, icon_size: f32) {
         }
         create_trait(e, offset, 0xfa9, 0);
     }
+    Some(())
 }
 
 /// JIP MiniMap's seam at the compass' name of a found location (its call at 0x77951E).
@@ -910,7 +1000,7 @@ fn create_scene(e: &mut Engine, menu: u32) {
         let setting = e.call(0x0040_3e20, &args![0x011d_9774_u32]).u32();
         let alpha = quiet_f32(e.mem.f32(setting));
         e.call(0x0077_e430, &args![alpha]);
-        hud_main_menu_set_menu_mode(e, 5);
+        e.call(0x0077_1700, &args![5i32]);
         let critical = e.call(0x0071_3d70, &args![]).u32();
         e.call(0x0045_38c0, &args![critical]);
         e.call(0x0045_cec0, &args![cancellation]);
@@ -922,6 +1012,21 @@ fn create_scene(e: &mut Engine, menu: u32) {
 /// lays out HUD elements, and builds the compass scene.
 // Translation incomplete: 0076bfe0 - the compiler's SEH unwind paths are omitted.
 pub fn hud_main_menu_create(e: &mut Engine) -> Ptr {
+    create_hud(e, false)
+}
+
+/// Crash-fixes override of `HUDMainMenu::Create` (0076bfe0).
+pub fn hud_main_menu_create_checked(e: &mut Engine) -> Ptr {
+    create_hud(e, true)
+}
+
+fn unlock_failed_hud(e: &mut Engine) -> Ptr {
+    let critical = e.call(0x0071_3d70, &args![]).u32();
+    e.call(0x0045_38c0, &args![critical]);
+    Ptr::NULL
+}
+
+fn create_hud(e: &mut Engine, checked: bool) -> Ptr {
     if e.call(0x004b_7210, &args![]).u32() == 0 {
         return Ptr::NULL;
     }
@@ -949,9 +1054,7 @@ pub fn hud_main_menu_create(e: &mut Engine) -> Ptr {
         if menu != 0 && typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, menu)) != 0 {
             e.vcall(menu, 0, &args![1_u32]);
         }
-        let critical = e.call(0x0071_3d70, &args![]).u32();
-        e.call(0x0045_38c0, &args![critical]);
-        return Ptr::NULL;
+        return unlock_failed_hud(e);
     }
     e.call(0x00a1_dc70, &args![menu, xml, 0_u32]);
     e.mem.set_u32(0x011d_96c0, menu);
@@ -975,17 +1078,20 @@ pub fn hud_main_menu_create(e: &mut Engine) -> Ptr {
         total_width,
         image_width,
     };
-    create_action_points(e, menu, dimensions);
-    create_hit_points(e, menu, dimensions);
-    create_radiation_enemy_quest(e, menu, dimensions);
-    create_region_reticle_sneak_messages(e, menu, dimensions);
-    create_info_subtitles(e, menu, dimensions);
-    create_hotkeys_xp_breath_explosives(e, menu, dimensions);
-    let icon_size = create_crippled_limbs(e, dimensions);
-    create_ddt_and_hardcore(e, icon_size);
+    let hud = HudLayout { menu, checked };
+    if hud.populate(e, dimensions).is_none() {
+        // As for the previous HUD above, delete the root TileMenu. Its destructor
+        // (00a1eff0) detaches the tile before deleting the menu (0076be30 clears
+        // the singleton); deleting the attached menu first would re-enter it.
+        e.vcall(xml, 0, &args![1_u32]);
+        return unlock_failed_hud(e);
+    }
 
     let current_menu = current_hud(e);
-    if !fn_00770070(e, Ptr::new(current_menu)) {
+    if !e
+        .call(0x0077_0070, &args![Ptr::<()>::new(current_menu)])
+        .bool()
+    {
         typed_call!(leaf::FAMILY, 0x0040_fbe0, leaf::nothing(e); words 0x0107_2e70_u32);
         e.call(0x0070_37e0, &args![]);
     }
@@ -1116,7 +1222,7 @@ fn set_info_tile_alpha(e: &mut Engine, offset: u32) {
     // passes.
     let opacity_setting = e.call(0x0040_3e20, &args![0x011d_9774_u32]).u32();
     let opacity = quiet_f32(e.mem.f32(opacity_setting));
-    let alpha = (f64::from(opacity) * e.global::<f64>(0x0101_e568)) as f32;
+    let alpha = (x87_step(f64::from(opacity)) * e.global::<f64>(0x0101_e568)).single();
     let target_tile = hud_field(e, offset);
     hud_set_float(e, target_tile, 0xfa9, alpha);
 }
@@ -1322,7 +1428,7 @@ fn set_info_inventory_action(
 
         let opacity_setting = e.call(0x0040_3e20, &args![0x011d_9774_u32]).u32();
         let opacity = quiet_f32(e.mem.f32(opacity_setting));
-        let alpha = (f64::from(opacity) * e.global::<f64>(0x0101_e568)) as f32;
+        let alpha = (x87_step(f64::from(opacity)) * e.global::<f64>(0x0101_e568)).single();
         let alpha_trait = e.call(0x00a0_1860, &args![0x0107_27cc_u32]).u32();
         let action_tile = hud_field(e, 0x9c);
         hud_set_float(e, action_tile, alpha_trait, alpha);
@@ -1554,7 +1660,9 @@ fn set_info_item_details(
         let action_tile = hud_field(e, 0x9c);
         let action_y = hud_float(e, action_tile, 0x1004);
         let shift = quiet_f32(
-            (f64::from(action_y) - (f64::from(measured_height) - f64::from(name_y))) as f32,
+            (x87_step(f64::from(action_y))
+                - (x87_step(f64::from(measured_height)) - f64::from(name_y)))
+            .single(),
         );
         let shift_trait = e.call(0x00a0_1860, &args![0x0106_f8f4_u32]).u32();
         let action_tile = hud_field(e, 0x9c);
@@ -1566,7 +1674,7 @@ fn set_info_item_details(
             e,
             name_tile,
             0xfa2,
-            quiet_f32((action_height + f64::from(shift)) as f32),
+            quiet_f32((x87_step(action_height) + f64::from(shift)).single()),
         );
         let parent_tile = hud_field(e, 0x138);
         let parent_y = e.call(0x00a0_11b0, &args![parent_tile, 0xfa2_u32]).f64();
@@ -1574,8 +1682,10 @@ fn set_info_item_details(
         let background_height = e
             .call(0x00a0_11b0, &args![background_tile, 0xfb0_u32])
             .f64();
-        let background_y =
-            (parent_y + f64::from(shift) - background_height - e.global::<f64>(0x0101_e2c0)) as f32;
+        let background_y = (x87_step(parent_y) + f64::from(shift)
+            - background_height
+            - e.global::<f64>(0x0101_e2c0))
+        .single();
         let background_tile = hud_field(e, 0x13c);
         hud_set_float(e, background_tile, 0xfa2, quiet_f32(background_y));
 
@@ -1635,7 +1745,8 @@ fn clear_info_target_tiles(e: &mut Engine) -> bool {
 
 fn add_hud_fade(e: &mut Engine, hud_tile: u32) {
     let fade_setting = e.call(0x0040_3e20, &args![0x011d_9774_u32]).u32();
-    let alpha = (f64::from(e.mem.f32(fade_setting)) * e.global::<f64>(0x0101_e568)) as f32;
+    let alpha =
+        (x87_step(f64::from(e.mem.f32(fade_setting))) * e.global::<f64>(0x0101_e568)).single();
     let duration: f32 = e.global(0x0101_62c0);
     e.call(
         0x00a0_7c60,
@@ -1652,7 +1763,7 @@ pub fn tes_object_weap_get_ammo_regen_rate(e: &mut Engine, weapon: Ptr, include_
     let base = e.mem.f32(weapon.addr() + 0x1a4);
     if include_mod {
         let modifier = e.call(0x004b_cf60, &args![weapon, 6_u32, 0_u32]).f64();
-        (modifier + f64::from(base)) as f32 as f64
+        (x87_step(modifier) + f64::from(base)).single() as f64
     } else {
         f64::from(base)
     }
@@ -1832,8 +1943,9 @@ pub fn fn_007700f0(e: &mut Engine, player: Ptr, target: Ptr) -> f64 {
             0x005e_58f0,
             &args![0x38_u32, target, player, form, storage.addr() + 4],
         );
-        let adjusted = ((f64::from(base) - f64::from(e.mem.f32(storage.addr())))
-            + f64::from(e.mem.f32(storage.addr() + 4))) as f32;
+        let adjusted = ((x87_step(f64::from(base)) - f64::from(e.mem.f32(storage.addr())))
+            + f64::from(e.mem.f32(storage.addr() + 4)))
+        .single();
         let clamped = e.call(0x0040_4010, &args![0.0_f32, adjusted]).f32();
         f64::from(clamped)
     })
@@ -1869,11 +1981,23 @@ pub fn hud_main_menu_update_enemy_health(e: &mut Engine, this: Ptr<HUDMainMenu>,
     }
     if e.call(0x0047_7ba0, &args![enemy]).bool() {
         let enemy_meter = e.mem.u32(this.addr() + 0x80);
-        hud_main_menu_update_meter(e, Ptr::new(enemy_meter), 0.0, 2, 0, 0);
+        e.call(
+            0x0077_48b0,
+            &args![Ptr::<()>::new(enemy_meter), 0.0f32, 2i32, 0i32, 0i32],
+        );
     } else {
         let show = !e.vcall(enemy.addr(), 0x22c, &args![0_u32]).bool();
         let enemy_meter = e.mem.u32(this.addr() + 0x80);
-        hud_main_menu_update_meter(e, Ptr::new(enemy_meter), ratio, 2, i32::from(show), 0);
+        e.call(
+            0x0077_48b0,
+            &args![
+                Ptr::<()>::new(enemy_meter),
+                ratio,
+                2i32,
+                i32::from(show),
+                0i32
+            ],
+        );
     }
     e.with_stack(0x108, |e, storage| {
         e.mem.set_f32(storage.addr(), 0.0);
@@ -1974,7 +2098,8 @@ fn do_idle_geometry(e: &mut Engine, this: Ptr<HUDMainMenu>) {
     );
     let current_tile = current_hud_tile(e, 0x118);
     let current_width = e.call(0x00a0_11b0, &args![current_tile, 0xfb0_u32]).f64();
-    let new_width = (f64::from(width.wrapping_sub(inset.wrapping_mul(2))) - current_width) as f32;
+    let new_width =
+        (x87_step(f64::from(width.wrapping_sub(inset.wrapping_mul(2)))) - current_width).single();
     let current_tile = current_hud_tile(e, 0x118);
     hud_set_float(e, current_tile, 0xfa2, new_width);
     let current_tile = current_hud_tile(e, 0x114);
@@ -1987,7 +2112,8 @@ fn do_idle_geometry(e: &mut Engine, this: Ptr<HUDMainMenu>) {
     hud_set_float(e, current_tile, 0xfa1, new_x);
     let current_tile = current_hud_tile(e, 0x114);
     let current_width = e.call(0x00a0_11b0, &args![current_tile, 0xfb0_u32]).f64();
-    let new_width = (f64::from(width.wrapping_sub(inset.wrapping_mul(2))) - current_width) as f32;
+    let new_width =
+        (x87_step(f64::from(width.wrapping_sub(inset.wrapping_mul(2)))) - current_width).single();
     let current_tile = current_hud_tile(e, 0x114);
     hud_set_float(e, current_tile, 0xfa2, new_width);
     for offset in [0x118, 0x114] {
@@ -2011,10 +2137,11 @@ fn do_idle_fades(e: &mut Engine) {
             let current_tile = current_hud_tile(e, offset);
             let start = e.call(0x00a0_11b0, &args![current_tile, 0x1004_u32]).f64();
             let timeout: f64 = e.global(0x0107_3480);
-            if f64::from(now) - start > timeout {
+            if (x87_step(f64::from(now)) - start).value() > timeout {
                 let alpha = if from_setting {
                     let setting = e.call(0x0040_3e20, &args![0x011d_9774_u32]).u32();
-                    (f64::from(e.mem.f32(setting)) * e.global::<f64>(0x0101_e568)) as f32
+                    (x87_step(f64::from(e.mem.f32(setting))) * e.global::<f64>(0x0101_e568))
+                        .single()
                 } else {
                     hud_alpha(e, offset) as f32
                 };
@@ -2039,7 +2166,9 @@ fn do_idle_fades(e: &mut Engine) {
             {
                 let duration: f32 = quiet_f32(e.global(0x0101_62c0));
                 let setting = e.call(0x0040_3e20, &args![0x011d_9774_u32]).u32();
-                let alpha = (f64::from(e.mem.f32(setting)) * e.global::<f64>(0x0101_e568)) as f32;
+                let alpha = (x87_step(f64::from(e.mem.f32(setting)))
+                    * e.global::<f64>(0x0101_e568))
+                .single();
                 let current_tile = current_hud_tile(e, 0x64);
                 e.call(
                     0x00a0_7c60,
@@ -2123,7 +2252,7 @@ fn do_idle_target(e: &mut Engine, this: Ptr<HUDMainMenu>) {
     let player = e.mem.u32(0x011d_ea3c);
     let heading = e.vcall(player, 0x2bc, &args![0_u32]).f64();
     let degrees_per_radian: f64 = e.global(0x0102_f248);
-    let heading = (heading * degrees_per_radian) as f32;
+    let heading = (x87_step(heading) * degrees_per_radian).single();
     let mut target_heading = 0.0_f32;
     let target = e.mem.u32(this.addr() + 0x21c);
     if target != 0 {
@@ -2445,7 +2574,7 @@ pub fn hud_main_menu_do_idle(e: &mut Engine, this: Ptr<HUDMainMenu>) {
     do_idle_quests(e, this);
     do_idle_messages(e, this);
     let setting = e.call(0x0040_3e20, &args![0x011d_9774_u32]).u32();
-    let alpha = (f64::from(e.mem.f32(setting)) * e.global::<f64>(0x0101_e568)) as f32;
+    let alpha = (x87_step(f64::from(e.mem.f32(setting))) * e.global::<f64>(0x0101_e568)).single();
     e.mem.set_f32(0x011d_979c, alpha);
 }
 
@@ -2556,7 +2685,7 @@ pub fn hud_main_menu_set_menu_mode(e: &mut Engine, requested_mode: i32) {
                         } else {
                             let player = e.mem.u32(0x011d_ea3c);
                             if e.call(0x005a_03f0, &args![player, 1_u32]).u8() != 0 {
-                                hud_main_menu_set_menu_mode(e, 0xc);
+                                e.call(0x0077_1700, &args![0xci32]);
                                 1
                             } else {
                                 let player = e.mem.u32(0x011d_ea3c);
@@ -2669,7 +2798,7 @@ pub fn hud_main_menu_set_menu_mode(e: &mut Engine, requested_mode: i32) {
     let meter_tile = hud_tile(e, 0x47);
     let value = e.call(0x00a0_11b0, &args![meter_tile, 0x1007_u32]).f64() as f32;
     let value = if mode == 6 {
-        (f64::from(value) - e.global::<f64>(0x0107_3488)) as f32
+        (x87_step(f64::from(value)) - e.global::<f64>(0x0107_3488)).single()
     } else {
         value
     };
@@ -2776,14 +2905,14 @@ pub fn hud_main_menu_heading_between_locations(e: &mut Engine, from: Ptr, to: Pt
             radians = e.call(0x004b_1460, &args![ratio]).f32();
             if y < 0.0 {
                 let pi: f64 = e.global(0x0101_ff40);
-                radians = (f64::from(radians) + pi) as f32;
+                radians = (x87_step(f64::from(radians)) + pi).single();
             }
         } else if x < 0.0 {
             radians = e.global(0x0102_b3c8);
         }
         let clamped = e.call(0x004b_1480, &args![radians]).f32();
         let degrees_per_radian: f64 = e.global(0x0102_f248);
-        f64::from((f64::from(clamped) * degrees_per_radian) as f32)
+        f64::from((x87_step(f64::from(clamped)) * degrees_per_radian).single())
     })
 }
 
@@ -3094,7 +3223,7 @@ pub fn hud_main_menu_update_radiation_meter_conditions(
     if radiation > 0.0 {
         let now = e.call(0x0082_5c00, &args![0x011f_6394_u32]).u32();
         let delay: f64 = e.global(0x0107_3490);
-        hud_set_float(e, meter, 0x100a, (now as f64 + delay) as f32);
+        hud_set_float(e, meter, 0x100a, (x87_step(now as f64) + delay).single());
         hud_set_float(e, meter, 0x1009, sum);
         hud_trait(e, meter, 0x100b, 1);
     } else if accumulated > 0.0 {
@@ -3422,7 +3551,8 @@ pub fn hud_main_menu_show_subtitle(
                     e.mem.set_u32(subtitle + offset, value);
                 }
                 let duration_ms = e.call(0x00ad_8b30, &args![sound]).i32();
-                let duration = (f64::from(duration_ms) / e.global::<f64>(0x0101_7b70)) as f32;
+                let duration =
+                    (x87_step(f64::from(duration_ms)) / e.global::<f64>(0x0101_7b70)).single();
                 e.mem.set_f32(subtitle + 0x108, duration);
                 if f64::from(duration) == e.global::<f64>(0x0101_2060) {
                     let length = e.call(0x00ec_6130, &args![text]).u32();
@@ -3891,11 +4021,11 @@ pub fn fn_00773e90(
     e.mem.set_u32(0x011d_9b00, now);
     let rate: f32 = e.global(0x0101_6248);
     let alpha = e.mem.f32(0x011d_9b04);
-    let change = f64::from(elapsed) * f64::from(rate);
+    let change = (x87_step(f64::from(elapsed)) * f64::from(rate)).value();
     let next = if e.mem.u8(0x011d_9afc) != 0 {
-        (f64::from(alpha) - change) as f32
+        (x87_step(f64::from(alpha)) - change).single()
     } else {
-        (f64::from(alpha) + change) as f32
+        (x87_step(f64::from(alpha)) + change).single()
     };
     e.mem.set_f32(0x011d_9b04, next);
     if next >= e.global::<f64>(0x0101_e568) as f32 {
@@ -4060,7 +4190,7 @@ pub fn hud_main_menu_update_radiation_meter(e: &mut Engine, _this: Ptr<HUDMainMe
 
 fn sneak_alpha(e: &mut Engine) -> f32 {
     let setting = e.call(0x0040_3e20, &args![0x011d_9774_u32]).u32();
-    (f64::from(e.mem.f32(setting)) * e.global::<f64>(0x0101_e568)) as f32
+    (x87_step(f64::from(e.mem.f32(setting))) * e.global::<f64>(0x0101_e568)).single()
 }
 
 fn sneak_set_label(e: &mut Engine, setting: u32) {
@@ -4213,7 +4343,7 @@ pub fn hud_main_menu_set_target_type(e: &mut Engine, target: Ptr, enabled: bool)
             }
         }
         if show {
-            hud_main_menu_set_enemy_actor(e, Ptr::new(actor));
+            e.call(0x0077_3190, &args![Ptr::<()>::new(actor)]);
             for id in [0x15_u32, 0x16, 0x17, 0x17] {
                 let item = hud_tile(e, id);
                 hud_trait(e, item, 0xfa3, 1);
@@ -4225,7 +4355,10 @@ pub fn hud_main_menu_set_target_type(e: &mut Engine, target: Ptr, enabled: bool)
                 e.call(0x00a0_7530, &args![item, 8_u32]);
             }
             let menu = e.mem.u32(0x011d_96c0);
-            hud_main_menu_update_enemy_health(e, Ptr::new(menu), Ptr::new(actor));
+            e.call(
+                0x0077_01e0,
+                &args![Ptr::<()>::new(menu), Ptr::<()>::new(actor)],
+            );
         }
     }
     e.mem
@@ -4252,7 +4385,8 @@ pub fn fn_007721c0(e: &mut Engine, this: Ptr<HUDMainMenu>) {
         return;
     }
     let alpha_setting = e.call(0x0040_3e20, &args![0x011d_9774_u32]).u32();
-    let alpha = (f64::from(e.mem.f32(alpha_setting)) * e.global::<f64>(0x0101_e568)) as f32;
+    let alpha =
+        (x87_step(f64::from(e.mem.f32(alpha_setting))) * e.global::<f64>(0x0101_e568)).single();
     let player = e.mem.u32(0x011d_ea3c);
     let process = typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, player));
     let item_change = e.vcall(process, 0x148, &args![]).u32();
@@ -4431,9 +4565,9 @@ pub fn fn_007721c0(e: &mut Engine, this: Ptr<HUDMainMenu>) {
         }
         let change = condition_flash_step(e, alpha);
         let next = if e.mem.u8(0x011a_0114) != 0 {
-            (f64::from(current_alpha) - change) as f32
+            (x87_step(f64::from(current_alpha)) - change).single()
         } else {
-            (f64::from(current_alpha) + change) as f32
+            (x87_step(f64::from(current_alpha)) + change).single()
         };
         e.mem.set_f32(0x011d_9ae4, next);
     } else {
@@ -4448,10 +4582,13 @@ pub fn fn_007721c0(e: &mut Engine, this: Ptr<HUDMainMenu>) {
         let maximum = e.call(0x004b_cf00, &args![weapon, has_mod]).i32() as f32;
         let ratio = (f64::from(health) / f64::from(maximum)) as f32;
         let ratio = e.call(0x0040_4010, &args![0.0_f32, ratio]).f32();
-        let ratio = e.call(0x0040_ebd0, &args![ratio, 1.0_f32]).f32();
+        let ratio = e.call(0x0040_ebd0, &args![1.0_f32, ratio]).f32();
         let offset = if e.mem.u8(0x011d_96b8) != 0 { -50 } else { 0 };
         let health_tile = e.mem.u32(this.addr() + 0x50);
-        hud_main_menu_update_meter(e, Ptr::new(health_tile), ratio, 0, 0, offset);
+        e.call(
+            0x0077_48b0,
+            &args![Ptr::<()>::new(health_tile), ratio, 0i32, 0i32, offset],
+        );
         e.mem.set_f32(0x011a_0110, condition);
     }
 }
@@ -4502,14 +4639,19 @@ pub fn hud_main_menu_update_status_mode_ui(
     let actor_value = |e: &mut Engine, id: u32| e.vcall(values, 8, &args![id]).i32() as f32;
     let radiation = actor_value(e, 0x36);
     let radiation_tile = e.mem.u32(menu + 0x178);
-    fn_00773e90(e, this, Ptr::new(radiation_tile), radiation, false);
+    e.call(
+        0x0077_3e90,
+        &args![this, Ptr::<()>::new(radiation_tile), radiation, false],
+    );
     let damaged_limb_tile = e.mem.u32(menu + 0x17c);
-    fn_00773e90(
-        e,
-        this,
-        Ptr::new(damaged_limb_tile),
-        condition,
-        !status_mode,
+    e.call(
+        0x0077_3e90,
+        &args![
+            this,
+            Ptr::<()>::new(damaged_limb_tile),
+            condition,
+            !status_mode
+        ],
     );
     if !status_mode {
         for offset in [0x164_u32, 0x168, 0x16c] {
@@ -4524,7 +4666,10 @@ pub fn hud_main_menu_update_status_mode_ui(
         ] {
             let value = actor_value(e, id);
             let item = e.mem.u32(menu + offset);
-            fn_00773e90(e, this, Ptr::new(item), value, advance_blink);
+            e.call(
+                0x0077_3e90,
+                &args![this, Ptr::<()>::new(item), value, advance_blink],
+            );
         }
     }
 }
@@ -4933,7 +5078,7 @@ pub fn hud_main_menu_set_info_for_ref(
     let player = current_player(e);
     let heading = e.vcall(player, 0x2bc, &args![0_u32]).f64();
     let degrees_per_radian: f64 = e.global(0x0102_f248);
-    let _player_heading = quiet_f32((heading * degrees_per_radian) as f32);
+    let _player_heading = quiet_f32((x87_step(heading) * degrees_per_radian).single());
     let mut _target_heading = 0.0_f32;
     if hud_field(e, 0x21c) != 0 {
         let target = hud_field(e, 0x21c);
@@ -5257,14 +5402,14 @@ pub fn hud_main_menu_get_compass_angle(
             let direction = e.call(0x004b_1550, &args![difference]).f64() as f32;
             let player = current_player(e);
             let heading = e.vcall(player, 0x2bc, &args![0_u32]).f64();
-            let mut angle = (f64::from(direction) - heading) as f32;
+            let mut angle = (x87_step(f64::from(direction)) - heading).single();
             if f64::from(angle) <= e.global::<f64>(0x0101_ff58) {
-                angle = (f64::from(angle) + e.global::<f64>(0x0101_ff48)) as f32;
+                angle = (x87_step(f64::from(angle)) + e.global::<f64>(0x0101_ff48)).single();
             } else if f64::from(angle) > e.global::<f64>(0x0101_ff40) {
-                angle = (e.global::<f64>(0x0101_ff48) - f64::from(angle)) as f32;
+                angle = (x87_step(e.global::<f64>(0x0101_ff48)) - f64::from(angle)).single();
             }
-            angle = (f64::from(angle) * e.global::<f64>(0x0102_f248)) as f32;
-            angle = (f64::from(angle) * e.global::<f64>(0x0107_34f8)) as f32;
+            angle = (x87_step(f64::from(angle)) * e.global::<f64>(0x0102_f248)).single();
+            angle = (x87_step(f64::from(angle)) * e.global::<f64>(0x0107_34f8)).single();
             f64::from(angle)
         })
     })
@@ -5324,12 +5469,13 @@ pub fn blink_tile(e: &mut Engine, tile: Ptr, mut period: f32, amplitude: f32) {
     if state == 0.0 || state == 1.0 {
         if max_alpha != 0.0 {
             let current = e.call(0x00a0_11b0, &args![tile, 0xfa9_u32]).f64();
-            let factor = f64::from(timing) * f64::from(amplitude) / f64::from(max_alpha);
+            let factor =
+                (x87_step(f64::from(timing)) * f64::from(amplitude) / f64::from(max_alpha)).value();
             let elapsed = e.call(0x0084_d030, &args![0x011f_6394_u32]).f64();
             alpha = if state == 0.0 {
-                (elapsed * factor + current) as f32
+                (x87_step(elapsed) * factor + current).single()
             } else {
-                (current - elapsed * factor) as f32
+                (x87_step(current) - x87_step(elapsed) * factor).single()
             };
         }
     } else if state == e.global::<f64>(0x0102_1928) as f32 {
@@ -5463,12 +5609,13 @@ pub fn hud_main_menu_update_compass(
     let player = current_player(e);
     let process = e.call(0x008d_6f30, &args![player]).u32();
     let process_heading = e.call(0x0055_5ad0, &args![process]).f64();
-    let degrees = ((process_heading + player_heading) * e.global::<f64>(0x0102_f248)) as f32;
+    let degrees =
+        ((x87_step(process_heading) + player_heading) * e.global::<f64>(0x0102_f248)).single();
     let magnitude = e.call(0x0040_8840, &args![degrees]).f64();
     let revolutions = e
         .call(
             0x00ec_62c0,
-            &args![magnitude / e.global::<f64>(0x0103_c348)],
+            &args![(x87_step(magnitude) / e.global::<f64>(0x0103_c348)).value()],
         )
         .i32();
     let offset = (f64::from(degrees) - f64::from(revolutions.wrapping_mul(360))) as f32;
@@ -5479,11 +5626,11 @@ pub fn hud_main_menu_update_compass(
             &args![0.0_f32, 1.0_f32, 0.0_f32, semicircle, offset],
         )
         .f32();
-    let compass_offset = (f64::from(normalized) - e.global::<f64>(0x0107_0c80)) as f32;
+    let compass_offset = (x87_step(f64::from(normalized)) - e.global::<f64>(0x0107_0c80)).single();
     let target = e.vcall(compass.addr(), 0x20, &args![]).u32();
     if target != 0 {
         let adjusted = if compass_offset < 0.0 {
-            (f64::from(compass_offset) + e.global::<f64>(0x0101_2070)) as f32
+            (x87_step(f64::from(compass_offset)) + e.global::<f64>(0x0101_2070)).single()
         } else {
             compass_offset
         };
@@ -5496,7 +5643,8 @@ pub fn hud_main_menu_update_compass(
     let player_position = compass_position(e, player);
     let hud = current_hud(e);
     let display_width = e.mem.i32(hud + 0x214);
-    let inner_width = (f64::from(display_width) * e.global::<f64>(0x0102_17d8) * 2.0) as f32;
+    let inner_width =
+        (x87_step(f64::from(display_width)) * e.global::<f64>(0x0102_17d8) * 2.0).single();
     let outer_width = (f64::from(display_width) * 2.0) as f32;
     let opacity_setting = typed_call!(
         leaf::FAMILY,
@@ -5740,9 +5888,9 @@ pub fn hud_main_menu_update_compass(
             let scaled = e
                 .call(0x0040_ebd0, &args![distance, objective_limit_squared])
                 .f64();
-            let ratio = (scaled / f64::from(objective_limit_squared)) as f32;
+            let ratio = (x87_step(scaled) / f64::from(objective_limit_squared)).single();
             let half: f64 = e.global(0x0101_1590);
-            let half_alpha = (f64::from(max_alpha) / half) as f32;
+            let half_alpha = (x87_step(f64::from(max_alpha)) / half).single();
             _alpha = compass_interpolate(e, half_alpha, max_alpha, ratio, 0.0, distance);
         }
         if objective_tiles == 0 {
@@ -5781,7 +5929,7 @@ pub fn hud_main_menu_update_compass(
             half_angle as f32,
             angle,
         );
-        let x_cap = (f64::from(inner_width) + e.global::<f64>(0x0107_3568)) as f32;
+        let x_cap = (x87_step(f64::from(inner_width)) + e.global::<f64>(0x0107_3568)).single();
         if x > x_cap {
             x = x_cap;
         }
@@ -5974,7 +6122,7 @@ pub fn hud_main_menu_update_compass(
                     half_angle as f32,
                     angle,
                 );
-                let added = (f64::from(x) + e.global::<f64>(0x0101_1590)) as f32;
+                let added = (x87_step(f64::from(x)) + e.global::<f64>(0x0101_1590)).single();
                 let heading_trait = e.mem.u32(0x011d_9e60);
                 hud_set_float(e, tile, heading_trait, added);
                 hud_trait(e, tile, 0xfa3, 1);
@@ -6146,7 +6294,7 @@ pub fn hud_main_menu_update_quest_text(e: &mut Engine, this: Ptr<HUDMainMenu>) {
     {
         let hud = current_hud(e);
         let reminder_tile = e.mem.u32(hud + 0x5c);
-        hud_main_menu_handle_reminder_fade(e, this, Ptr::new(reminder_tile));
+        e.call(0x0077_b430, &args![this, Ptr::<()>::new(reminder_tile)]);
     }
 }
 
@@ -6289,7 +6437,7 @@ fn quest_popup_text(
 ) {
     let head = quest_queue_head(e);
     if e.mem.u32(head + 4) == 1 {
-        hud_main_menu_kill_quest_objectives(e, this);
+        e.call(0x0077_f5e0, &args![this]);
     }
     e.with_stack(0x104, |e, title| {
         let head = quest_queue_head(e);
@@ -6385,8 +6533,7 @@ fn quest_popup_text(
                     );
                     let width = e.mem.f32(dimensions.addr());
                     if current_index as i32 > wrap {
-                        let y = (f64::from(e.mem.f32(dimensions.addr() + 4))
-                            + e.global::<f64>(0x0102_0998)) as f32;
+                        let y = (x87_step(f64::from(e.mem.f32(dimensions.addr() + 4))) + e.global::<f64>(0x0102_0998)).single();
                         hud_set_float(e, glyph_tile, 0xfa2, y);
                     } else {
                         hud_trait(e, glyph_tile, 0xfa2, 0);
@@ -6416,7 +6563,7 @@ fn quest_popup_text(
                 let width = e.call(0x00ec_62c0, &args![f64::from(glyph_width)]).i32();
                 left = left.wrapping_add(width);
                 let x = e.call(0x00a0_11b0, &args![glyph_tile, 0xfa1_u32]).f64();
-                let right = x + f64::from(glyph_width);
+                let right = (x87_step(x) + f64::from(glyph_width)).value();
                 if f64::from(text_width) < right {
                     text_width = e.call(0x00ec_62c0, &args![right]).i32();
                 }
@@ -6597,7 +6744,7 @@ pub fn hud_main_menu_handle_reminder_fade(e: &mut Engine, this: Ptr<HUDMainMenu>
                 );
             }
             let icon_x = e.call(0x00a0_11b0, &args![marker_tile, 0xfa1_u32]).f64();
-            let icon_x = (icon_x - e.global::<f64>(0x0102_fc70)) as f32;
+            let icon_x = (x87_step(icon_x) - e.global::<f64>(0x0102_fc70)).single();
             hud_set_float(e, icon_tile, 0xfa1, icon_x);
             hud_trait(e, icon_tile, 0xfa3, 1);
             hud_trait(e, marker_tile, 0xfb9, 7);
@@ -6725,8 +6872,9 @@ pub fn hud_main_menu_handle_reminder_fade(e: &mut Engine, this: Ptr<HUDMainMenu>
         let half_second = e.global::<f32>(0x0101_6248);
         let alpha = e.global::<f32>(0x011d_979c);
         reminder_fade(e, markers[0], 0xfa9, 0.0, alpha, half_second);
-        let seconds =
-            (f64::from(reminder_setting(e, 0x011d_4cc0)) * e.global::<f64>(0x0102_1928)) as f32;
+        let seconds = (x87_step(f64::from(reminder_setting(e, 0x011d_4cc0)))
+            * e.global::<f64>(0x0102_1928))
+        .single();
         let wait_trait = e.mem.u32(0x011d_9e70);
         reminder_fade(e, markers[0], wait_trait, 0.0, 1.0, seconds);
         let alpha = e.global::<f32>(0x011d_979c);
@@ -6737,8 +6885,9 @@ pub fn hud_main_menu_handle_reminder_fade(e: &mut Engine, this: Ptr<HUDMainMenu>
             let wait_trait = e.mem.u32(0x011d_9e70);
             reminder_fade(e, markers[1], wait_trait, 0.0, 1.0, seconds);
             if markers[2] != 0 {
-                let seconds = (f64::from(reminder_setting(e, 0x011d_4cc0))
-                    * e.global::<f64>(0x0101_1590)) as f32;
+                let seconds = (x87_step(f64::from(reminder_setting(e, 0x011d_4cc0)))
+                    * e.global::<f64>(0x0101_1590))
+                .single();
                 let wait_trait = e.mem.u32(0x011d_9e70);
                 reminder_fade(e, markers[2], wait_trait, 0.0, 1.0, seconds);
             }
@@ -6774,7 +6923,7 @@ pub fn hud_main_menu_handle_reminder_fade(e: &mut Engine, this: Ptr<HUDMainMenu>
         if markers[1] != 0 {
             let second_x = e.call(0x00a0_11b0, &args![markers[1], 0xfa2_u32]).f64();
             let first_x = e.call(0x00a0_11b0, &args![markers[0], 0xfa2_u32]).f64();
-            let shift = x87_to_int(e, second_x - first_x);
+            let shift = x87_to_int(e, (x87_step(second_x) - first_x).value());
             let mut cursor = typed_call!(
                 leaf::FAMILY,
                 0x0055_9450,
@@ -6788,7 +6937,7 @@ pub fn hud_main_menu_handle_reminder_fade(e: &mut Engine, this: Ptr<HUDMainMenu>
                 let target = e.mem.u32(slot);
                 let seconds = reminder_setting(e, 0x011d_2724);
                 let end_x = e.call(0x00a0_11b0, &args![target, 0xfa2_u32]).f64();
-                let end_x = (end_x - f64::from(shift)) as f32;
+                let end_x = (x87_step(end_x) - f64::from(shift)).single();
                 let start_x = e.call(0x00a0_11b0, &args![target, 0xfa2_u32]).f32();
                 reminder_fade(e, target, 0xfa2, start_x, end_x, seconds);
             }
@@ -6866,7 +7015,8 @@ pub fn hud_main_menu_handle_cinematic_fade(e: &mut Engine, _this: Ptr<HUDMainMen
                     e.call(0x0070_7e10, &args![current, text]);
                     let seconds = reminder_setting(e, 0x011d_2238);
                     let setting = reminder_setting(e, 0x011d_9774);
-                    let alpha = (f64::from(setting) * e.global::<f64>(0x0101_e568)) as f32;
+                    let alpha =
+                        (x87_step(f64::from(setting)) * e.global::<f64>(0x0101_e568)).single();
                     reminder_fade(e, current, 0xfa9, 0.0, alpha, seconds);
                     hud_trait(e, current, 0x1004, 0);
                     continue;
@@ -6986,7 +7136,7 @@ fn xp_start_gain(e: &mut Engine, this: Ptr<HUDMainMenu>, total: i32, in_combat: 
         let target = if required_current == required_next {
             required_current as f32
         } else {
-            let current_xp = (xp_player_experience(e) - f64::from(total)) as f32;
+            let current_xp = (x87_step(xp_player_experience(e)) - f64::from(total)).single();
             let tile = xp_tile(e, this, 0xe4);
             let max_trait = e.mem.u32(0x011d_9e80);
             let max = e.call(0x00a0_11b0, &args![tile, max_trait]).f32();
@@ -7355,7 +7505,7 @@ pub fn hud_main_menu_update_xp_meter(e: &mut Engine, this: Ptr<HUDMainMenu>) {
                 let now = e.call(0x0082_5c00, &args![0x011f_6394_u32]).u32();
                 let popup = e.mem.u32(this.addr() + 0xf0);
                 let started = e.call(0x00a0_11b0, &args![popup, 0x100d_u32]).f64();
-                if f64::from(now) - started > e.global::<f64>(0x0107_37c8)
+                if (x87_step(f64::from(now)) - started).value() > e.global::<f64>(0x0107_37c8)
                     && !zero_alpha
                     && finished
                 {
@@ -7682,7 +7832,7 @@ pub fn fn_0077e430(e: &mut Engine, opacity: f32) {
         if matches!(index, 0x0f..=0x14 | 0x18..=0x1b | 0x2c | 0x32 | 0x34..=0x3a) {
             continue;
         }
-        let alpha = (f64::from(opacity) * e.global::<f64>(0x0101_e568)) as f32;
+        let alpha = (x87_step(f64::from(opacity)) * e.global::<f64>(0x0101_e568)).single();
         let hud = current_hud(e);
         let tile = e.mem.u32(hud + index * 4 + 0x28);
         e.call(0x00a0_12d0, &args![tile, 0xfa9_u32, alpha, 1_u32]);
@@ -7716,7 +7866,7 @@ pub fn fn_0077e4f0(e: &mut Engine, this: Ptr<HUDMainMenu>) {
         let player = e.mem.u32(0x011d_ea3c);
         let saved = typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, player));
         let elapsed = e.vcall(saved, 0x300, &args![]).f64();
-        (elapsed / f64::from(breath_time)) as f32
+        (x87_step(elapsed) / f64::from(breath_time)).single()
     };
     let tile = e.mem.u32(this.addr() + 0x148);
     let alpha = e.call(0x00a0_11b0, &args![tile, 0xfa9_u32]).f32();
@@ -7748,7 +7898,8 @@ pub fn fn_0077e4f0(e: &mut Engine, this: Ptr<HUDMainMenu>) {
             let destination = e.call(0x0075_9450, &args![controller]).f64();
             let controller = e.mem.u32(this.addr() + 0x200);
             let current = e.call(0x0050_8100, &args![controller]).f64();
-            let phase = ((destination - current) * f64::from(phase_scale) + from) as f32;
+            let phase =
+                ((x87_step(destination) - current) * f64::from(phase_scale) + from).single();
             let controller = e.mem.u32(this.addr() + 0x200);
             e.call(0x00a3_28b0, &args![controller, phase, 0_u32]);
             let tile = e.mem.u32(this.addr() + 0x148);
@@ -7812,8 +7963,9 @@ pub fn fn_0077e750(e: &mut Engine, this: Ptr<HUDMainMenu>) {
                         {
                             let seconds = e.global::<f32>(0x0101_6248);
                             let setting = e.call(0x0040_3e20, &args![0x011d_9774_u32]).u32();
-                            let end = (f64::from(e.mem.f32(setting)) * e.global::<f64>(0x0101_e568))
-                                as f32;
+                            let end = (x87_step(f64::from(e.mem.f32(setting)))
+                                * e.global::<f64>(0x0101_e568))
+                            .single();
                             reminder_fade(e, tile, 0xfa9, 0.0, end, seconds);
                         }
                         let player = e.mem.u32(0x011d_ea3c);
@@ -7896,7 +8048,7 @@ pub fn hud_main_menu_show_crippled_guy(e: &mut Engine, this: Ptr<HUDMainMenu>) {
         let max = e.vcall(player + 0xa4, 0x20, &args![0x10_u32]).f32();
         let player = e.mem.u32(0x011d_ea3c);
         let current = e.vcall(player + 0xa4, 0xc, &args![0x10_u32]).f64();
-        let difference = (f64::from(max) - current) as f32;
+        let difference = (x87_step(f64::from(max)) - current).single();
         // 0077ebe0..0077ebec: FLD float, FDIV float, FMUL double; both round with the running
         // thread's control word.
         let ratio = x87_div(x87_load32(difference.to_bits()), x87_m32(max.to_bits()));
@@ -7920,7 +8072,7 @@ pub fn hud_main_menu_show_crippled_guy(e: &mut Engine, this: Ptr<HUDMainMenu>) {
         for index in 0x19..0x1f_u32 {
             let player = e.mem.u32(0x011d_ea3c);
             let value = e.vcall(player + 0xa4, 0xc, &args![index]).f64();
-            let ratio = (value / e.global::<f64>(0x0101_7a40)) as f32;
+            let ratio = (x87_step(value) / e.global::<f64>(0x0101_7a40)).single();
             // 0077ed12 TEST AH,0x41 / JNZ: 01073830 for less, equal or unordered.
             let format = if !(ratio > 0.0) {
                 0x0107_3830_u32
@@ -7996,17 +8148,22 @@ pub fn hud_main_menu_create_3d_camera(e: &mut Engine, _this: Ptr<HUDMainMenu>) -
         let aspect = (f64::from(width) / f64::from(height)) as f32;
         let scale = e.global::<f32>(0x0101_6264);
         let setting = e.call(0x0040_3e20, &args![0x0120_3150_u32]).u32();
-        let angle = (f64::from(e.mem.f32(setting))
+        let angle = (x87_step(f64::from(e.mem.f32(setting)))
             * e.global::<f64>(0x0102_3128)
-            * e.global::<f64>(0x0107_0c80)) as f32;
-        let left = (-(e.call(0x0057_dd70, &args![angle]).f64()) * f64::from(scale)) as f32;
-        let right = (e.call(0x0057_dd70, &args![angle]).f64() * f64::from(scale)) as f32;
-        let top = (-(e.call(0x0057_dd70, &args![angle]).f64())
+            * e.global::<f64>(0x0107_0c80))
+        .single();
+        let left =
+            (-x87_step(e.call(0x0057_dd70, &args![angle]).f64()) * f64::from(scale)).single();
+        let right =
+            (x87_step(e.call(0x0057_dd70, &args![angle]).f64()) * f64::from(scale)).single();
+        let top = (-x87_step(e.call(0x0057_dd70, &args![angle]).f64())
             * f64::from(aspect)
-            * f64::from(scale)) as f32;
-        let bottom = (e.call(0x0057_dd70, &args![angle]).f64()
+            * f64::from(scale))
+        .single();
+        let bottom = (x87_step(e.call(0x0057_dd70, &args![angle]).f64())
             * f64::from(aspect)
-            * f64::from(scale)) as f32;
+            * f64::from(scale))
+        .single();
         e.mem.set_f32(frustum.addr(), left);
         e.mem.set_f32(frustum.addr() + 4, right);
         e.mem.set_f32(frustum.addr() + 8, bottom);
@@ -8647,13 +8804,13 @@ fn condition_flash_step(e: &Engine, alpha: f32) -> f64 {
     let maximum: f64 = e.global(0x0101_e568);
     {
         let scale: f64 = e.global(0x0102_0758);
-        f64::from(alpha) / maximum * scale
+        (x87_step(f64::from(alpha)) / maximum * scale).value()
     }
 }
 
 /// The compass's largest alpha at `0x7792F9`: the exe's `opacity x 255` (`FMUL [0x101E568]`).
 fn compass_max_alpha(e: &mut Engine, opacity: f32) -> f32 {
-    (f64::from(opacity) * e.global::<f64>(0x0101_e568)) as f32
+    (x87_step(f64::from(opacity)) * e.global::<f64>(0x0101_e568)).single()
 }
 
 /// The player's cell at `0x779F1F`: the exe's `008d6f30`.
@@ -12417,9 +12574,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn create_unlocks_when_xml_does_not_produce_menu() {
-        let mut e = Engine::new();
+    fn mock_hud_xml(e: &mut Engine) {
         e.register_double(0x004b_7210, |_, _| Ret {
             eax: 0x1010,
             ..Ret::default()
@@ -12463,6 +12618,12 @@ mod tests {
             assert_eq!(words, &[0x2020]);
             Ret::default()
         });
+    }
+
+    #[test]
+    fn create_unlocks_when_xml_does_not_produce_menu() {
+        let mut e = Engine::new();
+        mock_hud_xml(&mut e);
         e.call_log = Some(vec![]);
         assert_eq!(hud_main_menu_create(&mut e), Ptr::NULL);
         let calls = e.call_log.as_ref().unwrap();
@@ -12474,6 +12635,129 @@ mod tests {
             2
         );
         assert_eq!(calls.last().unwrap().0, 0x0045_38c0);
+    }
+
+    #[test]
+    fn missing_hud_template_releases_the_partial_menu_before_unlocking() {
+        let (mut e, menu) = destructor_engine();
+        mock_hud_xml(&mut e);
+        e.mem.set_u32(0x011d_96c0, 0);
+        e.map(0x0101_d000, 0x1000);
+        e.map(0x0107_3000, 0x1000);
+        e.mem.set_cstr(0x0107_3400, b"Absent");
+        let table = e.mem.alloc(0x38);
+        e.mem.set_u32(menu.addr(), table);
+        e.mem.set_u32(table, 0x0f00_0040);
+        e.mem.set_u32(table + 0x34, 0x0f00_0044);
+        e.register_double(0x00a0_3c90, move |_, _| Ret {
+            eax: menu.addr(),
+            ..Ret::default()
+        });
+        e.register_double(0x0f00_0044, |_, _| Ret {
+            eax: 0x3ec,
+            ..Ret::default()
+        });
+        e.register_double(0x00a1_dc70, |e, words| {
+            e.mem.set_u32(words[0] + 4, words[1]);
+            Ret::default()
+        });
+        e.register_double(0x0072_6070, |e, words| Ret {
+            eax: e.mem.u32(words[0] + 4),
+            ..Ret::default()
+        });
+        e.map(0x011f_3000, 0x1000);
+        e.map(0x4000, 0x1000);
+        e.mem.set_u32(0x4040, 0x4080);
+        e.mem.set_u32(0x4040 + 0x3c, menu.addr());
+        e.mem.set_u32(0x4080, 0x0f00_0048);
+        e.register_double(0x0f00_0048, |e, words| {
+            assert_eq!(words, &[0x4040, 1]);
+            e.call(0x00a1_eff0, &args![words[0]]);
+            Ret::default()
+        });
+        e.register_double(0x0f00_0040, move |e, words| {
+            assert_eq!(words, &[menu.addr(), 1]);
+            assert_eq!(e.mem.u32(menu.addr() + 4), 0, "root still attached");
+            hud_main_menu_scalar_deleting_destructor(e, menu, 1);
+            Ret::default()
+        });
+        for address in [
+            0x0071_5d40,
+            0x0071_5da0,
+            0x0071_77c0,
+            0x0071_7820,
+            0x00ec_62c0,
+            0x00a0_0940,
+            0x00a0_11b0,
+            0x00a0_12d0,
+            0x0040_1030,
+            0x00a1_e130,
+            0x009f_f690,
+            0x009f_f340,
+        ] {
+            e.register_double(address, |_, _| Ret::default());
+        }
+        e.register_double(0x00a0_8b20, |_, _| Ret {
+            eax: 0x5000,
+            ..Ret::default()
+        });
+        e.register_double(0x0070_0320, |_, words| {
+            assert_eq!(words, &[0x5000, 0xfa8, 1], "SetInt on missing tile");
+            Ret::default()
+        });
+        e.register_double(0x00a1_ddb0, move |_, words| {
+            assert_eq!(words, &[menu.addr(), 0x5000, 0x0107_3400, 0]);
+            Ret::default()
+        });
+        e.call_log = Some(vec![]);
+        assert_eq!(hud_main_menu_create_checked(&mut e), Ptr::NULL);
+        assert_eq!(current_hud(&e), 0);
+        let cleanup: Vec<_> = e
+            .call_log
+            .unwrap()
+            .into_iter()
+            .map(|(addr, _)| addr)
+            .filter(|addr| matches!(*addr, 0x0f00_0048 | 0x0040_1030 | 0x0045_38c0))
+            .collect();
+        assert_eq!(cleanup, [0x0f00_0048, 0x0040_1030, 0x0045_38c0]);
+    }
+
+    #[test]
+    fn failed_render_distinguishes_absent_empty_and_populated_templates() {
+        let mut e = Engine::new();
+        let menu = e.new_object::<HUDMainMenu>().addr();
+        let hud = HudLayout {
+            menu,
+            checked: true,
+        };
+        let template = e.mem.alloc(0x14);
+        let name = e.mem.alloc(16);
+        e.mem.set_cstr(name, b"Center");
+        e.mem.set_u32(template, name);
+        let node = e.mem.alloc(8);
+        e.mem.set_u32(menu + 0xc, node);
+        e.mem.set_u32(node, template);
+        assert_eq!(hud.template_items(&e, b"Other"), None);
+        assert_eq!(hud.template_items(&e, b"Center"), Some(0));
+        e.mem.set_u32(template + 0x10, 4);
+        assert_eq!(hud.template_items(&e, b"Center"), Some(4));
+    }
+
+    #[test]
+    fn only_checked_layout_rejects_missing_named_tiles() {
+        let mut e = Engine::new();
+        e.map(0x011d_9000, 0x1000);
+        let menu = e.new_object::<HUDMainMenu>().addr();
+        e.mem.set_u32(0x011d_96c0, menu);
+        let name = e.mem.alloc(8);
+        e.mem.set_cstr(name, b"Missing");
+        e.register_double(0x00a0_9030, |_, _| Ret::default());
+        e.register_double(0x00a0_8b20, |_, _| Ret::default());
+        for checked in [true, false] {
+            let hud = HudLayout { menu, checked };
+            assert_eq!(hud.lookup(&mut e, 0x118, name).is_none(), checked);
+            assert_eq!(hud.child(&mut e, 0x88, 0x130, name).is_none(), checked);
+        }
     }
 
     #[test]
@@ -12576,7 +12860,11 @@ mod tests {
             image_width: 0,
         };
         e.call_log = Some(vec![]);
-        create_info_subtitles(&mut e, menu.addr(), dimensions);
+        let hud = HudLayout {
+            menu: menu.addr(),
+            checked: true,
+        };
+        create_info_subtitles(&mut e, hud, dimensions).unwrap();
         let calls = e.call_log.take().unwrap();
         let y = calls
             .iter()
@@ -12695,7 +12983,11 @@ mod tests {
         e.register_double(0x00a0_12d0, |_, _| Ret::default());
         e.register_double(0x0070_0320, |_, _| Ret::default());
         e.call_log = Some(vec![]);
-        create_ddt_and_hardcore(&mut e, 75.0);
+        let hud = HudLayout {
+            menu: menu.addr(),
+            checked: true,
+        };
+        create_ddt_and_hardcore(&mut e, hud, 75.0).unwrap();
         let calls = e.call_log.as_ref().unwrap();
         let x = |tile, expected: f32| {
             let value = calls
@@ -13102,7 +13394,11 @@ mod tests {
         e.set_uio(on);
         UIO_ZOOMS.with(|s| s.borrow_mut().clear());
         e.call_log = Some(vec![]);
-        create_ddt_and_hardcore(&mut e, 75.0);
+        let hud = HudLayout {
+            menu: menu.addr(),
+            checked: false,
+        };
+        create_ddt_and_hardcore(&mut e, hud, 75.0).unwrap();
         let hardcore = [
             0x0106_75c0,
             0x0106_75b8,
@@ -14593,8 +14889,15 @@ mod tests {
         let by_24 = 1000.0f32 - tile + 30.0;
         let by_53 = (1000.0 - f64::from(tile) + 30.0) as f32;
         assert_ne!(by_24, by_53);
-        let action_points =
-            |word| hud_layout_float(word, tile, 0xfa1, |e, _| create_action_points(e, 0, d));
+        let hud = HudLayout {
+            menu: 0,
+            checked: false,
+        };
+        let action_points = |word| {
+            hud_layout_float(word, tile, 0xfa1, |e, _| {
+                create_action_points(e, hud, d).unwrap()
+            })
+        };
         assert_eq!(action_points(at_24), by_24);
         assert_eq!(action_points(at_53), by_53);
         let geometry = |word| hud_layout_float(word, tile, 0xfa1, do_idle_geometry);
@@ -14605,8 +14908,11 @@ mod tests {
         let by_24 = 1040.0f32 - tile - 30.0;
         let by_53 = (1040.0 - f64::from(tile) - 30.0) as f32;
         assert_ne!(by_24, by_53);
-        let subtitles =
-            |word| hud_layout_float(word, tile, 0xfa2, |e, _| create_info_subtitles(e, 0, d));
+        let subtitles = |word| {
+            hud_layout_float(word, tile, 0xfa2, |e, _| {
+                create_info_subtitles(e, hud, d).unwrap()
+            })
+        };
         assert_eq!(subtitles(at_24), by_24);
         assert_eq!(subtitles(at_53), by_53);
     }

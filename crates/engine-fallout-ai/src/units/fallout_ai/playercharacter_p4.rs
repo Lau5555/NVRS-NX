@@ -36,6 +36,7 @@ use super::playercharacter::*;
 use crate::prelude::*;
 use crate::types::{BSSimpleArray, BSSimpleList};
 use crate::units::fallout_shared::inventorychanges::ItemChange;
+use engine_core::x87::x87_step;
 
 // ---------------------------------------------------------------------------
 // Globals
@@ -1121,7 +1122,7 @@ pub fn player_character_add_rock_it_ammo(
     e.set(
         this,
         PlayerCharacter::fRockItLauncherAmmoWeight,
-        (weight * number as f64 + old as f64) as f32,
+        (x87_step(weight) * number as f64 + old as f64).single(),
     );
 }
 
@@ -1216,7 +1217,7 @@ pub fn player_character_remove_rock_it_ammo(
     e.set(
         this,
         PlayerCharacter::fRockItLauncherAmmoWeight,
-        (old as f64 - weight * remaining as f64) as f32,
+        (x87_step(old as f64) - x87_step(weight) * remaining as f64).single(),
     );
     taken
 }
@@ -1293,7 +1294,7 @@ pub fn player_character_reset_rock_it_ammo_weight(
             e.set(
                 this,
                 PlayerCharacter::fRockItLauncherAmmoWeight,
-                (number as f64 * weight + old as f64) as f32,
+                (x87_step(number as f64) * weight + old as f64).single(),
             );
             index += 1;
         }
@@ -1550,7 +1551,7 @@ pub fn fn_00969930(e: &mut Engine, this: Ptr<PlayerCharacter>) -> u32 {
             let radius = e.call(REFERENCE_RADIUS, &args![reference]).f32();
             (distance, radius)
         });
-        let inside = (distance as f64) < radius as f64 * radius as f64;
+        let inside = (distance as f64) < (x87_step(radius as f64) * radius as f64).value();
         if best_distance > distance {
             if !best_inside {
                 best_distance = distance;
@@ -1681,7 +1682,7 @@ pub fn player_character_update_hardcore_mode(e: &mut Engine, this: Ptr<PlayerCha
     let divisor: f64 = e.global(HARDCORE_DIVISOR);
     let limit = |e: &mut Engine, setting: u32| -> f32 {
         let value = setting_float(e, setting);
-        ((value as f64 * time_scale as f64) / divisor) as f32
+        ((x87_step(value as f64) * time_scale as f64) / divisor).single()
     };
     let limit_49 = limit(e, SETTING_LIMIT_49);
     let limit_4b = limit(e, SETTING_LIMIT_4B);
@@ -1711,7 +1712,10 @@ pub fn player_character_update_hardcore_mode(e: &mut Engine, this: Ptr<PlayerCha
         (e.global::<f32>(NOW_VALUE_4B) as f64 - e.global::<f32>(LAST_VALUE_4B) as f64) as f32;
     if limit_49 <= passed_49 {
         let times = e
-            .call(FLOAT_TO_INT, &args![passed_49 as f64 / limit_49 as f64])
+            .call(
+                FLOAT_TO_INT,
+                &args![(x87_step(passed_49 as f64) / limit_49 as f64).value()],
+            )
             .i32();
         e.vcall(this.addr(), 0x3b0, &args![0x49u32, times, 0u32]);
         let value = e.call(CALENDAR_GET_VALUE, &args![CALENDAR]).f32();
@@ -1721,7 +1725,10 @@ pub fn player_character_update_hardcore_mode(e: &mut Engine, this: Ptr<PlayerCha
     }
     if limit_4b <= passed_4b {
         let times = e
-            .call(FLOAT_TO_INT, &args![passed_4b as f64 / limit_4b as f64])
+            .call(
+                FLOAT_TO_INT,
+                &args![(x87_step(passed_4b as f64) / limit_4b as f64).value()],
+            )
             .i32();
         if !e.call(PLAYER_NEEDS_TEST, &args![the_player]).bool() {
             e.vcall(this.addr(), 0x3b0, &args![0x4bu32, times, 0u32]);
@@ -1733,7 +1740,10 @@ pub fn player_character_update_hardcore_mode(e: &mut Engine, this: Ptr<PlayerCha
     }
     if limit_4a <= passed_4a {
         let times = e
-            .call(FLOAT_TO_INT, &args![passed_4a as f64 / limit_4a as f64])
+            .call(
+                FLOAT_TO_INT,
+                &args![(x87_step(passed_4a as f64) / limit_4a as f64).value()],
+            )
             .i32();
         e.vcall(this.addr(), 0x3b0, &args![0x4au32, times, 0u32]);
         let value = e.call(CALENDAR_GET_VALUE, &args![CALENDAR]).f32();

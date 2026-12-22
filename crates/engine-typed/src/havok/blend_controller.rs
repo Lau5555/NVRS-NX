@@ -12,6 +12,7 @@
 //! where the exe stores a float ([`crate::native::to_float`]).
 
 use engine_core::ptr::{Inline, Ptr};
+use engine_core::x87::x87_step;
 use engine_core::x87::{x87_quiet, x87_quiet_bits};
 use engine_core::{args, layout, typed_call, Engine};
 
@@ -46,9 +47,6 @@ const PHYSICS_OBJECT_RTTI: u32 = 0x0120_43f8;
 /// `NiNode::ms_RTTI`.
 const NODE_RTTI: u32 = 0x011f_4428;
 /// Called with the motion type flags of the world object (`00626cb0`).
-const SET_MOTION_FLAGS: u32 = 0x0062_6cb0;
-
-const RIGID_BODY_APPLY_FORCE: u32 = 0x0063_1100;
 const IDENTITY_TRANSFORM: u32 = 0x0126_7e30;
 /// Gain tables indexed by a five-bit class number (each entry two floats unless noted).
 const HIT_GAINS: u32 = 0x011b_0f90;
@@ -73,7 +71,6 @@ const MEMORY_MANAGER: u32 = 0x011f_6238;
 const MEMORY_ALLOCATE: u32 = 0x00aa_3e40;
 /// `NiGetViewerString` and its integer overload; the string array's resize and store.
 const GET_VIEWER_STRING_INT: u32 = 0x00a7_d510;
-const STRING_ARRAY_SET_SIZE: u32 = 0x0096_ad30;
 
 layout! {
     /// `bhkBlendController` (Xbox PDB), 0x5c bytes: an `NiTimeController` (0x34 bytes) followed
@@ -108,7 +105,9 @@ const KEY_SIZE: u32 = 12;
 /// rounded to a float.
 fn empty_key_bits(e: &mut Engine) -> [u32; 3] {
     let marker = x87_quiet_bits(e.mem.u32(MINUS_ONE));
-    let zero = crate::native::to_float(0.0f64 / e.global::<f64>(ZERO_DIVISOR)).to_bits();
+    let zero = (x87_step(0.0f64) / e.global::<f64>(ZERO_DIVISOR))
+        .single()
+        .to_bits();
     [marker, zero, zero]
 }
 
@@ -356,13 +355,13 @@ pub fn fn_00c9a8c0(
     let lower_key = keys.wrapping_add(current.wrapping_mul(KEY_SIZE));
     let first_lower = load_float(e, lower_key + 4);
     let second_lower = load_float(e, lower_key + 8);
-    let difference = f64::from(upper) - f64::from(lower);
+    let difference = (x87_step(f64::from(upper)) - f64::from(lower)).value();
     if difference == 0.0 {
         e.mem.set_f32(first_gain.addr(), first_lower);
         e.mem.set_f32(second_gain.addr(), second_lower);
         return true;
     }
-    let fraction = crate::native::to_float((f64::from(time) - f64::from(lower)) / difference);
+    let fraction = ((x87_step(f64::from(time)) - f64::from(lower)) / difference).single();
     let upper_key = e
         .mem
         .u32(me + 0x3c)
@@ -851,7 +850,15 @@ pub fn fn_00c9b470(e: &mut Engine, object: Ptr, key_time: f32) {
                 }
             }
             flags = (flags & 0xffff_ff88) | 8;
-            e.call(SET_MOTION_FLAGS, &args![world_object, flags]);
+            engine_core::typed_call!(
+                crate::havok::FAMILY,
+                0x0062_6cb0,
+                crate::havok::melee_casters::apply_filter(
+                    e,
+                    crate::word_as(world_object),
+                    crate::word_as(flags)
+                )
+            );
         }
         let class = (flags >> 8) & 0x1f;
         let gain = load_float(e, GET_UP_GAINS + class * 4);
@@ -1126,7 +1133,7 @@ fn push_by_position(e: &mut Engine, object: Ptr, position: Ptr, rigid_body: Opti
             Some(body) => {
                 let time = load_float(e, PASS_OUT_TIME);
                 let rigid = e.mem.u32(body + 8);
-                e.call(RIGID_BODY_APPLY_FORCE, &args![rigid, time, vector]);
+                engine_core::typed_call!(crate::env::FAMILY, 0x0063_1100, crate::env::water::apply_force(e, rigid, time, vector));
             }
         }
     });
@@ -1232,7 +1239,15 @@ fn append_text(e: &mut Engine, array: u32, text: u32) {
     let size = u32::from(e.mem.u16(array + 0xa));
     if size >= u32::from(e.mem.u16(array + 8)) {
         let grow_by = u32::from(e.mem.u16(array + 0xe));
-        e.call(STRING_ARRAY_SET_SIZE, &args![array, grow_by + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(array),
+                crate::word_as(grow_by + size)
+            )
+        );
     }
     let current = u32::from(e.mem.u16(array + 0xa));
     let used = e.mem.u16(array + 0xc);
@@ -1258,7 +1273,15 @@ fn store_text(e: &mut Engine, array: u32, value_slot: u32) {
     let size = u32::from(e.mem.u16(array + 0xa));
     if size >= u32::from(e.mem.u16(array + 8)) {
         let grow_by = u32::from(e.mem.u16(array + 0xe));
-        e.call(STRING_ARRAY_SET_SIZE, &args![array, grow_by + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(array),
+                crate::word_as(grow_by + size)
+            )
+        );
     }
     typed_call!(
         crate::process::FAMILY,

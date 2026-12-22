@@ -335,7 +335,6 @@ const EXTERNAL_CALLEES: [u32; 235] = [
 ];
 const EXTRA_AFTER_LOAD_GAME: u32 = 0x0042_6020;
 const EXTRA_AFTER_LOAD_GAME_BUFFER: u32 = 0x0042_ceb0;
-const EXTRA_APPLY: u32 = 0x0040_ea20;
 const EXTRA_COMPARE_LIST: u32 = 0x0041_27e0;
 const EXTRA_CONSTRUCT: u32 = 0x0040_e690;
 const EXTRA_COPY: u32 = 0x0040_e980;
@@ -2605,7 +2604,6 @@ fn give_engine(e: &mut Engine, actor: bool) {
     e.register_double(CONTAINER_GET_FORM_AS_HEALTH_FORM, |_, a| {
         container_ret(a[0] + 0x1000)
     });
-    e.register_double(EXTRA_APPLY, |_, _| Ret::default());
     e.register_double(REFERENCE_ADD_ITEM, |_, _| Ret::default());
     e.register_double(EXTRA_DATA_LIST_GET_SCRIPT, |_, _| container_ret(0));
     e.register_double(EXTRA_DATA_LIST_SET_SCRIPT, |_, _| Ret::default());
@@ -3057,7 +3055,6 @@ fn changes_engine(e: &mut Engine, first: bool, second: bool, third: bool) {
     e.register_double(CONTAINER_GET_FORM_AS_HEALTH_FORM, |_, a| {
         container_ret(a[0] + 0x1000)
     });
-    e.register_double(EXTRA_APPLY, |_, _| Ret::default());
     e.register_double(INVENTORY_CHANGES_ADD, |_, _| Ret::default());
     e.register_double(QUERY_004F1540, move |_, _| container_ret(first as u32));
     e.register_double(QUERY_0042CE10, move |_, _| container_ret(second as u32));
@@ -3952,7 +3949,12 @@ fn prepare_default_model_list_collects_the_biped_models_and_the_extra_one(
 
 fn prepare_add_to_inventory_changes_and_mark_the_change(e: &mut Engine, stage: u32) -> Vec<u32> {
     changes_engine(e, true, false, false);
-    let a = container_object(e, 0x1_0003, 5, 0x30);
+    e.map(0x0101_2000, 0x1000);
+    e.map(0x0101_4000, 0x1000);
+    e.mem.set_f32(0x0101_41cc, 0.001);
+    let extra = e.mem.alloc(12);
+    e.mem.set_f32(extra + 8, 1.0);
+    let a = container_object(e, 0x1_0003, 5, extra);
     let c = container(e, &[a]);
     let changes = e.mem.alloc(0x10);
     e.mem.set_u32(changes + 4, 0x0730_0000);
@@ -4481,7 +4483,12 @@ fn prepare_best_ammunition_is_the_most_desirable_of_container_and_changes(
 
 fn prepare_give_items_to_a_reference_and_the_player(e: &mut Engine, stage: u32) -> Vec<u32> {
     give_engine(e, false);
-    let a = container_object(e, 3, 5, 0x30);
+    e.map(0x0101_2000, 0x1000);
+    e.map(0x0101_4000, 0x1000);
+    e.mem.set_f32(0x0101_41cc, 0.001);
+    let extra = e.mem.alloc(12);
+    e.mem.set_f32(extra + 8, 1.0);
+    let a = container_object(e, 3, 5, extra);
     let b = container_object(e, 2, 6, 0);
     let c = container(e, &[a, b]);
     let target = e.mem.alloc(0x68);
@@ -5890,6 +5897,7 @@ fn inventory_best_container_weapon() {
         1 => prepare_most_desirable_weapon_is_the_highest_value(e, 1),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -5979,6 +5987,8 @@ fn inventory_best_container_armor() {
         1 => prepare_most_desirable_armor_fills_the_slot(e, 1),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0048_0af0])
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -6033,6 +6043,7 @@ fn inventory_tes_container_free_object_list() {
     .inputs(&[Input::Of(&[0])])
     .max_calls(4096)
     .setup(|e, _| prepare_clear_and_free_delete_every_item(e))
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -6052,6 +6063,7 @@ fn inventory_remove_item() {
         1 => prepare_remove_unlinks_and_deletes_the_item(e, 1),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -6071,6 +6083,7 @@ fn inventory_add_record_item() {
         1 => prepare_add_from_record_takes_object_then_count(e, 1),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -6140,7 +6153,6 @@ fn inventory_tesnpc_replace_ref_model() {
         actor_inventory::tesnpc_replace_ref_model(Ptr<TESNPC>, Ptr)
     ))
     .goes_by_address(INVENTORY_CALLS)
-    .translation_calls_plainly(&[0x0060_6540])
     .inputs(&[Input::Of(&[0, 1])])
     .max_calls(4096)
     .setup(|e, c: &Case| match c.word(0) {
@@ -6148,6 +6160,7 @@ fn inventory_tesnpc_replace_ref_model() {
         1 => prepare_replace_ref_model_rebuilds_once_for_an_actor_and_twice_for_the_player(e, 1),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x004a_c1e0])
     .run()
     .assert_same();
 }
@@ -6163,6 +6176,7 @@ fn inventory_tes_container_init_item() {
     .inputs(&[Input::Of(&[0])])
     .max_calls(4096)
     .setup(|e, _| prepare_init_item_list_drops_unresolved_items(e))
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -6238,6 +6252,7 @@ fn inventory_apply_worn_items() {
     .inputs(&[Input::Of(&[0])])
     .max_calls(4096)
     .setup(|e, _| prepare_worn_items_are_put_on_the_biped_and_the_models_refreshed(e))
+    .goes_by_address(&[0x004a_b250, 0x004a_c1e0])
     .run()
     .assert_same();
 }
@@ -6319,6 +6334,7 @@ fn inventory_merge_container_item() {
         4 => prepare_add_object_merges_equal_items_or_adds_a_new_one(e, 4),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -6335,6 +6351,7 @@ fn inventory_tesnpc_activate() {
     .setup(|e, _| {
         prepare_activate_quits_vats_and_opens_the_menu_for_the_player_facing_a_vats_target(e)
     })
+    .goes_by_address(&[0x009c_8950])
     .run()
     .assert_same();
 }
@@ -6355,6 +6372,7 @@ fn inventory_tesnpc_init_worn_object() {
         3 => prepare_init_worn_object_adds_models_by_form_type_and_walks_model_lists(e, 3),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0048_0db0, 0x0048_0bd0])
     .run()
     .assert_same();
 }
@@ -6376,6 +6394,7 @@ fn inventory_tesnpc_build_default_model_list() {
         2 => prepare_default_model_list_collects_the_biped_models_and_the_extra_one(e, 2),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0048_0af0])
     .run()
     .assert_same();
 }
@@ -6387,6 +6406,7 @@ fn inventory_add_to_changes() {
         actor_inventory::add_to_changes(Ptr<TESContainer>, u32, Ptr)
     ))
     .goes_by_address(INVENTORY_CALLS)
+    .goes_by_address(&[0x0040_ea20])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .max_calls(4096)
     .setup(|e, c: &Case| match c.word(0) {
@@ -6395,6 +6415,8 @@ fn inventory_add_to_changes() {
         2 => prepare_add_to_inventory_changes_and_mark_the_change(e, 2),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0048_72e0])
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -6522,7 +6544,7 @@ fn inventory_inventory_changes_load_game() {
     ))
     .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(INVENTORY_CALLS)
-    .translation_calls_plainly(&[0x004b_ca80, 0x004b_e3d0, 0x004b_fba0, 0x004b_ffb0])
+    .translation_calls_plainly(&[0x004b_fba0, 0x004b_ffb0])
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .max_calls(4096)
@@ -6532,6 +6554,7 @@ fn inventory_inventory_changes_load_game() {
         2 => prepare_load_deletes_entries_whose_form_is_missing(e),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -6573,6 +6596,7 @@ fn inventory_best_ammunition() {
         2 => prepare_best_ammunition_is_the_most_desirable_of_container_and_changes(e, 2),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -6585,6 +6609,7 @@ fn inventory_give_items() {
     ))
     .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(INVENTORY_CALLS)
+    .goes_by_address(&[0x0040_ea20])
     .translation_calls_plainly(&[0x0048_26d0])
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -6596,6 +6621,10 @@ fn inventory_give_items() {
         3 => prepare_give_items_to_a_reference_and_the_player(e, 3),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0040_6f60])
+    .goes_by_address(&[0x0048_72e0])
+    .ignore_calls(&[0x0040_eb10])
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -6645,6 +6674,8 @@ fn inventory_best_slot_armor() {
         5 => prepare_best_armor_returns_a_worn_one_that_can_not_be_taken_off(e),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0048_0af0])
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -6719,6 +6750,7 @@ fn inventory_tesnpc_init_values() {
         8 => prepare_init_values_does_nothing_without_race_class_or_auto_calc(e, 1),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0064_8c10])
     .run()
     .assert_same();
 }
@@ -6783,6 +6815,7 @@ fn inventory_equip_item() {
         21 => prepare_equip_ammunition_keeps_an_item_in_the_process(e, 2),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0048_0db0])
     .run()
     .assert_same();
 }
@@ -6794,7 +6827,7 @@ fn inventory_visible_stack_count() {
         actor_inventory::visible_stack_count(Ptr<InventoryChanges>, u8) -> i32
     ))
     .goes_by_address(INVENTORY_CALLS)
-    .translation_calls_plainly(&[0x004b_c780, 0x004b_fba0, 0x004b_ffb0])
+    .translation_calls_plainly(&[0x004b_fba0, 0x004b_ffb0])
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .max_calls(4096)
     .setup(|e, c: &Case| match c.word(0) {
@@ -6804,6 +6837,8 @@ fn inventory_visible_stack_count() {
         3 => prepare_stack_count_adds_container_objects_and_changes_that_show(e, 3),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0048_0db0])
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -6825,6 +6860,7 @@ fn inventory_swap_eyes() {
         _ => unreachable!(),
     })
     .goes_by_address(&[0x00a5_b230, 0x00a6_9dd0, 0x00a6_aa40])
+    .goes_by_address(&[0x0040_6f60])
     .run()
     .assert_same();
 }
@@ -6878,6 +6914,7 @@ fn inventory_unequip_item() {
         3 => prepare_taking_off_without_an_entry_or_a_worn_list_changes_nothing(e, 1),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0048_0db0])
     .run()
     .assert_same();
 }
@@ -6903,6 +6940,7 @@ fn inventory_copy_template() {
         _ => unreachable!(),
     })
     .goes_by_address(&[0x006e_5cc0, 0x0065_21e0, 0x0065_29a0])
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -6916,17 +6954,12 @@ fn inventory_best_weapon() {
     .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(&[0x0064_6060, 0x0052_2c80, 0x0064_4540])
     .goes_by_address(INVENTORY_CALLS)
-    .translation_calls_plainly(&[
-        0x004b_d350,
-        0x004b_fba0,
-        0x004b_ffb0,
-        0x004c_8c10,
-        0x004c_8f30,
-    ])
+    .translation_calls_plainly(&[0x004b_fba0, 0x004b_ffb0, 0x004c_8f30])
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
     .max_calls(4096)
     .setup(|e, c: &Case| prepare_best_weapon_is_the_one_with_the_highest_rating(e, c.word(0)))
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -6960,7 +6993,7 @@ fn inventory_trim_loaded_stacks() {
     ))
     .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(INVENTORY_CALLS)
-    .translation_calls_plainly(&[0x004b_e3d0, 0x004b_fba0, 0x004b_ffb0])
+    .translation_calls_plainly(&[0x004b_fba0, 0x004b_ffb0])
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
     .max_calls(4096)
@@ -6972,6 +7005,7 @@ fn inventory_trim_loaded_stacks() {
         4 => prepare_load_fix_reconciles_worn_leveled_ammunition(e, 5),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0048_0db0])
     .run()
     .assert_same();
 }
@@ -6998,6 +7032,7 @@ fn inventory_inventory_changes_get_next_oei_fast_inventory_item() {
         4 => prepare_fast_iteration_returns_the_same_stacks_one_call_at_a_time(e, 2),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x005a_e380])
     .run()
     .assert_same();
 }
@@ -7021,6 +7056,7 @@ fn inventory_stack_by_index() {
         4 => prepare_a_stack_owned_by_the_inventory_owner_does_not_copy_its_lists(e, 1),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x005a_e380])
     .run()
     .assert_same();
 }
@@ -7034,7 +7070,7 @@ fn inventory_add_reference() {
     .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(&[0x0056_8bd0])
     .goes_by_address(INVENTORY_CALLS)
-    .translation_calls_plainly(&[0x004b_cf60, 0x004b_fba0, 0x004b_ffb0])
+    .translation_calls_plainly(&[0x004b_fba0, 0x004b_ffb0])
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1])])
     .max_calls(4096)
@@ -7060,7 +7096,7 @@ fn inventory_copy_container_objects() {
     ))
     .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(INVENTORY_CALLS)
-    .translation_calls_plainly(&[0x004b_e1a0, 0x004b_fba0, 0x004b_ffb0])
+    .translation_calls_plainly(&[0x004b_fba0, 0x004b_ffb0])
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
     .max_calls(4096)
@@ -7075,6 +7111,7 @@ _=>unreachable!(),
 }
     })
     .goes_by_address(&[0x0041_8630])
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -7101,7 +7138,7 @@ fn inventory_remove_items() {
     ))
     .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(INVENTORY_CALLS)
-    .translation_calls_plainly(&[0x004b_c550, 0x004b_f800, 0x004b_fba0, 0x004b_ffb0])
+    .translation_calls_plainly(&[0x004b_fba0, 0x004b_ffb0])
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1])])
     .max_calls(4096)
@@ -7111,6 +7148,7 @@ fn inventory_remove_items() {
         _ => unreachable!(),
     })
     .goes_by_address(&[0x0057_5d70])
+    .goes_by_address(&[0x0056_7490])
     .run()
     .assert_same();
 }

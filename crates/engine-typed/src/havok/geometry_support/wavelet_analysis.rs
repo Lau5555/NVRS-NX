@@ -2,6 +2,7 @@ use super::shared::fcom_status;
 use super::shared::mulps;
 use super::shared::rounded;
 use super::shared::store_float;
+use engine_core::x87::x87_step;
 
 use super::shared::heap_allocator;
 use super::shared::load_vec;
@@ -231,7 +232,7 @@ pub fn column_ranges_set_flags_and_write_midpoints(
             e.mem.set_u32(stats.wrapping_add(4 * word), 0);
         }
         let start = e.mem.u32(info.wrapping_add(4));
-        e.call(0x00e4_ead0, &args![flags, start, stats]);
+        engine_core::typed_call!(crate::havok::FAMILY, 0x00e4_ead0, crate::havok::spline_and_track_analysis::hkatrackanalysis_link::transform_statistics_derive_the_static_dofs(e,crate::word_as(flags),crate::word_as(start),crate::word_as(stats)));
         let advance = e
             .mem
             .u32(stats.wrapping_add(8))
@@ -296,12 +297,12 @@ pub fn column_ranges_set_flags_and_write_midpoints(
                 }
                 let low_slot = e.mem.u32(minimums).wrapping_add(4 * column);
                 let high_slot = e.mem.u32(maximums).wrapping_add(4 * column);
-                let sum = rounded(x87_load32(e.mem.u32(low_slot)) + x87_m32(e.mem.u32(high_slot)));
-                let midpoint_bits = store_float(rounded(sum * midpoint_factor));
+                let sum = rounded((x87_step(x87_load32(e.mem.u32(low_slot))) + x87_m32(e.mem.u32(high_slot))).value());
+                let midpoint_bits = store_float(rounded((x87_step(sum) * midpoint_factor).value()));
                 let difference =
-                    rounded(x87_load32(e.mem.u32(high_slot)) - x87_m32(e.mem.u32(low_slot)));
+                    rounded((x87_step(x87_load32(e.mem.u32(high_slot))) - x87_m32(e.mem.u32(low_slot))).value());
                 let magnitude = x87_load32(x87_quiet_bits(store_float(difference)) & 0x7fff_ffff);
-                let limit = rounded(x87_load32(threshold_bits) * threshold_factor);
+                let limit = rounded((x87_step(x87_load32(threshold_bits)) * threshold_factor).value());
                 let limit = x87_load32(store_float(limit));
                 let index = e.mem.u32(info.wrapping_add(4)).wrapping_add(column);
                 // FCOMPP of the limit with the magnitude, `TEST AH, 0x41`: only a limit above it.
@@ -326,17 +327,8 @@ pub fn column_ranges_set_flags_and_write_midpoints(
                 for word in 0..14u32 {
                     e.mem.set_u32(stats.wrapping_add(4 * word), 0);
                 }
-                e.call(
-                    0x00e4_ebb0,
-                    &args![
-                        flags,
-                        flags.wrapping_add(start.wrapping_mul(2)),
-                        start,
-                        columns,
-                        stats
-                    ],
-                );
-                e.call(0x00e4_e660, &args![Ptr::<()>::new(stats)]);
+                engine_core::typed_call!(crate::havok::FAMILY, 0x00e4_ebb0, crate::havok::spline_and_track_analysis::hkatrackanalysis_link::statistics_with_float_tracks(e,crate::word_as(flags),crate::word_as(flags.wrapping_add(start.wrapping_mul(2))),crate::word_as(start),crate::word_as(columns),crate::word_as(stats)));
+                engine_core::typed_call!(crate::havok::FAMILY, 0x00e4_e660, crate::havok::spline_and_track_analysis::hkatrackanalysis_sdk::analysis_stats_display_report(e,crate::word_as(Ptr::<()>::new(stats))));
             });
         }
         if saved_maximums == e.mem.u32(maximums) {
@@ -569,12 +561,12 @@ pub fn small_values_are_zeroed_level_by_level(
     let float_count = {
         let mut value = f64::from(count as i32);
         if (count as i32) < 0 {
-            value = rounded(value + x87_m32(e.mem.u32(UNSIGNED_BIAS)));
+            value = rounded((x87_step(value) + x87_m32(e.mem.u32(UNSIGNED_BIAS))).value());
         }
         store_float(value)
     };
     let threshold_value = x87_load32(threshold.to_bits());
-    let reciprocal = rounded(1.0 / x87_load32(float_count));
+    let reciprocal = rounded((x87_step(1.0) / x87_load32(float_count)).value());
     // FCOMPP with `TEST AH, 0x41`: a reciprocal above the threshold ends the function.
     if fcom_status(reciprocal, threshold_value) & 0x41 == 0 {
         return;
@@ -610,8 +602,8 @@ pub fn small_values_are_zeroed_level_by_level(
             let buffer = e.mem.u32(array);
             e.mem.set_u32(buffer.wrapping_add(4 * index), magnitude);
         }
-        let scaled = rounded(x87_load32(float_count) * x87_m32(threshold.to_bits()));
-        let adjusted = rounded(scaled - e.mem.f64(CUTOFF_OFFSET));
+        let scaled = rounded((x87_step(x87_load32(float_count)) * x87_m32(threshold.to_bits())).value());
+        let adjusted = rounded((x87_step(scaled) - e.mem.f64(CUTOFF_OFFSET)).value());
         let position = engine_core::typed_call!(crate::crt::FAMILY, 0x00ec_62c0, crate::crt::math::ftol2_sse(e,adjusted); registers adjusted).i32();
         let mut position = position.wrapping_sub(1);
         if position >= count as i32 {

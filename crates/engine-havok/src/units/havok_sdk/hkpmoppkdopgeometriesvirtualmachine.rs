@@ -11,6 +11,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 /// The memory router (`00c85750`); its word at +0x10 is the allocator.
 const MEMORY_ROUTER: u32 = 0x00c8_5750;
@@ -155,22 +156,12 @@ fn query_both_halves(
     let first = code.wrapping_add(near);
     let saved_upper = x87_quiet_bits(e.mem.u32(upper_slot));
     e.mem.set_u32(upper_slot, upper.to_bits());
-    hkp_mopp_k_dop_geometries_virtual_machine_query_mopp_k_dop_geometries_recurse(
-        e,
-        this,
-        Ptr::new(state),
-        Ptr::new(first),
-    );
+    e.call(0x00e6_5140, &args![this, state, first]);
     e.mem.set_u32(upper_slot, x87_quiet_bits(saved_upper));
     let second = first.wrapping_add(far.wrapping_sub(near));
     let saved_lower = x87_quiet_bits(e.mem.u32(lower_slot));
     e.mem.set_u32(lower_slot, lower.to_bits());
-    hkp_mopp_k_dop_geometries_virtual_machine_query_mopp_k_dop_geometries_recurse(
-        e,
-        this,
-        Ptr::new(state),
-        Ptr::new(second),
-    );
+    e.call(0x00e6_5140, &args![this, state, second]);
     e.mem.set_u32(lower_slot, x87_quiet_bits(saved_lower));
 }
 
@@ -270,8 +261,8 @@ pub fn hkp_mopp_k_dop_geometries_virtual_machine_query_mopp_k_dop_geometries_rec
                     let factor = scale(e, t);
                     let upper = (byte(e, c + 1) << shift).wrapping_add(base);
                     let lower = (byte(e, c + 2) << shift).wrapping_add(base);
-                    let upper = (f64::from(upper as i32) * factor) as f32;
-                    let lower = (f64::from(lower as i32) * factor) as f32;
+                    let upper = (x87_step(f64::from(upper as i32)) * factor).single();
+                    let lower = (x87_step(f64::from(lower as i32)) * factor).single();
                     let skip = byte(e, c + 3);
                     query_both_halves(e, this, s, c + 4, axis, (0, skip), (upper, lower));
                     return;
@@ -300,8 +291,8 @@ pub fn hkp_mopp_k_dop_geometries_virtual_machine_query_mopp_k_dop_geometries_rec
                     let sum = sum as f32;
                     let upper = (upper + f64::from(sum)) as f32;
                     let lower = (f64::from(sum) + lower) as f32;
-                    let upper = (f64::from(upper) * factor) as f32;
-                    let lower = (f64::from(lower) * factor) as f32;
+                    let upper = (x87_step(f64::from(upper)) * factor).single();
+                    let lower = (x87_step(f64::from(lower)) * factor).single();
                     let skip = byte(e, c + 3);
                     query_both_halves(e, this, s, c + 4, axis, (0, skip), (upper, lower));
                     return;
@@ -314,8 +305,8 @@ pub fn hkp_mopp_k_dop_geometries_virtual_machine_query_mopp_k_dop_geometries_rec
                     let cell = f64::from(1u32.wrapping_shl(shift) as i32);
                     let factor = scale(e, t);
                     let cell_end = (cell + f64::from(position)) as f32;
-                    let lower = (f64::from(position) * factor) as f32;
-                    let upper = (factor * f64::from(cell_end)) as f32;
+                    let lower = (x87_step(f64::from(position)) * factor).single();
+                    let upper = (x87_step(factor) * f64::from(cell_end)).single();
                     let skip = byte(e, c + 2);
                     query_both_halves(e, this, s, c + 3, axis, (0, skip), (upper, lower));
                     return;
@@ -327,8 +318,8 @@ pub fn hkp_mopp_k_dop_geometries_virtual_machine_query_mopp_k_dop_geometries_rec
                     let factor = scale(e, t);
                     let upper = (byte(e, c + 1) << shift).wrapping_add(base);
                     let lower = (byte(e, c + 2) << shift).wrapping_add(base);
-                    let upper = (f64::from(upper as i32) * factor) as f32;
-                    let lower = (f64::from(lower as i32) * factor) as f32;
+                    let upper = (x87_step(f64::from(upper as i32)) * factor).single();
+                    let lower = (x87_step(f64::from(lower as i32)) * factor).single();
                     let near = big_endian(e, c + 3, 2);
                     let far = big_endian(e, c + 5, 2);
                     query_both_halves(e, this, s, c + 7, axis, (near, far), (upper, lower));
@@ -342,13 +333,15 @@ pub fn hkp_mopp_k_dop_geometries_virtual_machine_query_mopp_k_dop_geometries_rec
                         let factor = scale(e, t);
                         let lower = (byte(e, c + 1) << shift).wrapping_add(base);
                         let upper = (byte(e, c + 2) << shift).wrapping_add(base);
-                        let lower = (f64::from(lower as i32) * factor) as f32;
-                        let upper = (f64::from(upper as i32) * factor) as f32;
+                        let lower = (x87_step(f64::from(lower as i32)) * factor).single();
+                        let upper = (x87_step(f64::from(upper as i32)) * factor).single();
                         (axis, lower, upper, 3)
                     } else {
                         let factor = scale(e, t);
-                        let lower = (f64::from(big_endian(e, c + 1, 3) as i32) * factor) as f32;
-                        let upper = (f64::from(big_endian(e, c + 4, 3) as i32) * factor) as f32;
+                        let lower =
+                            (x87_step(f64::from(big_endian(e, c + 1, 3) as i32)) * factor).single();
+                        let upper =
+                            (x87_step(f64::from(big_endian(e, c + 4, 3) as i32)) * factor).single();
                         (op - 0x29, lower, upper, 7)
                     };
                     let limit = e.mem.u32(t + 0xb4) as i32;
@@ -365,12 +358,7 @@ pub fn hkp_mopp_k_dop_geometries_virtual_machine_query_mopp_k_dop_geometries_rec
                     e.mem.set_u32(upper_slot, upper.to_bits());
                     let depth = e.mem.u32(t + 0xac);
                     e.mem.set_u32(t + 0xac, depth.wrapping_add(1));
-                    hkp_mopp_k_dop_geometries_virtual_machine_query_mopp_k_dop_geometries_recurse(
-                        e,
-                        this,
-                        Ptr::new(s),
-                        Ptr::new(c + length),
-                    );
+                    e.call(0x00e6_5140, &args![this, s, c + length]);
                     let depth = e.mem.u32(t + 0xac);
                     e.mem.set_u32(t + 0xac, depth.wrapping_sub(1));
                     // The byte ranges pop the saved k-dop unless the query was stopped; the
@@ -396,7 +384,7 @@ pub fn hkp_mopp_k_dop_geometries_virtual_machine_query_mopp_k_dop_geometries_rec
                     let id_offset = e.mem.u32(s + 0x10);
                     let hit = id.wrapping_add(id_offset);
                     e.mem.set_u32(t + 0x30, hit);
-                    hkp_mopp_k_dop_geometries_virtual_machine_add_hit(e, this, hit, s + 0x14);
+                    e.call(0x00e6_5080, &args![this, hit, s + 0x14]);
                     e.mem.set_u32(t + 0x30, 0xffff_ffff);
                     return;
                 }

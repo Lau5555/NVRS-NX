@@ -3,6 +3,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 use super::hkp3axissweep::MEMORY_ROUTER;
 use super::hkpsphereshape::{
@@ -146,8 +147,8 @@ pub fn hkp_primitive_drawer_draw_semi_circle(
             SET_ROTATED_DIR,
             &args![f + SEMI_CURRENT, f + SEMI_ROTATION, f + SEMI_CURRENT],
         );
-        let span = f64::from(x87_quiet(end_angle)) - f64::from(start_angle);
-        let step = (span / f64::from(segments)) as f32;
+        let span = (x87_step(f64::from(x87_quiet(end_angle))) - f64::from(start_angle)).value();
+        let step = (x87_step(span) / f64::from(segments)).single();
         let rotated = load_vec(e, f + SEMI_CURRENT);
         let center_vector = load_vec(e, center.addr());
         store_vec(
@@ -288,7 +289,7 @@ pub fn hkp_primitive_drawer_display_arrow(
         store_vec(e, f + ROTATED, rotated);
         let head_scale: f64 = e.global(ARROW_HEAD_SCALE);
         e.mem
-            .set_f32(f + SCALE, (negated_length * head_scale) as f32);
+            .set_f32(f + SCALE, (x87_step(negated_length) * head_scale).single());
         copy_quiet(e, f + SCALE, f + SCALE_COPY);
         let scale = e.mem.f32(f + SCALE_COPY);
         let end = load_vec(e, f + END);
@@ -344,7 +345,7 @@ pub fn hkp_primitive_drawer_display_cone(
             &args![f + TILT, tilt_axis, angle],
         );
         let full_turn: f64 = e.global(FULL_TURN);
-        let step = (full_turn / f64::from(segments)) as f32;
+        let step = (x87_step(full_turn) / f64::from(segments)).single();
         e.call(
             QUATERNION_SET_AXIS_ANGLE,
             &args![f + STEP, cone_axis, x87_quiet(step)],
@@ -403,7 +404,7 @@ pub fn hkp_primitive_drawer_display_plane(
     e.with_stack(0xa4, |e, frame| {
         let f = frame.addr();
         let plane_scale: f64 = e.global(PLANE_SCALE);
-        let scale = (f64::from(x87_quiet(size)) * plane_scale) as f32;
+        let scale = (x87_step(f64::from(x87_quiet(size))) * plane_scale).single();
         e.mem.set_f32(f + esp(0x1c), scale);
         let scale = e.mem.f32(f + esp(0x1c));
         let input = load_vec(e, vector.addr());
@@ -434,16 +435,18 @@ pub fn hkp_primitive_drawer_display_plane(
         let last = load_vec(e, f + SCALED);
         let direction = normalised(e, last);
         store_vec(e, f + SCALED, direction);
-        hkp_primitive_drawer_display_arrow(
-            e,
-            this,
-            origin,
-            axis,
-            Ptr::new(f + SCALED),
-            line_word_0,
-            x87_quiet(size),
-            line_word_1,
-            line_word_2,
+        e.call(
+            0x00e1_0d50,
+            &args![
+                this,
+                origin,
+                axis,
+                f + SCALED,
+                line_word_0,
+                x87_quiet(size),
+                line_word_1,
+                line_word_2
+            ],
         );
     });
 }

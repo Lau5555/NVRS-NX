@@ -17,9 +17,6 @@ const NI_FLOAT_CONTROLLER_VTABLE: u32 = 0x0109_857c;
 /// `RegisterStreamables` (`00a6d0f0`), `LinkObject` (`00a6d500`), `LoadBinary` (`00a6d5e0`) and
 /// `SaveBinary` (`00a6d730`); the base destructor `00a6d290` the destructor ends in.
 const TIME_CONTROLLER_REGISTER_STREAMABLES: u32 = 0x00a6_d0f0;
-/// `NiObject::GetViewerStrings` (`00a6d830`), `NiGetViewerString` (`00a7d330`) and the viewer
-/// string array's grow (`0096ad30`) and set (`0096ae90`).
-const STRINGS_GROW: u32 = 0x0096_ad30;
 const STRINGS_SET_AT: u32 = 0x0096_ae90;
 /// The class's `NiRTTI` record, whose first word is the class name.
 const CLASS_NAME_POINTER: u32 = 0x011f_4230;
@@ -207,7 +204,15 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     let size = u32::from(e.mem.u16(strings.addr().wrapping_add(0xa)));
     if size >= u32::from(e.mem.u16(strings.addr().wrapping_add(8))) {
         let step = u32::from(e.mem.u16(strings.addr().wrapping_add(0xe)));
-        e.call(STRINGS_GROW, &args![strings, step + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step + size)
+            )
+        );
     }
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), text);

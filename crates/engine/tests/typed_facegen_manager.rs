@@ -52,6 +52,10 @@ const BATCH_NATIVES: &[u32] = &[
     0x0082_f1f0,
     0x008c_71b0,
     0x00a5_ff10,
+    0x0044_abd0,
+    0x0048_3710,
+    0x006e_6da0,
+    0x008c_71b0,
 ];
 
 trait FaceGenCase {
@@ -828,6 +832,7 @@ fn manager_model_map() {
         vec![map, case.word(0)]
     })
     .goes_by_address(&[0x00aa_10f0])
+    .goes_by_address(&[0x0043_8af0])
     .run()
     .assert_same();
     Diff::new(entry!(0x0064_fe10, manager::model_map_destruct(Ptr<_>)))
@@ -838,6 +843,7 @@ fn manager_model_map() {
             vec![model_map(e, 2, case.word(0), &[b"Head", b"Hat"])]
         })
         .goes_by_address(&[0x00aa_10f0])
+        .goes_by_address(&[0x0043_8af0])
         .run()
         .assert_same();
     // The dump: none to three nodes, some without an entry (an entry always has a model: the exe
@@ -867,6 +873,7 @@ fn manager_model_map() {
         vec![map, output]
     })
     .goes_by_address(&[0x00aa_10f0])
+    .goes_by_address(&[0x0040_6f60])
     .run()
     .assert_same();
     Diff::new(entry!(
@@ -1313,6 +1320,7 @@ fn manager_part_vector() {
             other_units(e);
             vec![part_vector(e, case.word(0), case.word(0))]
         })
+        .goes_by_address(&[0x0065_cfb0])
         .run()
         .assert_same();
     Diff::new(entry!(
@@ -1508,6 +1516,7 @@ fn manager_string_map() {
     .inputs(&[Input::Flag])
     .setup(map_setup)
     .goes_by_address(&[0x00aa_10f0])
+    .goes_by_address(&[0x0043_8af0])
     .run()
     .assert_same();
     Diff::new(entry!(
@@ -1518,6 +1527,7 @@ fn manager_string_map() {
     .inputs(&[Input::Flag])
     .setup(map_setup)
     .goes_by_address(&[0x00aa_10f0])
+    .goes_by_address(&[0x0043_8af0])
     .run()
     .assert_same();
     Diff::new(entry!(

@@ -248,6 +248,7 @@ mod convex_shape {
             vec![this, list]
         })
         .goes_by_address(&[0x00a7_d330, 0x00a7_d550])
+        .goes_by_address(&[0x0096_ad30])
         .run()
         .assert_same();
     }
@@ -998,6 +999,7 @@ mod cylinder_shape {
         .goes_by_address(&[0x004a_3970])
         .goes_by_address(&[0x00a7_d330, 0x00a7_d4d0, 0x00a7_d550])
         .goes_by_address(&[0x004b_4db0])
+        .goes_by_address(&[0x0096_ad30])
         .run()
         .assert_same();
     }
@@ -1778,6 +1780,7 @@ mod convex_list_shape {
             vec![this, list]
         })
         .goes_by_address(&[0x00a7_d330, 0x00a7_d4d0, 0x00a7_d550])
+        .goes_by_address(&[0x0096_ad30])
         .run()
         .assert_same();
     }
@@ -2387,6 +2390,7 @@ mod convex_transform_shape {
             vec![this, list]
         })
         .goes_by_address(&[0x00a7_d330, 0x00a7_d550])
+        .goes_by_address(&[0x0096_ad30])
         .run()
         .assert_same();
     }
@@ -2892,6 +2896,7 @@ mod convex_vertices_shape {
             vec![e.mem.alloc(0x100), list]
         })
         .goes_by_address(&[0x00a7_d330, 0x00a7_d550])
+        .goes_by_address(&[0x0096_ad30])
         .run()
         .assert_same();
     }
@@ -3036,9 +3041,6 @@ mod convex_vertices_shape {
             cv::bhk_convex_vertices_shape_build_display_geometry(Ptr, u32, u32)
         ))
         .hk()
-        // The hull build's sort (`00d7af90`) and vertex pool growth (`00d7c2a0`), which its
-        // translation calls as Rust.
-        .translation_calls_plainly(&[0x00d7_af90, 0x00d7_c2a0])
         .goes_by_address(&[0x00a2_9680, 0x00ec_62c0])
         .inputs(&[Input::Of(&[0, 2]), Input::Word, Input::Word])
         .setup(|e, c| {

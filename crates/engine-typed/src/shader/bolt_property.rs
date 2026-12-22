@@ -83,8 +83,6 @@ const SUB_SEGMENTS: u32 = 0x011a_e61c;
 const COLOUR: u32 = 0x011a_9be0;
 
 const POINT: u32 = 0x011f_426c;
-
-const STRING_ARRAY_SET_SIZE: u32 = 0x0096_ad30;
 fn segment(e: &Engine, this: Ptr<BoltShaderProperty>, index: i32) -> u32 {
     e.get(this, BoltShaderProperty::pSegmentData)
         .wrapping_add((u32::from_ne_bytes(index.to_ne_bytes())).wrapping_mul(0x10))
@@ -918,9 +916,14 @@ pub fn viewer_strings(e: &mut Engine, this: Ptr<BoltShaderProperty>, strings: u3
         let index = u32::from(e.mem.u16(strings + 0xa));
         if index >= u32::from(e.mem.u16(strings + 8)) {
             let grow = u32::from(e.mem.u16(strings + 0xe));
-            e.call(
-                STRING_ARRAY_SET_SIZE,
-                &args![strings, grow.wrapping_add(index)],
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x0096_ad30,
+                crate::ai::run_0096ad00::fn_0096ad30(
+                    e,
+                    crate::word_as(strings),
+                    crate::word_as(grow.wrapping_add(index))
+                )
             );
         }
         typed_call!(

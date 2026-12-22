@@ -77,7 +77,6 @@ const INTERLOCKED_DECREMENT: u32 = 0x00fd_f1c4;
 /// `"m_iLOD"` (`0109a394`) and `"m_uiNumLODs"` (`0109a388`).
 const NI_GET_VIEWER_STRING_SIGNED: u32 = 0x00a7_d4d0;
 const NI_GET_VIEWER_STRING_UNSIGNED: u32 = 0x00a7_d510;
-const STRINGS_GROW: u32 = 0x0096_ad30;
 const STRINGS_SET_AT: u32 = 0x0096_ae90;
 const NAME_LOD: u32 = 0x0109_a394;
 const NAME_NUM_LODS: u32 = 0x0109_a388;
@@ -280,11 +279,19 @@ fn read_word(e: &mut Engine, stream: Ptr, destination: u32, component: u32) {
 /// Appends `text` to a viewer-string array as the exe's inlined `Add` does: when the 16-bit size
 /// (+0xA) has reached the capacity (+0x8) the array grows to the step (+0xE) plus the size, then
 /// the string is stored at the old size (through a stack slot holding it).
-fn push_viewer_string(e: &mut Engine, strings: Ptr, text: u32) {
+pub(crate) fn push_viewer_string(e: &mut Engine, strings: Ptr, text: u32) {
     let size = u32::from(e.mem.u16(strings.addr().wrapping_add(0xa)));
     if size >= u32::from(e.mem.u16(strings.addr().wrapping_add(8))) {
         let step = u32::from(e.mem.u16(strings.addr().wrapping_add(0xe)));
-        e.call(STRINGS_GROW, &args![strings, step.wrapping_add(size)]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step.wrapping_add(size))
+            )
+        );
     }
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), text);

@@ -28,10 +28,8 @@ const FLOAT_MAX: u32 = 0x0102_3850;
 const PLAYER: u32 = 0x011d_ea3c;
 const DATA_HANDLER: u32 = 0x011c_3f2c;
 const DEFAULT_POSITION: u32 = 0x011f_426c;
-const KEY_TEXT: u32 = 0x0071_7e50;
 const SOUND_BY_NAME: u32 = 0x0046_16c0;
 const ACTOR_NODE: u32 = 0x1d0;
-const PLAY_HIT_SHADER: u32 = 0x0096_2290;
 const HANDLE_BY_ID: u32 = 0x00ad_73b0;
 const HANDLE_SET_POSITION: u32 = 0x00ad_8b60;
 
@@ -157,7 +155,11 @@ fn keys(e: &mut Engine, sequence: Ptr, actor: Ptr, at: &dyn Fn(u32) -> u32) {
     let mut index = 0u32;
     while index < e.mem.u32(count_slot) {
         let key = text_keys.wrapping_add(index.wrapping_mul(8));
-        let text_handle = e.call(KEY_TEXT, &args![key]).u32();
+        let text_handle = engine_core::typed_call!(
+            engine_core::typed::shared::FAMILY,
+            0x0071_7e50,
+            engine_core::typed::shared::address_plus_4(e, key)
+        );
         let text = typed_call!(
             crate::dispatch::FAMILY,
             0x0043_b1b0,
@@ -339,7 +341,15 @@ fn key_play(
             == 0
         {
             let player = e.mem.u32(PLAYER);
-            e.call(PLAY_HIT_SHADER, &args![player, actor]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x0096_2290,
+                crate::ai::player_character_p3::player_character_play_impact_based_hit_shader(
+                    e,
+                    crate::word_as(player),
+                    crate::word_as(actor)
+                )
+            );
         }
     }
     let mut sound = 0u32;

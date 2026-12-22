@@ -24,6 +24,7 @@
 #[allow(unused_imports)]
 use crate::prelude::*;
 use crate::types::{BSSimpleArray, NiPlane, NiPoint3};
+use engine_core::x87::x87_step;
 
 /// The class's vtable.
 const VTABLE: u32 = 0x0106_9ddc;
@@ -726,7 +727,7 @@ pub fn fn_0068ad20(
     ni_pointer_assign(e, t + Decal::spQueryTexture.off, Ptr::NULL);
     let angle = e.mem.f32(info_address + info::ANGLE_DEGREES);
     let degrees_to_radians: f64 = e.global(DEGREES_TO_RADIANS);
-    let radians = (angle as f64 * degrees_to_radians) as f32;
+    let radians = (x87_step(angle as f64) * degrees_to_radians).single();
     let limit = e.call(0x004e_4470, &args![radians]).f64() as f32;
     e.set_global(CLIP_ANGLE_LIMIT, limit);
     let floor: f64 = e.global(CLIP_ANGLE_FLOOR);
@@ -994,7 +995,7 @@ pub fn bstempeffectsimpledecal_process_geometry(
             .u32();
         copy_words(e, local_origin, result, 3);
         let scale = e.call(NODE_WORLD_SCALE, &args![geometry]).f64();
-        let inverse_scale = (1.0 / scale) as f32;
+        let inverse_scale = (x87_step(1.0) / scale).single();
         let scaled = frame.take(12);
         let result = e
             .call(POINT3_SCALE, &args![local_origin, scaled, inverse_scale])
@@ -1008,7 +1009,11 @@ pub fn bstempeffectsimpledecal_process_geometry(
     for field in [Decal::fWidth, Decal::fHeight, Decal::fDepth] {
         let scale = e.call(NODE_WORLD_SCALE, &args![geometry]).f64();
         let value = e.get(this, field);
-        e.set(this, field, ((1.0 / scale) * value as f64) as f32);
+        e.set(
+            this,
+            field,
+            ((x87_step(1.0) / scale) * value as f64).single(),
+        );
     }
     copy_words(e, t + Decal::pDecalCenter.off, center, 3);
     copy_words(e, t + Decal::pDecalNormal.off, normal, 3);
@@ -1058,9 +1063,9 @@ pub fn bstempeffectsimpledecal_process_geometry(
     )
     .into_ret()
     .f64() as f32;
-    let left = (-(width as f64 * half - along_u as f64)) as f32;
+    let left = (-(x87_step(width as f64) * half - along_u as f64)).single();
     store_plane(e, plane_scratch, planes, [ux, uy, uz], left);
-    let right = (-(width as f64 * half + along_u as f64)) as f32;
+    let right = (-(x87_step(width as f64) * half + along_u as f64)).single();
     store_plane(e, plane_scratch, planes + 0x10, [-ux, -uy, -uz], right);
 
     let along_v = typed_call!(
@@ -1070,9 +1075,9 @@ pub fn bstempeffectsimpledecal_process_geometry(
     )
     .into_ret()
     .f64() as f32;
-    let bottom = (-(height as f64 * half - along_v as f64)) as f32;
+    let bottom = (-(x87_step(height as f64) * half - along_v as f64)).single();
     store_plane(e, plane_scratch, planes + 0x20, [vx, vy, vz], bottom);
-    let top = (-(height as f64 * half + along_v as f64)) as f32;
+    let top = (-(x87_step(height as f64) * half + along_v as f64)).single();
     store_plane(e, plane_scratch, planes + 0x30, [-vx, -vy, -vz], top);
 
     let normal_address = t + Decal::pDecalNormal.off;
@@ -1128,7 +1133,7 @@ pub fn bstempeffectsimpledecal_process_geometry(
         )
         .into_ret()
         .f64();
-        let mut u = (dot_u * inverse_width as f64 + half) as f32;
+        let mut u = (x87_step(dot_u) * inverse_width as f64 + half).single();
         let dot_v = typed_call!(
             leaf::FAMILY,
             0x004b_6190,
@@ -1138,15 +1143,15 @@ pub fn bstempeffectsimpledecal_process_geometry(
         .f64();
         let sub_texture = e.get(this, Decal::cSubTexture);
         let two: f64 = e.global(TWO);
-        u = (u as f64 / two) as f32;
-        let mut v = ((dot_v * inverse_height as f64 + half) as f32 as f64 / two) as f32;
+        u = (x87_step(u as f64) / two).single();
+        let mut v = ((x87_step(dot_v) * inverse_height as f64 + half).single() as f64 / two) as f32;
         match sub_texture {
             0 => {}
-            1 => u = (u as f64 + half) as f32,
-            2 => v = (v as f64 + half) as f32,
+            1 => u = (x87_step(u as f64) + half).single(),
+            2 => v = (x87_step(v as f64) + half).single(),
             3 => {
-                u = (u as f64 + half) as f32;
-                v = (v as f64 + half) as f32;
+                u = (x87_step(u as f64) + half).single();
+                v = (x87_step(v as f64) + half).single();
             }
             _ => {
                 u = u + u;
@@ -1506,11 +1511,11 @@ pub fn bstempeffectsimpledecal_update(e: &mut Engine, this: Ptr<Decal>, delta: f
     }
     let age = e.call(EFFECT_AGE, &args![this]).f64();
     let lifetime = e.call(EFFECT_LIFETIME, &args![this]).f64();
-    let overshoot = (age - lifetime) as f32;
+    let overshoot = (x87_step(age) - lifetime).single();
     let zero: f64 = e.global(ZERO);
     let one: f64 = e.global(ONE);
     if overshoot as f64 >= zero && overshoot as f64 <= one {
-        let alpha = ((1.0f64 - overshoot as f64) / one) as f32;
+        let alpha = ((x87_step(1.0f64) - overshoot as f64) / one).single();
         let property_type = e.call(MATERIAL_PROPERTY_TYPE, &args![]).u32();
         let shape = ni_pointer_get(e, t + Decal::sp3D.off);
         let property = e
@@ -1651,7 +1656,7 @@ pub fn fn_0068cb60(
         e.call(MEMORY_FILL, &args![map, 0xffff_ffffu32, triangles * 3 * 2]);
     }
     let limit = e.global::<f32>(CLIP_ANGLE_LIMIT);
-    let reciprocal = (1.0f64 / (1.0f64 - limit as f64)) as f32;
+    let reciprocal = (x87_step(1.0f64) / (x87_step(1.0f64) - limit as f64)).single();
 
     let mut j = 0i32;
     while j < count {
@@ -1768,7 +1773,7 @@ fn add_vertex_data(
     .into_ret()
     .f64();
     let length = e.call(POINT3_LENGTH, &args![local]).f64();
-    let alpha = (((dot / length) - limit as f64) * reciprocal as f64) as f32;
+    let alpha = (((x87_step(dot) / length) - limit as f64) * reciprocal as f64).single();
     e.mem.free(local);
     let alpha = if alpha > 0.0 { alpha } else { 0.0 };
     let (red, green, blue) = (
@@ -1853,7 +1858,7 @@ pub fn bstempeffectsimpledecal_clip_mesh(e: &mut Engine, this: Ptr<Decal>, geome
             .f64();
             let length = e.call(POINT3_LENGTH, &args![cross]).f64();
             let limit = e.global::<f32>(CLIP_ANGLE_LIMIT);
-            if length * (limit as f64) < facing {
+            if (x87_step(length) * limit as f64).value() < facing {
                 e.mem.set_u32(polygon_indices, a);
                 e.mem.set_u32(polygon_indices + 4, b);
                 e.mem.set_u32(polygon_indices + 8, c);
@@ -1879,14 +1884,18 @@ pub fn bstempeffectsimpledecal_clip_mesh(e: &mut Engine, this: Ptr<Decal>, geome
                     )
                     .i32();
                 if clipped != 0
-                    && !fn_0068cb60(
-                        e,
-                        this,
-                        clipped,
-                        Ptr::new(polygon_indices),
-                        Ptr::new(polygon_vertices),
-                        Ptr::new(polygon_normals),
-                    )
+                    && !e
+                        .call(
+                            0x0068_cb60,
+                            &args![
+                                this,
+                                clipped,
+                                Ptr::<()>::new(polygon_indices),
+                                Ptr::<()>::new(polygon_vertices),
+                                Ptr::<()>::new(polygon_normals)
+                            ],
+                        )
+                        .bool()
                 {
                     break;
                 }
@@ -2176,7 +2185,7 @@ fn add_crossing_point(
     .into_ret()
     .f64();
     let constant = e.call(PLANE_CONSTANT, &args![plane]).f64();
-    let numerator = -constant + along_inside;
+    let numerator = (-x87_step(constant) + along_inside).value();
     let along_difference = typed_call!(
         leaf::FAMILY,
         0x004b_6190,
@@ -2184,7 +2193,7 @@ fn add_crossing_point(
     )
     .into_ret()
     .f64();
-    let mut t = (numerator / along_difference) as f32;
+    let mut t = (x87_step(numerator) / along_difference).single();
     if tolerant {
         let tolerance: f64 = e.global(CLIP_PARAMETER_TOLERANCE);
         let one: f64 = e.global(ONE);
@@ -2344,7 +2353,7 @@ pub fn bstempeffectsimpledecal_create_debug_box(
         let z = e.mem.f32(vertices + 12 * i + 8);
         e.mem.set_f32(
             vertices + 12 * i + 8,
-            ((depth as f64 + depth as f64) * z as f64) as f32,
+            ((x87_step(depth as f64) + depth as f64) * z as f64).single(),
         );
         copy_words(e, colors + 16 * i, color.addr(), 4);
         i += 1;

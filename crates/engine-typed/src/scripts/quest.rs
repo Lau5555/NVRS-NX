@@ -114,13 +114,6 @@ const STATIC_NULL_POINTER: u32 = 0x011c_b7dc;
 const STATIC_GUARD: u32 = 0x011c_b7e0;
 const STATIC_NULL_DESTRUCT: u32 = 0x00fc_b330;
 
-/// `00631820`: `NiPointer` "not equal" (`thiscall`, `RET 4`, the other
-/// `NiPointer`'s address); answers a `bool` in `AL`.
-const NI_POINTER_NOT_EQUAL: u32 = 0x0063_1820;
-/// `005e0ba0`: allocates an array of `n` `NiPointer`s (`cdecl`, one word;
-/// the engine map names it `NiTNewInterface<NiPointer<NiAVObject>>::Allocate`).
-const NI_POINTER_ARRAY_ALLOCATE: u32 = 0x005e_0ba0;
-
 /// Runs `body` with a stack `NiPointer` temporary built from null
 /// (`00633c90` with 0), passing the address `00633c90` answered, then
 /// destroys the temporary (`0045cec0`), as the exe does for each of its three
@@ -756,15 +749,30 @@ pub fn fn_0060c120(e: &mut Engine, this: Ptr, index: u32, pointer: u32) {
     let slot = |e: &Engine| e.mem.u32(t + 4).wrapping_add(index.wrapping_mul(4));
     if index >= u32::from(e.mem.u16(t + 0xa)) {
         e.mem.set_u16(t + 0xa, low_u16(index.wrapping_add(1)));
-        if e.call(NI_POINTER_NOT_EQUAL, &args![pointer, STATIC_NULL_POINTER])
-            .bool()
+        if engine_core::typed_call!(
+            crate::env::FAMILY,
+            0x0063_1820,
+            crate::env::water_listener::first_words_differ(
+                e,
+                Ptr::new(pointer),
+                Ptr::new(STATIC_NULL_POINTER)
+            )
+        ) & 0xff
+            != 0
         {
             let count = e.mem.u16(t + 0xc).wrapping_add(1);
             e.mem.set_u16(t + 0xc, count);
         }
-    } else if e
-        .call(NI_POINTER_NOT_EQUAL, &args![pointer, STATIC_NULL_POINTER])
-        .bool()
+    } else if engine_core::typed_call!(
+        crate::env::FAMILY,
+        0x0063_1820,
+        crate::env::water_listener::first_words_differ(
+            e,
+            Ptr::new(pointer),
+            Ptr::new(STATIC_NULL_POINTER)
+        )
+    ) & 0xff
+        != 0
     {
         let at = slot(e);
         if typed_call!(
@@ -781,8 +789,16 @@ pub fn fn_0060c120(e: &mut Engine, this: Ptr, index: u32, pointer: u32) {
         }
     } else {
         let at = slot(e);
-        if e.call(NI_POINTER_NOT_EQUAL, &args![at, STATIC_NULL_POINTER])
-            .bool()
+        if engine_core::typed_call!(
+            crate::env::FAMILY,
+            0x0063_1820,
+            crate::env::water_listener::first_words_differ(
+                e,
+                Ptr::new(at),
+                Ptr::new(STATIC_NULL_POINTER)
+            )
+        ) & 0xff
+            != 0
         {
             let count = e.mem.u16(t + 0xc).wrapping_sub(1);
             e.mem.set_u16(t + 0xc, count);
@@ -875,7 +891,12 @@ pub fn fn_0060bef0(e: &mut Engine, this: Ptr<NiTArray>, max_size: u32) {
         while index < e.get(this, NiTArray::m_usSize) {
             let occupied = with_null_ni_pointer(e, |e, null| {
                 let at = slot(e, index);
-                e.call(NI_POINTER_NOT_EQUAL, &args![at, null]).bool()
+                engine_core::typed_call!(
+                    crate::env::FAMILY,
+                    0x0063_1820,
+                    crate::env::water_listener::first_words_differ(e, Ptr::new(at), Ptr::new(null))
+                ) & 0xff
+                    != 0
             });
             if occupied {
                 with_null_ni_pointer(e, |e, null| {
@@ -903,7 +924,12 @@ pub fn fn_0060bef0(e: &mut Engine, this: Ptr<NiTArray>, max_size: u32) {
         e.set(this, NiTArray::m_pBase, 0);
     } else {
         let count = u32::from(e.get(this, NiTArray::m_usMaxSize));
-        let new = e.call(NI_POINTER_ARRAY_ALLOCATE, &args![count]).u32();
+        let new = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x005e_0ba0,
+            crate::cell_refs::biped_anim::fn_005e0ba0(e, crate::word_as(count))
+        )
+        .addr();
         e.set(this, NiTArray::m_pBase, new);
         let mut index: u16 = 0;
         while index < e.get(this, NiTArray::m_usSize) {

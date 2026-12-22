@@ -3,6 +3,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 const FREE: u32 = 0x00aa_1460;
 const ARRAY_FREE: u32 = 0x0040_1030;
@@ -245,7 +246,14 @@ pub fn bg_auto_water_generate_polygons(e: &mut Engine, cell: Ptr) {
                     let payload = e.call(0x0063_17a0, &args![list, inner]).u32();
                     let second_polygon = e.mem.u32(payload);
                     if first_polygon != second_polygon
-                        && fn_0049eed0(e, Ptr::new(first_polygon), Ptr::new(second_polygon))
+                        && e.call(
+                            0x0049_eed0,
+                            &args![
+                                Ptr::<()>::new(first_polygon),
+                                Ptr::<()>::new(second_polygon)
+                            ],
+                        )
+                        .bool()
                     {
                         e.mem.set_u32(cursor.addr(), outer);
                         let list = e.mem.u32(0x011c_57b0);
@@ -394,7 +402,7 @@ pub fn bg_auto_water_gather_line_segments(e: &mut Engine, cell: Ptr) {
                     let x = e.mem.f32(vertex.addr());
                     let y = e.mem.f32(vertex.addr() + 4);
                     let z = e.mem.f32(vertex.addr() + 8);
-                    *bits = bg_auto_water_which_cell_edge(e, cell, x, y, z);
+                    *bits = e.call(0x0049_ef60, &args![cell, x, y, z]).u32();
                 }
                 typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, intersection));
                 let mut count = 0u16;
@@ -659,7 +667,9 @@ pub fn bg_auto_water_generate_placeable_water(e: &mut Engine, cell: Ptr) {
                     let mut half_extents = [0.0f32; 3];
                     for axis in [2, 1, 0] {
                         let divisor = e.global::<f64>(0x0101_1590);
-                        let half = ((maximum[axis] as f64 - minimum[axis] as f64) / divisor) as f32;
+                        let half = ((x87_step(maximum[axis] as f64) - minimum[axis] as f64)
+                            / divisor)
+                            .single();
                         half_extents[axis] = e.call(0x0040_8840, &args![half]).f32();
                     }
                     typed_call!(

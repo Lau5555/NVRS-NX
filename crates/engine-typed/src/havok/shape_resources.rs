@@ -10,6 +10,7 @@ use super::{
 use crate::crt::{low_byte, low_half};
 use crate::native::to_float;
 use engine_core::prelude::*;
+use engine_core::x87::x87_step;
 use engine_core::x87::{x87_quiet, x87_quiet_bits};
 layout! {
 
@@ -107,7 +108,6 @@ const GRAVITY_FLAG: u32 = 0x0126_842c;
 const GRAVITY_SCALE_A: u32 = 0x011b_218c;
 const GRAVITY_SCALE_B: u32 = 0x011b_217c;
 const HALF_FLOAT: u32 = 0x0101_6248;
-const HK_SHAPE_CONSTRUCT: u32 = 0x00d5_69c0;
 const HK_SHAPE_FLOAT: u32 = 0x011b_153c;
 const INDEX_ARRAY_VTABLE: u32 = 0x0109_b2d4;
 const INTERLOCKED_DECREMENT: u32 = 0x00fd_f1c4;
@@ -133,7 +133,6 @@ const NEIGHBOR_RANGE_SCALE: u32 = 0x011b_2178;
 const NEIGHBOR_VELOCITY_SCALE: u32 = 0x011b_2188;
 const NI_GET_VIEWER_STRING_BOOL: u32 = 0x00a7_d370;
 const NI_TRI_STRIPS_RTTI: u32 = 0x011f_4a70;
-const POINT_EQUAL: u32 = 0x0043_90c0;
 const LIQUID_ACTION_POOL: u32 = 0x011f_6238;
 const PROPERTY_ID: u32 = 0x0126_7b70;
 const RIGID_BODY_NAME_STATIC: u32 = 0x0126_81c0;
@@ -155,7 +154,6 @@ const STRIPS_NAME_PART: u32 = 0x010c_7700;
 const STRIPS_NAME_SUBPARTS: u32 = 0x010c_7708;
 const STRIPS_NI_GET_VIEWER_STRING_MATERIAL: u32 = 0x00a7_d4d0;
 const STRIPS_NI_GET_VIEWER_STRING_NUMBER: u32 = 0x00a7_d510;
-const STRIPS_STRINGS_GROW: u32 = 0x0096_ad30;
 const SUBPART_CONSTRUCTOR: u32 = 0x00e4_6e80;
 const SUBPART_DESTRUCTOR: u32 = 0x00cc_bb50;
 const TARGET_MAP: u32 = 0x011b_2190;
@@ -247,7 +245,7 @@ fn append_index(e: &mut Engine, array: u32, value: u32) {
     e.mem.set_u16(data + index * 2, value);
 }
 
-fn assert_aligned(address: u32) {
+pub(in crate::havok) fn assert_aligned(address: u32) {
     assert_eq!(
         address & 0xf,
         0,
@@ -1064,7 +1062,15 @@ fn set_viewer_string_inline(e: &mut Engine, strings: u32, text: u32) {
     let index = u32::from(e.mem.u16(strings + 0xa));
     if index >= u32::from(e.mem.u16(strings + 8)) {
         let step = u32::from(e.mem.u16(strings + 0xe));
-        e.call(STRIPS_STRINGS_GROW, &args![strings, step + index]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step + index)
+            )
+        );
     }
     let data = e.mem.u32(strings + 4);
     let size = u32::from(e.mem.u16(strings + 0xa));
@@ -1347,9 +1353,23 @@ fn update_holder_in_frame(
             != 0
     {
         let stick = me + 0x24;
-        if e.call(POINT_EQUAL, &args![stick, ZERO_VECTOR]).bool()
-            && e.call(POINT_EQUAL, &args![stick, ZERO_VECTOR]).bool()
-        {
+        if engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_90c0,
+            crate::cell_refs::multiboundmarkerdata::multi_bound_marker_data_extents_equal(
+                e,
+                crate::word_as(stick),
+                crate::word_as(ZERO_VECTOR)
+            )
+        ) && engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_90c0,
+            crate::cell_refs::multiboundmarkerdata::multi_bound_marker_data_extents_equal(
+                e,
+                crate::word_as(stick),
+                crate::word_as(ZERO_VECTOR)
+            )
+        ) {
             let mut index = 0i32;
             loop {
                 let count = engine_core::typed_call!(
@@ -1417,7 +1437,15 @@ fn update_holder_in_frame(
                     }
                 }
                 index += 1;
-                if !e.call(POINT_EQUAL, &args![stick, ZERO_VECTOR]).bool() {
+                if !engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0043_90c0,
+                    crate::cell_refs::multiboundmarkerdata::multi_bound_marker_data_extents_equal(
+                        e,
+                        crate::word_as(stick),
+                        crate::word_as(ZERO_VECTOR)
+                    )
+                ) {
                     break;
                 }
             }
@@ -1448,7 +1476,7 @@ fn update_holder_in_frame(
             f64::from(to_stick[1]),
             f64::from(to_stick[2]),
         );
-        let squared = to_float((tx * tx + ty * ty) + tz * tz);
+        let squared = ((x87_step(tx) * tx + x87_step(ty) * ty) + x87_step(tz) * tz).single();
         let length = to_float(engine_core::typed_call!(
             crate::crt::FAMILY,
             0x00ec_6040,
@@ -1456,18 +1484,20 @@ fn update_holder_in_frame(
         ));
         if length > e.global::<f32>(ZERO_FLOAT) {
             let normal = [fld(e, me + 0x30), fld(e, me + 0x34), fld(e, me + 0x38)];
-            let along = to_float((normal[1] * ty + normal[0] * tx) + normal[2] * tz);
+            let along = ((x87_step(normal[1]) * ty + x87_step(normal[0]) * tx)
+                + x87_step(normal[2]) * tz)
+                .single();
             for lane in 0..3 {
-                let part = to_float(normal[lane] * f64::from(along));
+                let part = (x87_step(normal[lane]) * f64::from(along)).single();
                 force[lane] = to_float(f64::from(force[lane]) + f64::from(part));
             }
         }
         FACTOR_FLOAT_MOVING
     };
     let factor_value = x87_quiet(e.mem.f32(factor_source));
-    let scaled = to_float(
-        (f64::from(factor_value) * e.global::<f64>(SPEED_FACTOR_DOUBLE)) * f64::from(step),
-    );
+    let scaled = ((x87_step(f64::from(factor_value)) * e.global::<f64>(SPEED_FACTOR_DOUBLE))
+        * f64::from(step))
+    .single();
     let decay = to_float(engine_core::typed_call!(
         crate::crt::FAMILY,
         0x00ec_ae6c,
@@ -1480,7 +1510,9 @@ fn update_holder_in_frame(
     }
     if gravity_flag != 0 {
         let zero_bits = e.mem.u32(ZERO_FLOAT);
-        let pull = to_float((-f64::from(step) * fld(e, GRAVITY_SCALE_A)) * fld(e, GRAVITY_SCALE_B));
+        let pull = ((-x87_step(f64::from(step)) * fld(e, GRAVITY_SCALE_A))
+            * fld(e, GRAVITY_SCALE_B))
+        .single();
         let pull = x87_quiet(pull);
         let gravity = [
             f32::from_bits(zero_bits),
@@ -1591,10 +1623,10 @@ fn update_neighbours(
             crate::cell_refs::tes::ni_point3_unitize_get_length(e, crate::word_as(away))
         );
         let distance = fld(e, me + 0x14);
-        if length > 0.0 && distance + distance > f64::from(length) {
-            let ratio = to_float(
-                (distance - f64::from(length)) / (distance * fld(e, NEIGHBOR_RANGE_SCALE)),
-            );
+        if length > 0.0 && (x87_step(distance) + distance).value() > f64::from(length) {
+            let ratio = ((x87_step(distance) - f64::from(length))
+                / (x87_step(distance) * fld(e, NEIGHBOR_RANGE_SCALE)))
+            .single();
             let mut ratio = x87_quiet(ratio);
             if f64::from(ratio) > e.global::<f64>(CLAMP_HIGH_DOUBLE) {
                 ratio = 1.0;
@@ -1609,12 +1641,12 @@ fn update_neighbours(
             }
             if stick_point_found {
                 let normal = [fld(e, me + 0x30), fld(e, me + 0x34), fld(e, me + 0x38)];
-                let along = to_float(
-                    (normal[1] * f64::from(pushed[1]) + f64::from(pushed[0]) * normal[0])
-                        + normal[2] * f64::from(pushed[2]),
-                );
+                let along = ((x87_step(normal[1]) * f64::from(pushed[1])
+                    + x87_step(f64::from(pushed[0])) * normal[0])
+                    + x87_step(normal[2]) * f64::from(pushed[2]))
+                .single();
                 for lane in 0..3 {
-                    let part = to_float(normal[lane] * f64::from(along));
+                    let part = (x87_step(normal[lane]) * f64::from(along)).single();
                     pushed[lane] = to_float(f64::from(pushed[lane]) - f64::from(part));
                 }
             }
@@ -1643,15 +1675,15 @@ fn update_stick_force(e: &mut Engine, this: Ptr<BhkLiquidAction>, force: &mut [f
     ];
     let mut scaled = [0f64; 3];
     for lane in 0..3 {
-        scaled[lane] = f64::from(to_float(f64::from(negated) * direction[lane]));
+        scaled[lane] = f64::from((x87_step(f64::from(negated)) * direction[lane]).single());
     }
     let matrix = |e: &Engine, row: u32, column: u32| fld(e, target + 0x68 + row * 12 + column * 4);
     let mut rotated = [0f32; 3];
     for (row, value) in (0u32..).zip(rotated.iter_mut()) {
         let first = matrix(e, row, 0) * scaled[0] + matrix(e, row, 1) * scaled[1];
-        *value = to_float(first + matrix(e, row, 2) * scaled[2]);
+        *value = (x87_step(first) + x87_step(matrix(e, row, 2)) * scaled[2]).single();
     }
-    let decayed = to_float(fld(e, me + 0x1c) * e.global::<f64>(STICK_DECAY_DOUBLE));
+    let decayed = (x87_step(fld(e, me + 0x1c)) * e.global::<f64>(STICK_DECAY_DOUBLE)).single();
     e.mem.set_f32(me + 0x1c, decayed);
     for lane in 0..3 {
         force[lane] = to_float(f64::from(rotated[lane]) + f64::from(force[lane]));
@@ -3578,8 +3610,7 @@ pub fn bhk_extended_mesh_shape_init(e: &mut Engine, this: Ptr, cinfo: u32) {
     let me = this.addr();
     let block = allocate_havok(e, 0xf0);
     let float = x87_quiet_bits(e.global::<u32>(HK_SHAPE_FLOAT));
-    let shape = e
-        .call(HK_SHAPE_CONSTRUCT, &args![block, float, 0xcu32])
+    let shape = engine_core::typed_call!(crate::havok::FAMILY, 0x00d5_69c0, crate::havok::extended_mesh_and_constraints::hkpextendedmeshshape_dispatch::hkp_extended_mesh_shape_construct(e,crate::word_as(block),crate::word_as(float),crate::word_as(0xcu32)); registers block, float, 0xcu32)
         .u32();
     e.mem.set_u32(shape + 0xb0, 0xf);
     let scale = x87_quiet_bits(e.mem.u32(cinfo + 8));

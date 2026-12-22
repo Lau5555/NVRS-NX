@@ -8023,6 +8023,7 @@ fn execute_script_show_love_tester_menu() {
         2 => prepare_show_love_tester_menu_picks_the_variant_by_the_parse(e, 2),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0079_15f0])
     .run()
     .assert_same();
 }
@@ -8217,6 +8218,7 @@ fn execute_script_mod_pc_attribute_function() {
         3 => prepare_mod_pc_attribute_adds_to_the_players_attributes_5_to_11(e, 3),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0093_a7c0])
     .run()
     .assert_same();
 }
@@ -8261,6 +8263,7 @@ fn execute_set_actor_options() {
 fn execute_update_base_form() {
     Diff::new(entry!(0x005d_4cc0, quest_commands::update_base_form(ScriptArgs) -> bool))
         .goes_by_address(EXECUTE_CALLS)
+        .goes_by_address(&[FORM_TYPE_CHECKED_METHOD])
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .max_calls(4096)
         .setup(|e, c: &Case| match c.word(0) {
@@ -8349,6 +8352,7 @@ fn execute_set_processing_flag() {
             5 => prepare_set_processing_flag_sets_the_processing_byte_of_an_actor(e, 5),
             _ => unreachable!(),
         })
+        .goes_by_address(&[0x0055_d520])
         .run()
         .assert_same();
 }
@@ -8427,6 +8431,7 @@ fn execute_script_stop_magic_shader() {
             }
             _ => unreachable!(),
         })
+        .goes_by_address(&[0x0055_d520])
         .run()
         .assert_same();
 }
@@ -8469,6 +8474,7 @@ fn execute_picked_reference() {
             _ => unreachable!(),
         })
         .goes_by_address(&[0x005d_f510, 0x005d_f560])
+        .goes_by_address(&[0x004a_3c20, 0x004a_3da0, 0x004a_3eb0])
         .run()
         .assert_same();
 }
@@ -8585,6 +8591,7 @@ fn execute_disable_all_actors() {
             1 => prepare_disable_all_actors_skips_the_reference_flagged_ones_and_non_actors(e, 1),
             _ => unreachable!(),
         })
+        .goes_by_address(&[0x0071_7e50])
         .run()
         .assert_same();
 }
@@ -8622,6 +8629,7 @@ fn execute_set_package_flag() {
             7 => prepare_set_package_flag_sets_the_package_flag_by_package_type(e, 7),
             _ => unreachable!(),
         })
+        .goes_by_address(&[0x0055_d520])
         .run()
         .assert_same();
 }
@@ -8641,6 +8649,7 @@ fn execute_script_add_perk_function() {
             4 => prepare_add_perk_does_nothing_without_a_perk_or_an_actor(e, 1),
             _ => unreachable!(),
         })
+        .goes_by_address(&[0x0055_d520])
         .run()
         .assert_same();
 }
@@ -8668,6 +8677,7 @@ fn execute_script_toggle_cell_node() {
             _ => unreachable!(),
         })
         .goes_by_address(&[0x0054_68f0])
+        .goes_by_address(&[0x004e_6370])
         .run()
         .assert_same();
 }
@@ -8729,6 +8739,7 @@ fn execute_script_disable_function() {
             8 => prepare_disable_with_an_enable_state_parent_only_logs_a_warning(e, 1),
             _ => unreachable!(),
         })
+        .goes_by_address(&[0x0055_d520])
         .run()
         .assert_same();
 }
@@ -8806,6 +8817,7 @@ fn execute_script_dump_model_map() {
             2 => prepare_model_map_dump_writes_the_loaders_and_the_face_gen_maps(e, 2),
             _ => unreachable!(),
         })
+        .goes_by_address(&[0x0044_3270])
         .run()
         .assert_same();
 }
@@ -8880,6 +8892,7 @@ fn execute_script_enable_function() {
             6 => prepare_enable_with_an_enable_state_parent_only_logs_a_warning(e, 2),
             _ => unreachable!(),
         })
+        .goes_by_address(&[0x0055_d520])
         .run()
         .assert_same();
 }
@@ -8888,7 +8901,6 @@ fn execute_script_enable_function() {
 fn execute_reset_dialogue_flags() {
     Diff::new(entry!(0x005d_8930, quest_commands::reset_dialogue_flags() -> bool))
         .goes_by_address(EXECUTE_CALLS)
-        .translation_calls_plainly(&[0x005d_8a70])
         .inputs(&[Input::Of(&[0])])
         .max_calls(4096)
         .setup(|e, _| {
@@ -8915,6 +8927,7 @@ fn execute_script_set_default_open_function() {
         4 => prepare_set_default_open_sets_the_bit_records_the_change_and_the_open_state(e, 4),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0047_aec0, 0x0057_2d50])
     .run()
     .assert_same();
 }
@@ -8939,6 +8952,7 @@ fn execute_script_force_combat_group_strategy_function() {
 8=>prepare_force_combat_group_strategy_sets_clears_and_reports(e, 4),
 _=>unreachable!(),
 })
+       .goes_by_address(&[0x0055_d520, 0x0099_0250])
        .run().assert_same();
 }
 
@@ -8983,6 +8997,7 @@ fn execute_script_play_magic_shader() {
             6 => prepare_play_magic_shader_does_nothing_without_a_loaded_cell_or_3d(e, 1),
             _ => unreachable!(),
         })
+        .goes_by_address(&[0x0055_d520, 0x0081_f580])
         .run()
         .assert_same();
 }
@@ -8993,6 +9008,7 @@ fn execute_script_push_actor_away_function() {
         entry!(0x005d_6b60, quest_commands::script_push_actor_away_function(ScriptArgs) -> bool),
     )
     .goes_by_address(EXECUTE_CALLS)
+    .goes_by_address(&[0x005f_5950])
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6])])
     .max_calls(4096)
@@ -9028,6 +9044,7 @@ fn execute_clear_package_flag() {
 7=>prepare_clear_package_flag_clears_the_package_flag_unless_the_player_has_too_many_followers(e, 7),
 _=>unreachable!(),
 })
+       .goes_by_address(&[0x0055_d520, 0x0096_2620, 0x0096_2720])
        .run().assert_same();
 }
 
@@ -9051,6 +9068,7 @@ fn execute_script_equip_item_function() {
             9 => prepare_equip_item_reports_a_missing_item_and_bad_parameters(e, 3),
             _ => unreachable!(),
         })
+        .goes_by_address(&[0x0040_6f60])
         .run()
         .assert_same();
 }
@@ -9097,6 +9115,8 @@ fn execute_change_actor_sex() {
             12 => prepare_sex_change_falls_back_to_the_player_and_does_nothing_without_one(e, 3),
             _ => unreachable!(),
         })
+        .goes_by_address(&[0x0040_6f60])
+        .goes_by_address(&[0x0055_d520])
         .run()
         .assert_same();
 }
@@ -9126,6 +9146,7 @@ fn execute_unequip_worn_item() {
             12 => prepare_unequip_worn_item_without_an_item_marks_the_first_extra_list(e, 4),
             _ => unreachable!(),
         })
+        .goes_by_address(&[0x0040_6f60])
         .run()
         .assert_same();
 }
@@ -9166,6 +9187,8 @@ fn execute_set_actor_levels() {
             0x004d_1440,
             0x004d_17a0,
         ])
+        .goes_by_address(&[0x005f_9e00])
+        .goes_by_address(&[0x008d_5300])
         .run()
         .assert_same();
 }
@@ -9192,6 +9215,8 @@ fn execute_place_picked_form() {
             0x0056_8bd0,
             0x0057_5d70,
         ])
+        .goes_by_address(&[0x0048_72e0])
+        .goes_by_address(&[0x004a_3c20, 0x004a_3da0, 0x004a_3eb0])
         .run()
         .assert_same();
 }
@@ -9216,6 +9241,7 @@ fn execute_script_show_inventory_function() {
         6 => prepare_show_inventory_names_forms_without_a_name_slot_text_and_lists_biped_models(e),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0055_d520])
     .run()
     .assert_same();
 }
@@ -9249,6 +9275,7 @@ fn execute_script_play_magic_effect() {
             _ => unreachable!(),
         })
         .goes_by_address(&[0x00a6_d2d0])
+        .goes_by_address(&[0x0055_d520, 0x0068_9920])
         .run()
         .assert_same();
 }
@@ -9294,6 +9321,7 @@ fn execute_place_pick_marker() {
         })
         .goes_by_address(&[0x005d_be60, 0x0046_98a0, 0x0057_5d70])
         .goes_by_address(&[0x00a5_92c0])
+        .goes_by_address(&[0x004a_3c20, 0x004a_3da0, 0x004a_3eb0])
         .run()
         .assert_same();
 }
@@ -9355,6 +9383,7 @@ fn execute_place_at_reference() {
 _=>unreachable!(),
 })
        .goes_by_address(&[0x004b_55c0])
+.goes_by_address(&[0x0048_72e0, 0x004a_3c20, 0x004a_3da0, 0x004a_3eb0, 0x0071_7e50])
 .run().assert_same();
 }
 

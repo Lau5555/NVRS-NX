@@ -476,6 +476,7 @@ trait Common {
 impl Common for Diff {
     fn common(self) -> Diff {
         self.family(&setup::SETUP)
+            .goes_by_address(&[0x0080_0f30])
             .goes_by_address(crate::SCENE_HELPERS)
             .goes_by_address(&[0x00b8_03b0, 0x00b8_b390, 0x00b8_b1e0])
             .goes_by_address(&[
@@ -1223,6 +1224,7 @@ fn setup_world_frame() {
         .goes_by_address(&[0x0054_68f0])
         .goes_by_address(&[0x00a7_4480])
         .goes_by_address(&[0x005f_9ad0, 0x005f_9af0])
+        .goes_by_address(&[0x004e_1bc0])
         .run()
         .assert_same();
 }
@@ -1277,6 +1279,7 @@ fn setup_world_parts() {
         .goes_by_address(&[0x0054_68f0])
         .goes_by_address(&[0x00a7_4480])
         .goes_by_address(&[0x005f_9ad0, 0x005f_9af0])
+        .goes_by_address(&[0x004e_1bc0])
         .run()
         .assert_same();
 }

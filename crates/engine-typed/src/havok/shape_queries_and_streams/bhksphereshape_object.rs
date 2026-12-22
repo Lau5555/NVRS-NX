@@ -29,8 +29,6 @@ const VSLOT_SET_HK_OBJECT: u32 = 0x8c;
 
 const CLASS_RTTI: u32 = 0x0126_8288;
 
-const STRING_ARRAY_SET_SIZE: u32 = 0x0096_ad30;
-
 // Typed from 00ca0780
 pub fn bhk_sphere_shape_create_clone(e: &mut Engine, this: Ptr, process: Ptr) -> Ptr {
     let scope = enter_scope(e);
@@ -127,7 +125,15 @@ pub fn bhk_sphere_shape_get_viewer_strings(e: &mut Engine, this: Ptr, strings: P
     let size = u32::from(e.mem.u16(array + 0xa));
     if size >= u32::from(e.mem.u16(array + 8)) {
         let grow_by = u32::from(e.mem.u16(array + 0xe));
-        e.call(STRING_ARRAY_SET_SIZE, &args![array, grow_by + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(array),
+                crate::word_as(grow_by + size)
+            )
+        );
     }
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), text);

@@ -10,6 +10,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 /// A byte in the exe image (`0126efbc`): non-zero once the product key check has passed.
 const LICENSE_FLAG: u32 = 0x0126_efbc;
@@ -81,14 +82,7 @@ fn query_at(
     code: u32,
     jump_offset: i32,
 ) -> u8 {
-    hkp_mopp_modify_virtual_machine_query_modication_points_recursive(
-        e,
-        Ptr::new(this),
-        Ptr::new(scratch),
-        Ptr::new(state),
-        Ptr::new(code),
-        jump_offset,
-    );
+    e.call(0x00e6_6950, &args![this, scratch, state, code, jump_offset]);
     e.mem.u8(scratch)
 }
 
@@ -518,7 +512,7 @@ pub fn hkp_mopp_modify_virtual_machine_query_aabb(
     let converted = |e: &Engine, at: u32, origin_at: u32| {
         let origin = f64::from(x87_quiet(e.mem.f32(origin_at)));
         let value = f64::from(x87_quiet(e.mem.f32(at)));
-        fistp(((value - origin) * scale) as f32)
+        fistp(((x87_step(value) - origin) * scale).single())
     };
     let lower_x = converted(e, b, m + 0x10).wrapping_sub(1);
     e.mem.set_u32(t + 0x20, lower_x as u32);

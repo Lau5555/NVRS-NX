@@ -10,6 +10,7 @@ use crate::havok::simple_contacts::hkpsimulation_service::release_world_lock;
 use crate::havok::FAMILY;
 use engine_core::prelude::*;
 use engine_core::typed_call;
+use engine_core::x87::x87_step;
 type Vec4 = [f32; 4];
 
 const ABORT_FLAG: u32 = 0x0126_9200;
@@ -43,12 +44,6 @@ impl AgentPass {
         );
     }
 }
-
-const MAP_FIND_KEY: u32 = 0x00cb_18f0;
-
-const MAP_INSERT: u32 = 0x00cb_1870;
-
-const MAP_RESERVE: u32 = 0x00cb_1fe0;
 
 const OUTPUT_INITIAL_FLOAT: u32 = 0x0104_da48;
 
@@ -84,7 +79,7 @@ fn sweep_time_of_impact(e: &mut Engine, pass: AgentPass, body: u32, frame: u32) 
     if smallest_axis < axis_length && f64::from(cosine) < largest_cosine {
         let step = x87_quiet(e.mem.f32(info + 8));
         let saved_step_bits = x87_quiet_bits(e.mem.u32(info + 8));
-        let scaled = crate::native::to_float(f64::from(step) * e.mem.f64(SWEEP_TIME_SCALE));
+        let scaled = (x87_step(f64::from(step)) * e.mem.f64(SWEEP_TIME_SCALE)).single();
         e.mem.set_f32(info + 8, scaled);
         let limits = e.mem.u32(info + 0x60);
         let saved_first_bits = x87_quiet_bits(e.mem.u32(limits + 4));
@@ -93,14 +88,14 @@ fn sweep_time_of_impact(e: &mut Engine, pass: AgentPass, body: u32, frame: u32) 
         let limits = e.mem.u32(info + 0x60);
         e.mem.set_f32(limits + 8, scaled);
 
-        let target = crate::native::to_float(
-            (f64::from(along) - f64::from(scaled) * e.mem.f64(SWEEP_DISTANCE_SCALE))
-                / f64::from(distance),
-        );
+        let target = ((x87_step(f64::from(along))
+            - x87_step(f64::from(scaled)) * e.mem.f64(SWEEP_DISTANCE_SCALE))
+            / f64::from(distance))
+        .single();
         let target = if target > 0.0 { target } else { 0.0 };
         let first_angle = crate::native::to_float(engine_core::typed_call!(crate::havok::FAMILY, 0x00ce_0c40, crate::havok::runtime_helpers::support_90_small_magnitudes_call_the_library_and_large_ones_clamp_object::small_magnitudes_call_the_library_and_large_ones_clamp(e, crate::word_as(cosine)); registers cosine).st0);
         let second_angle = engine_core::typed_call!(crate::havok::FAMILY, 0x00ce_0c40, crate::havok::runtime_helpers::support_90_small_magnitudes_call_the_library_and_large_ones_clamp_object::small_magnitudes_call_the_library_and_large_ones_clamp(e, crate::word_as(target)); registers target).st0;
-        let angle = crate::native::to_float(f64::from(first_angle) - second_angle);
+        let angle = (x87_step(f64::from(first_angle)) - second_angle).single();
         let axis = splat(crate::native::to_float(1.0 / f64::from(axis_length)));
         let axis = mul(axis, swept_axis);
         store_vec(e, frame + 0xb0, axis);
@@ -265,7 +260,7 @@ pub fn collision_pass_calls_the_callback_for_unseen_entries_and_releases_its_sto
         e.mem.set_u32(map + 8, u32::MAX);
         let router = typed_call!(FAMILY, 0x00c8_5750, crate::havok::agents::memory_router(e));
         let allocator = e.mem.u32(router + 0x10);
-        e.call(MAP_RESERVE, &args![map, allocator, count as u32]);
+        engine_core::typed_call!(crate::havok::FAMILY, 0x00cb_1fe0, crate::havok::matrix_and_memory_ops::hkmap_group::hk_map_base_u32_reserve(e,crate::word_as(map),crate::word_as(allocator),crate::word_as(count as u32)));
         let bias_bits = x87_quiet_bits(e.mem.u32(OUTPUT_INITIAL_FLOAT));
         e.mem.set_u32(base + 0x31b0, bias_bits);
         e.mem.set_u32(output + 4, 0);
@@ -278,14 +273,14 @@ pub fn collision_pass_calls_the_callback_for_unseen_entries_and_releases_its_sto
             let body = e.mem.u32(bodies + 4 * index);
             let router = typed_call!(FAMILY, 0x00c8_5750, crate::havok::agents::memory_router(e));
             let allocator = e.mem.u32(router + 0x10);
-            e.call(MAP_INSERT, &args![map, allocator, body + 0x10, 0u32]);
+            engine_core::typed_call!(crate::havok::FAMILY, 0x00cb_1870, crate::havok::matrix_and_memory_ops::hkmap_map_storage::hk_map_base_u32_insert(e,crate::word_as(map),crate::word_as(allocator),crate::word_as(body + 0x10),crate::word_as(0u32)));
             engine_core::typed_call!(crate::havok::FAMILY, 0x00d0_8260, crate::havok::linear_casting::hkplinkedcollidable_dispatch::hkp_linked_collidable_get_collision_entries_sorted(e,crate::word_as(body + 0x10),crate::word_as(list)));
             let mut position = 0u32;
             while (position as i32) < e.mem.i32(list + 4) {
                 let slot = e.mem.u32(list) + position * 8;
                 position += 1;
                 let key = e.mem.u32(slot + 4);
-                let found = e.call(MAP_FIND_KEY, &args![map, key]).i32();
+                let found = engine_core::typed_call!(crate::havok::FAMILY, 0x00cb_18f0, crate::havok::matrix_and_memory_ops::hkmap_group::hk_map_base_u32_find_key(e,crate::word_as(map),crate::word_as(key)); registers map, key).i32();
                 if found <= e.mem.i32(map + 8) {
                     continue;
                 }
@@ -440,9 +435,7 @@ fn add_lanes(a: Vec4, b: Vec4) -> Vec4 {
     zip_with(a, b, |x, y| x + y)
 }
 
-fn sum3(v: Vec4) -> f32 {
-    v[2] + (v[1] + v[0])
-}
+use crate::havok::maths::sum3;
 
 fn splat(value: f32) -> Vec4 {
     [value; 4]

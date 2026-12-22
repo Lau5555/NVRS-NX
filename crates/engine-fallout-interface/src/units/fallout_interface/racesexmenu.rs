@@ -34,6 +34,7 @@
 #[allow(unused_imports)]
 use crate::prelude::*;
 use crate::units::fallout_interface::forenderedmenuracesex::FORenderedMenuRaceSex;
+use engine_core::x87::x87_step;
 
 /// cdecl, one word: the absolute value of a stick axis.
 const ABSOLUTE_VALUE: u32 = 0x0072_fa60;
@@ -2168,7 +2169,7 @@ pub fn race_sex_menu_do_still_down(e: &mut Engine, this: Ptr<RaceSexMenu>, butto
     let base = this.addr();
     let interface = e.call(INTERFACE_SINGLETON, &args![]).u32();
     let x = e.call(POINTER_X, &args![interface]).f32();
-    let delta = (x as f64 - e.mem.f32(base + 0xb8) as f64) as f32;
+    let delta = (x87_step(x as f64) - e.mem.f32(base + 0xb8) as f64).single();
     if delta as f64 == e.global::<f64>(ZERO_DOUBLE) {
         return;
     }
@@ -2190,13 +2191,13 @@ pub fn race_sex_menu_do_still_down(e: &mut Engine, this: Ptr<RaceSexMenu>, butto
                 .call(TILE_GET_CHILD_BY_ID, &args![tile_word, 0x65u32])
                 .u32();
             let width = e.call(GET_FLOAT_TRAIT, &args![child, TRAIT_WIDTH]).f32();
-            let scale = (delta as f64 / width as f64) as f32;
+            let scale = (x87_step(delta as f64) / width as f64).single();
             let span = max.wrapping_sub(min);
             let start = e.mem.i32(base + 0xbc);
             // 7ae314..7ae32b: FILD, FILD, FMUL float, FADDP, FSTP float; here and below each
             // step rounds with the running thread's control word.
             let product = x87_mul(span as f64, x87_m32(scale.to_bits()));
-            let target = x87_add(start as f64, product) as f32;
+            let target = (x87_step(start as f64) + product).single();
             let rounded = e.call(ROUND_TO_STEP, &args![target, 1.0f32]).f32();
             let value = e.call(FTOL, &args![rounded as f64]).i32();
             if e.call(0x007b_3760, &args![Ptr::<()>::new(option), value])
@@ -2220,7 +2221,7 @@ pub fn race_sex_menu_do_still_down(e: &mut Engine, this: Ptr<RaceSexMenu>, butto
         let width: f32 = e.global(ROTATE_WIDTH);
         // 7ae3c0..7ae3cf: FLD float, FDIV float, FMUL double, FSTP float.
         let ratio = x87_div(x87_load32(delta.to_bits()), x87_m32(width.to_bits()));
-        let angle = x87_mul(ratio, e.global::<f64>(TWO_PI_DOUBLE)) as f32;
+        let angle = (x87_step(ratio) * e.global::<f64>(TWO_PI_DOUBLE)).single();
         let moved = e.call(0x007b_1970, &args![this, angle, 0]).u8();
         e.call(0x007a_dc60, &engine_core::args![this, 5u32, moved != 0]);
         let interface = e.call(INTERFACE_SINGLETON, &args![]).u32();
@@ -2402,7 +2403,7 @@ pub fn race_sex_menu_do_idle(e: &mut Engine, this: Ptr<RaceSexMenu>) {
             let moved = x87_mul(elapsed_ms, e.global::<f64>(ZOOM_RATE_DOUBLE));
             e.mem.set_f32(base + 0xcc, x87_add(moved, velocity) as f32);
             let mut step = x87_mul(elapsed_ms, x87_m32(e.mem.u32(base + 0xcc))) as f32;
-            if (target as f64) < rest as f64 + step as f64 {
+            if (target as f64) < (x87_step(rest as f64) + step as f64).value() {
                 step = (target as f64 - rest as f64) as f32;
             }
             let moved = e.call(0x007b_1b60, &args![this, step, 0]).u8();
@@ -2414,7 +2415,7 @@ pub fn race_sex_menu_do_idle(e: &mut Engine, this: Ptr<RaceSexMenu>) {
             let moved = x87_mul(elapsed_ms, e.global::<f64>(ZOOM_RATE_DOUBLE));
             e.mem.set_f32(base + 0xcc, x87_sub(velocity, moved) as f32);
             let mut step = x87_mul(elapsed_ms, x87_m32(e.mem.u32(base + 0xcc))) as f32;
-            if target as f64 > rest as f64 + step as f64 {
+            if target as f64 > (x87_step(rest as f64) + step as f64).value() {
                 step = (target as f64 - rest as f64) as f32;
             }
             let moved = e.call(0x007b_1b60, &args![this, step, 0]).u8();
@@ -2943,7 +2944,7 @@ pub fn race_sex_menu_on_face_slider_change(e: &mut Engine, this: Ptr<RaceSexMenu
             .inline_helper()
             .call(0x007b_3740, &engine_core::args![Ptr::<()>::new(option)])
             .i32();
-        let scaled = (value as f64 / e.global::<f64>(TENTH_DIVISOR)) as f32;
+        let scaled = (x87_step(value as f64) / e.global::<f64>(TENTH_DIVISOR)).single();
         let word = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, option));
         let id = word_at_four(e, option);
         e.call(
@@ -3722,9 +3723,9 @@ pub fn race_sex_menu_rotate_player(
         let zero: f64 = e.global(ZERO_DOUBLE);
         let mut wrapped = (current as f64 - angle as f64) as f32;
         if (wrapped as f64) < zero {
-            wrapped = (wrapped as f64 + two_pi) as f32;
+            wrapped = (x87_step(wrapped as f64) + two_pi).single();
         } else if wrapped as f64 > two_pi {
-            wrapped = (wrapped as f64 - two_pi) as f32;
+            wrapped = (x87_step(wrapped as f64) - two_pi).single();
         }
         if current == wrapped && force as u8 == 0 {
             0
@@ -4204,7 +4205,7 @@ fn property_in_world_range(e: &mut Engine, object: u32, low: i32, high: i32) -> 
 /// through the `NiColorA` constructor `00414430`.
 fn set_property_color(e: &mut Engine, scratch: u32, property: u32, color: u32) {
     let divisor: f64 = e.global(COLOR_DIVISOR);
-    let channel = |value: u32| (value as f64 / divisor) as f32;
+    let channel = |value: u32| (x87_step(value as f64) / divisor).single();
     let red = channel(color & 0xff);
     let green = channel((color & 0xffff) >> 8 & 0xff);
     let blue = channel(color >> 16 & 0xff);
@@ -4800,7 +4801,7 @@ fn place_options_from(e: &mut Engine, list: u32, cursor: u32) {
             let y = e.call(GET_FLOAT_TRAIT, &args![tile, 0xfa2u32]).f32();
             let tile = e.mem.u32(previous);
             let height = e.call(GET_FLOAT_TRAIT, &args![tile, 0xfb0u32]).f32();
-            height as f64 + y as f64
+            (x87_step(height as f64) + y as f64).value()
         } else {
             let trait_id = e
                 .call(ADD_USER_TRAIT, &args![TOP_BOUND_TRAIT_NAME, u32::MAX])
@@ -4866,7 +4867,12 @@ pub fn fn_007b3bb0(
         let number = e.call(GET_FLOAT_TRAIT, &args![tile, 0x1004u32]).f32();
         let id = fistp_truncate(number as f64) as u32;
         let name = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, text));
-        let option = menu_option_list_add_menu_option(e, this, name, LIST_ITEM_TEMPLATE, id, 0);
+        let option = e
+            .call(
+                0x007b_4650,
+                &args![this, name, LIST_ITEM_TEMPLATE, id, 0u32],
+            )
+            .ptr::<MenuOption>();
         e.call(STRING_DESTROY, &args![text]);
         option
     })
@@ -5307,7 +5313,7 @@ pub fn menu_option_list_scroll_by(e: &mut Engine, this: Ptr<MenuOptionList>, del
             let tile = e.mem.u32(option);
             let y = e.call(GET_FLOAT_TRAIT, &args![tile, 0xfa2u32]).f32();
             let step = e.get(this, MenuOptionList::fScrollDelta);
-            let moved = (delta as f64 * step as f64 + y as f64) as f32;
+            let moved = (x87_step(delta as f64) * step as f64 + y as f64).single();
             e.call(SET_FLOAT_TRAIT, &args![tile, 0xfa2u32, moved, 1u32]);
         }
     });
@@ -5704,7 +5710,7 @@ fn slider_release(e: &mut Engine, this: Ptr<RaceSexMenu>, by_race: bool) {
         }
         for index in 0..0x14u32 {
             let list = e.mem.u32(base + 0x28 + 4 * index);
-            menu_option_list_update_current_selection(e, Ptr::new(list));
+            e.call(0x007b_40d0, &args![list]);
         }
         e.call(0x007b_18f0, &args![this, 0x22]);
         e.call(0x007b_18f0, &args![this, 0x23]);

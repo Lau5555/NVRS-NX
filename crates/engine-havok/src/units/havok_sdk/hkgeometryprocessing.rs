@@ -7,6 +7,7 @@
 #[allow(unused_imports)]
 use crate::prelude::*;
 use crate::x87::rsqrt_estimate;
+use engine_core::x87::x87_step;
 
 /// Four `float` lanes of an `xmm` register.
 pub(crate) type Vec4 = [f32; 4];
@@ -417,37 +418,37 @@ impl X87 {
 
     /// `ST(dst) = ST(dst) + ST(src)` (`FADD`).
     pub(crate) fn add(&mut self, dst: usize, src: usize) {
-        let value = self.st(dst) + self.st(src);
+        let value = engine_core::x87::x87_add(self.st(dst), self.st(src));
         self.set(dst, value);
     }
 
     /// `ST(dst) = ST(dst) - ST(src)` (`FSUB`).
     pub(crate) fn sub(&mut self, dst: usize, src: usize) {
-        let value = self.st(dst) - self.st(src);
+        let value = engine_core::x87::x87_sub(self.st(dst), self.st(src));
         self.set(dst, value);
     }
 
     /// `ST(dst) = ST(src) - ST(dst)` (`FSUBR`).
     pub(crate) fn subr(&mut self, dst: usize, src: usize) {
-        let value = self.st(src) - self.st(dst);
+        let value = engine_core::x87::x87_sub(self.st(src), self.st(dst));
         self.set(dst, value);
     }
 
     /// `ST(dst) = ST(dst) * ST(src)` (`FMUL`).
     pub(crate) fn mul(&mut self, dst: usize, src: usize) {
-        let value = self.st(dst) * self.st(src);
+        let value = engine_core::x87::x87_mul(self.st(dst), self.st(src));
         self.set(dst, value);
     }
 
     /// `ST(dst) = ST(dst) / ST(src)` (`FDIV`).
     pub(crate) fn div(&mut self, dst: usize, src: usize) {
-        let value = self.st(dst) / self.st(src);
+        let value = engine_core::x87::x87_div(self.st(dst), self.st(src));
         self.set(dst, value);
     }
 
     /// `ST(dst) = ST(src) / ST(dst)` (`FDIVR`).
     pub(crate) fn divr(&mut self, dst: usize, src: usize) {
-        let value = self.st(src) / self.st(dst);
+        let value = engine_core::x87::x87_div(self.st(src), self.st(dst));
         self.set(dst, value);
     }
 
@@ -489,25 +490,25 @@ impl X87 {
 
     /// `FADD m`: `ST0 = ST0 + operand`.
     pub(crate) fn add_m(&mut self, operand: f64) {
-        let value = self.st(0) + operand;
+        let value = engine_core::x87::x87_add(self.st(0), operand);
         self.set(0, value);
     }
 
     /// `FSUB m`: `ST0 = ST0 - operand`.
     pub(crate) fn sub_m(&mut self, operand: f64) {
-        let value = self.st(0) - operand;
+        let value = engine_core::x87::x87_sub(self.st(0), operand);
         self.set(0, value);
     }
 
     /// `FMUL m`: `ST0 = ST0 * operand`.
     pub(crate) fn mul_m(&mut self, operand: f64) {
-        let value = self.st(0) * operand;
+        let value = engine_core::x87::x87_mul(self.st(0), operand);
         self.set(0, value);
     }
 
     /// `FDIV m`: `ST0 = ST0 / operand`.
     pub(crate) fn div_m(&mut self, operand: f64) {
-        let value = self.st(0) / operand;
+        let value = engine_core::x87::x87_div(self.st(0), operand);
         self.set(0, value);
     }
 
@@ -534,13 +535,13 @@ impl X87 {
 
     /// `FDIVR m`: `ST0 = operand / ST0`.
     pub(crate) fn divr_m(&mut self, operand: f64) {
-        let value = operand / self.st(0);
+        let value = engine_core::x87::x87_div(operand, self.st(0));
         self.set(0, value);
     }
 
     /// `FSUBR m`: `ST0 = operand - ST0`.
     pub(crate) fn subr_m(&mut self, operand: f64) {
-        let value = operand - self.st(0);
+        let value = engine_core::x87::x87_sub(operand, self.st(0));
         self.set(0, value);
     }
 }
@@ -1635,7 +1636,8 @@ pub fn hk_geometry_processing_squared_distance_from_point_to_triangle(
         if barycentric != 0 {
             let zero = e.mem.f32(ZERO_SCALAR);
             let fraction = |e: &Engine, slot: u32| e.mem.f32(base + slot);
-            let complement = |value: f32| x87_to_float(1.0 - float_to_x87(value));
+            let complement =
+                |value: f32| x87_to_float((x87_step(1.0) - float_to_x87(value)).value());
             let weights = match closest {
                 2 => {
                     let t = fraction(e, 0x18);
@@ -1774,7 +1776,10 @@ pub fn fn_00dedf10(
         e.call(SHAPE_PREPARE, &args![shape]);
         e.call(SHAPE_FINISH, &args![shape]);
         let old_size = e.mem.u32(points + 4);
-        if !fn_00dedbb0(e, shape, count as u32, points, seed_state) {
+        if !e
+            .call(0x00de_dbb0, &args![shape, count as u32, points, seed_state])
+            .bool()
+        {
             e.call(SHAPE_DESTRUCTOR, &args![shape]);
             return false;
         }
@@ -1861,7 +1866,10 @@ pub fn fn_00dedf10(
         let mut failed = false;
         for _ in 0..iterations {
             e.mem.set_u32(samples + 4, 0);
-            if !fn_00dedbb0(e, shape, want as u32, samples, seed_state) {
+            if !e
+                .call(0x00de_dbb0, &args![shape, want as u32, samples, seed_state])
+                .bool()
+            {
                 failed = true;
                 break;
             }

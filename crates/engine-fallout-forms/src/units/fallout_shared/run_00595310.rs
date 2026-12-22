@@ -3,6 +3,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 /// The pointer at `011dea3c` (other units name it the player character
 /// pointer; `00595600` calls `00969930`, `00595d10` and slot `0x1f4` on it).
@@ -381,8 +382,10 @@ pub fn fn_00595600(e: &mut Engine, this: Ptr, flag: u8) -> u8 {
         e.mem.set_u8(base + 0x34, busy);
     }
     if e.mem.u8(base + 0x34) != 0 {
-        let delay = f64::from(e.mem.f32(base + 0x7c)) * e.global::<f64>(THOUSAND_01017B70);
-        let until = f64::from(now) + delay;
+        let delay = (x87_step(f64::from(e.mem.f32(base + 0x7c)))
+            * e.global::<f64>(THOUSAND_01017B70))
+        .value();
+        let until = (x87_step(f64::from(now)) + delay).value();
         e.mem.set_u32(base + 0x24, fistp_truncate_low(until));
     }
     if e.mem.u8(base + 0x34) == 0
@@ -469,7 +472,7 @@ pub fn fn_00595d30(e: &mut Engine, this: Ptr) -> bool {
             e.call(0x0059_5f50, &engine_core::args![Ptr::<()>::new(target)])
                 .f32(),
         );
-        let low = (second + first) / two;
+        let low = ((x87_step(second) + first) / two).value();
         let value = e.call(0x0096_6a20, &args![target]).f64();
         if fcom(value, low) & 0x01 != 0 {
             return false;
@@ -483,20 +486,20 @@ pub fn fn_00595d30(e: &mut Engine, this: Ptr) -> bool {
             e.call(0x0059_6030, &engine_core::args![Ptr::<()>::new(target)])
                 .f32(),
         );
-        let high = (fourth + third) / two;
+        let high = ((x87_step(fourth) + third) / two).value();
         fcom(high, value) & 0x01 == 0
     } else {
         if target == 0 {
             return true;
         }
         let scale = e.global::<f64>(SCALE_01034200);
-        let low = f64::from(e.mem.u32(this.addr() + 0x80)) * scale;
+        let low = (x87_step(f64::from(e.mem.u32(this.addr() + 0x80))) * scale).value();
         let value = e.call(0x0096_6a20, &args![target]).f64();
         if fcom(value, low) & 0x01 != 0 {
             return false;
         }
         let value = e.call(0x0096_6a20, &args![target]).f64();
-        let high = f64::from(e.mem.u32(this.addr() + 0x84)) * scale;
+        let high = (x87_step(f64::from(e.mem.u32(this.addr() + 0x84))) * scale).value();
         fcom(high, value) & 0x01 == 0
     }
 }
@@ -522,7 +525,7 @@ fn cached_level(e: &mut Engine, this: Ptr, dirty: u32, index: i32, cache: u32) -
                 &engine_core::args![Ptr::<()>::new(source), index],
             )
             .u8();
-        let level = f64::from(level) / e.global::<f64>(DIVISOR_01034208);
+        let level = (x87_step(f64::from(level)) / e.global::<f64>(DIVISOR_01034208)).value();
         e.set_global(cache, level as f32);
         let flags = e.mem.u32(base + 0x118);
         e.mem.set_u32(base + 0x118, flags & !dirty);

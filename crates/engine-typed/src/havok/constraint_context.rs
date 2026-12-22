@@ -4,6 +4,7 @@ use super::components::{
     component_push_word_with, component_release_array_2, component_release_reference,
 };
 use crate::native::Real;
+use engine_core::x87::x87_step;
 use engine_core::{args, entry, AbiFn, Engine, Ptr};
 
 pub(super) fn component_havok_allocate(e: &mut Engine, size: u32) -> u32 {
@@ -245,7 +246,7 @@ fn component_push_command_pair(e: &mut Engine, kit: Ptr, first: u32, second: u32
     };
 }
 
-fn component_add_to(e: &mut Engine, address: u32, amount: u32) {
+pub(in crate::havok) fn component_add_to(e: &mut Engine, address: u32, amount: u32) {
     let value = e.mem.u32(address);
     e.mem.set_u32(address, value.wrapping_add(amount));
 }
@@ -695,7 +696,8 @@ pub fn bhk_mopp_bv_tree_shape_copy_members(
     });
     let scale = engine_core::x87::x87_quiet_bits(e.mem.u32(process_info + FIELD_10));
     let current = engine_core::x87::x87_quiet_bits(e.mem.u32(info + FIELD_C));
-    let product = f64::from(f32::from_bits(scale)) * f64::from(f32::from_bits(current));
+    let product =
+        (x87_step(f64::from(f32::from_bits(scale))) * f64::from(f32::from_bits(current))).value();
     e.mem
         .set_u32(info + FIELD_C, (crate::native::to_float(product)).to_bits());
     let object = e.mem.u32(info + FIELD_8);
@@ -1107,7 +1109,15 @@ pub fn hk_visual_debugger_write_step(e: &mut Engine, this: Ptr, index: u32, step
             crate::word_as(ARGUMENT)
         )
     );
-    e.call(0x00d6_05d0, &args![archive, 0u32]);
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00d6_05d0,
+        crate::havok::memory_and_packfiles::hkoarchive_callback::writes_the_low_byte(
+            e,
+            crate::word_as(archive),
+            crate::word_as(0u32)
+        )
+    );
     engine_core::typed_call!(
         crate::havok::FAMILY,
         0x00d6_09c0,
@@ -1238,7 +1248,15 @@ pub fn bhk_shape_collection_get_viewer_strings(e: &mut Engine, this: Ptr, string
     let size = u32::from(e.mem.u16(array + FIELD_A));
     if size >= u32::from(e.mem.u16(array + FIELD_8)) {
         let grow_by = u32::from(e.mem.u16(array + FIELD_E));
-        e.call(0x0096_ad30, &args![array, grow_by + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(array),
+                crate::word_as(grow_by + size)
+            )
+        );
     }
     e.with_stack(FRAME_BYTES, |e, slot| {
         e.mem.set_u32(slot.addr(), text);
@@ -1506,7 +1524,15 @@ pub fn bhk_spring_damper_constraint_motor_get_viewer_strings(
     let size = u32::from(e.mem.u16(array + FIELD_A));
     if size >= u32::from(e.mem.u16(array + FIELD_8)) {
         let grow_by = u32::from(e.mem.u16(array + FIELD_E));
-        e.call(0x0096_ad30, &args![array, grow_by + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(array),
+                crate::word_as(grow_by + size)
+            )
+        );
     }
     e.with_stack(FRAME_BYTES, |e, slot| {
         e.mem.set_u32(slot.addr(), text);
@@ -2368,10 +2394,7 @@ pub fn hkpbvtreestreamagent_install_table_and_call(
     match kind {
         1 => {
             let agent = component_allocate_agent(e, ARGUMENT_2);
-            e.call(
-                0x00d4_40f0,
-                &args![agent, body_a, body_b, input, contact_mgr],
-            )
+            engine_core::typed_call!(crate::havok::FAMILY, 0x00d4_40f0, crate::havok::group_index_helpers::support_93_with_no_keys_returns_this_without_checking_dispatch::with_no_keys_returns_this_without_checking(e,crate::word_as(agent),crate::word_as(body_a),crate::word_as(body_b),crate::word_as(input),crate::word_as(contact_mgr)); registers agent, body_a, body_b, input, contact_mgr)
             .u32()
         }
         0 | CASE => {
@@ -2434,10 +2457,7 @@ pub fn hkpbvtreestreamagent_install_table_and_call_2(
     match kind {
         1 => {
             let agent = component_allocate_agent(e, ARGUMENT_2);
-            e.call(
-                0x00d4_40f0,
-                &args![agent, body_b, body_a, input, contact_mgr],
-            );
+            engine_core::typed_call!(crate::havok::FAMILY, 0x00d4_40f0, crate::havok::group_index_helpers::support_93_with_no_keys_returns_this_without_checking_dispatch::with_no_keys_returns_this_without_checking(e,crate::word_as(agent),crate::word_as(body_b),crate::word_as(body_a),crate::word_as(input),crate::word_as(contact_mgr)));
             e.mem.set_u32(agent, RECORD);
             agent
         }
@@ -2692,8 +2712,7 @@ pub fn hkpconvexlistagent_construct(
     let (a1, a2, a3) = (first.addr(), second.addr(), third.addr());
     if fourth == 0 {
         let block = component_allocate_block(e, ARGUMENT);
-        return e
-            .call(0x00d4_40f0, &args![block, a1, a2, a3, 0u32])
+        return engine_core::typed_call!(crate::havok::FAMILY, 0x00d4_40f0, crate::havok::group_index_helpers::support_93_with_no_keys_returns_this_without_checking_dispatch::with_no_keys_returns_this_without_checking(e,crate::word_as(block),crate::word_as(a1),crate::word_as(a2),crate::word_as(a3),crate::word_as(0u32)); registers block, a1, a2, a3, 0u32)
             .ptr::<()>();
     }
     let owner = e.mem.u32(a3 + FIELD_10);
@@ -2711,7 +2730,7 @@ pub fn hkpconvexlistagent_construct(
         }
         1 => {
             let block = component_allocate_block(e, ARGUMENT);
-            e.call(0x00d4_40f0, &args![block, a1, a2, a3, fourth])
+            engine_core::typed_call!(crate::havok::FAMILY, 0x00d4_40f0, crate::havok::group_index_helpers::support_93_with_no_keys_returns_this_without_checking_dispatch::with_no_keys_returns_this_without_checking(e,crate::word_as(block),crate::word_as(a1),crate::word_as(a2),crate::word_as(a3),crate::word_as(fourth)); registers block, a1, a2, a3, fourth)
                 .ptr::<()>()
         }
         CASE => {
@@ -2753,7 +2772,7 @@ pub fn hkpconvexlistagent_construct_2(
     let (a1, a2, a3) = (first.addr(), second.addr(), third.addr());
     if fourth == 0 {
         let block = component_allocate_block(e, ARGUMENT);
-        e.call(0x00d4_40f0, &args![block, a2, a1, a3, 0u32]);
+        engine_core::typed_call!(crate::havok::FAMILY, 0x00d4_40f0, crate::havok::group_index_helpers::support_93_with_no_keys_returns_this_without_checking_dispatch::with_no_keys_returns_this_without_checking(e,crate::word_as(block),crate::word_as(a2),crate::word_as(a1),crate::word_as(a3),crate::word_as(0u32)));
         e.mem.set_u32(block, SIMPLE_AGENT_VTABLE);
         return Ptr::<()>::new(block);
     }
@@ -2773,7 +2792,7 @@ pub fn hkpconvexlistagent_construct_2(
         }
         1 => {
             let block = component_allocate_block(e, ARGUMENT);
-            e.call(0x00d4_40f0, &args![block, a2, a1, a3, fourth]);
+            engine_core::typed_call!(crate::havok::FAMILY, 0x00d4_40f0, crate::havok::group_index_helpers::support_93_with_no_keys_returns_this_without_checking_dispatch::with_no_keys_returns_this_without_checking(e,crate::word_as(block),crate::word_as(a2),crate::word_as(a1),crate::word_as(a3),crate::word_as(fourth)));
             e.mem.set_u32(block, SIMPLE_AGENT_VTABLE);
             Ptr::<()>::new(block)
         }
@@ -2817,8 +2836,7 @@ pub fn hkpconvexlistagent_construct_3(
     let (a1, a2, a3) = (first.addr(), second.addr(), third.addr());
     if fourth == 0 {
         let block = component_allocate_block(e, ARGUMENT);
-        return e
-            .call(0x00d4_40f0, &args![block, a1, a2, a3, 0u32])
+        return engine_core::typed_call!(crate::havok::FAMILY, 0x00d4_40f0, crate::havok::group_index_helpers::support_93_with_no_keys_returns_this_without_checking_dispatch::with_no_keys_returns_this_without_checking(e,crate::word_as(block),crate::word_as(a1),crate::word_as(a2),crate::word_as(a3),crate::word_as(0u32)); registers block, a1, a2, a3, 0u32)
             .ptr::<()>();
     }
     let owner = e.mem.u32(a3 + FIELD_10);
@@ -2836,7 +2854,7 @@ pub fn hkpconvexlistagent_construct_3(
         }
         1 => {
             let block = component_allocate_block(e, ARGUMENT);
-            e.call(0x00d4_40f0, &args![block, a1, a2, a3, fourth])
+            engine_core::typed_call!(crate::havok::FAMILY, 0x00d4_40f0, crate::havok::group_index_helpers::support_93_with_no_keys_returns_this_without_checking_dispatch::with_no_keys_returns_this_without_checking(e,crate::word_as(block),crate::word_as(a1),crate::word_as(a2),crate::word_as(a3),crate::word_as(fourth)); registers block, a1, a2, a3, fourth)
                 .ptr::<()>()
         }
         CASE => {
@@ -2862,7 +2880,7 @@ pub fn hkpconvexlistagent_construct_3(
                 }
                 1 => {
                     let block = component_allocate_block(e, ARGUMENT);
-                    e.call(0x00d4_40f0, &args![block, a2, a1, a3, fourth]);
+                    engine_core::typed_call!(crate::havok::FAMILY, 0x00d4_40f0, crate::havok::group_index_helpers::support_93_with_no_keys_returns_this_without_checking_dispatch::with_no_keys_returns_this_without_checking(e,crate::word_as(block),crate::word_as(a2),crate::word_as(a1),crate::word_as(a3),crate::word_as(fourth)));
                     e.mem.set_u32(block, SIMPLE_AGENT_VTABLE);
                     Ptr::<()>::new(block)
                 }
@@ -3409,7 +3427,7 @@ pub fn hk_class_get_default(e: &mut Engine, this: Ptr, index: i32, writer: Ptr) 
         }
         let member = e.mem.u32(member_slot.addr());
         let default_address = e.mem.u32(default_slot.addr());
-        let size = e.call(0x00d8_6980, &args![member]).u32();
+        let size = engine_core::typed_call!(crate::havok::FAMILY, 0x00d8_6980, crate::havok::class_and_stream_ops::hkclassmember_service::hk_class_member_get_size_in_bytes(e,crate::word_as(member)); registers member).u32();
         e.vcall(writer.addr(), SLOT, &args![default_address, size]);
         0
     })
@@ -3433,7 +3451,8 @@ pub fn sample_stored_height(e: &mut Engine, this: Ptr, x: u32, z: u32) -> f32 {
     let at = samples
         .wrapping_add(entry.wrapping_mul(STRIDE_2))
         .wrapping_add(STEP);
-    let sum = f64::from(e.mem.f32(at)) + f64::from(e.mem.f32(object + FIELD_6C));
+    let sum =
+        (x87_step(f64::from(e.mem.f32(at))) + f64::from(e.mem.f32(object + FIELD_6C))).value();
     crate::native::to_float(sum)
 }
 
@@ -3881,7 +3900,15 @@ pub fn bhk_height_field_shape_get_viewer_strings(e: &mut Engine, this: Ptr, stri
     let capacity = u32::from(e.mem.u16(strings.addr() + FIELD_8));
     if size >= capacity {
         let step = u32::from(e.mem.u16(strings.addr() + FIELD_E));
-        e.call(0x0096_ad30, &args![strings, step + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step + size)
+            )
+        );
     }
     e.with_stack(FRAME_BYTES, |e, slot| {
         e.mem.set_u32(slot.addr(), text);
@@ -4058,7 +4085,7 @@ pub fn hk_free_list_allocator_buf_alloc(e: &mut Engine, this: Ptr, size: Ptr) ->
         } else {
             taken = e.mem.u32(list + FIELD_20);
             if taken >= e.mem.u32(list + FIELD_24) {
-                taken = e.call(0x00dd_7540, &args![list]).u32();
+                taken = engine_core::typed_call!(crate::havok::FAMILY, 0x00dd_7540, crate::havok::command_and_memory_ops::hkfreelist_service::hk_free_list_add_space(e,crate::word_as(list)); registers list).u32();
             } else {
                 let next = e.mem.u32(list + FIELD_4).wrapping_add(taken);
                 e.mem.set_u32(list + FIELD_28, count.wrapping_sub(1));
@@ -4110,7 +4137,7 @@ pub fn hkp_mouse_picking_viewer_consume_command(e: &mut Engine, this: Ptr, comma
                     )
                 );
                 let stream = e.mem.u32(interface + FIELD_8);
-                e.call(0x00dd_8fe0, &args![stream, f + FIELD_10, ARGUMENT, 1u32]);
+                engine_core::typed_call!(crate::havok::FAMILY, 0x00dd_8fe0, crate::havok::geometry_and_allocators::hkiarchive_record::hk_i_archive_read_array_generic(e,crate::word_as(stream),crate::word_as(f + FIELD_10),crate::word_as(ARGUMENT),crate::word_as(1u32)));
                 let stream = e.mem.u32(interface + FIELD_8);
                 let ok = engine_core::typed_call!(
                     crate::havok::FAMILY,

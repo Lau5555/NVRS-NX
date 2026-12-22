@@ -256,8 +256,6 @@ pub fn magic_fog_projectile_delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr
     this
 }
 
-const HIGH_PROCESS_CONSTRUCT: u32 = 0x008d_7510;
-
 /// The `BGSLoadGameBuffer` destructor body on `this`.
 fn load_game_buffer_destruct(e: &mut Engine, this: Ptr) {
     engine_core::typed_call!(
@@ -322,7 +320,12 @@ pub fn magic_projectile_construct(e: &mut Engine, this: Ptr) -> Ptr {
     )
     .addr();
     let process = if memory != 0 {
-        e.call(HIGH_PROCESS_CONSTRUCT, &args![memory]).u32()
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x008d_7510,
+            crate::ai::high_process::high_process_high_process(e, crate::word_as(memory))
+        )
+        .addr()
     } else {
         0
     };
@@ -394,7 +397,6 @@ const LAYER_SETTING_14: u32 = 0x011c_e3e4;
 const LAYER_SETTING_OTHER: u32 = 0x011c_e798;
 const REFERENCE_FLOAT_LIMIT: u32 = 0x011c_f114;
 const IMPULSE_SCALE_SETTING: u32 = 0x011c_e224;
-const NORMALIZE_VECTOR: u32 = 0x0062_aea0;
 
 /// The setting the impulse scale is multiplied by for a collision layer (the exe's jump table
 /// on `layer - 2`).
@@ -501,7 +503,7 @@ pub fn apply_impulse(
             0x004a_3e00,
             crate::dispatch::math::havok_vector(e, crate::word_as(other), crate::word_as(first))
         );
-        e.call(NORMALIZE_VECTOR, &args![vector]);
+        engine_core::typed_call!(crate::env::FAMILY,0x0062_aea0,crate::env::vector::normalize(e,crate::word_as(vector)));
         typed_call!(crate::scripts::FAMILY, 0x005d_bf20, crate::scripts::command_queries::axis_vector(e, crate::word_as(scaled), crate::word_as(scale)));
         engine_core::typed_call!(
             crate::havok::FAMILY,

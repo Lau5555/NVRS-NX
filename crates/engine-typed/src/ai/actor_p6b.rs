@@ -48,6 +48,7 @@ use crate::{
 use engine_core::abi::Ret;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::x87::{x87_mul, x87_store32, x87_sub};
 use engine_core::{args, typed_call, Engine};
 
@@ -991,7 +992,15 @@ pub fn ease_out(e: &mut Engine, this: Ptr) -> u8 {
 // Typed from 008bd5e0
 /// `value` handed to the ragdoll controller's four-word object +0xc0 (`00561500`).
 pub fn set_face_value(e: &mut Engine, this: Ptr, value: u32) {
-    e.call(0x0056_1500, &args![this.addr().wrapping_add(0xc0), value]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0056_1500,
+        crate::cell_refs::object_refr::fn_00561500(
+            e,
+            crate::word_as(this.addr().wrapping_add(0xc0)),
+            crate::word_as(value)
+        )
+    );
 }
 
 // Typed from 008bd610
@@ -1100,9 +1109,29 @@ struct RayFrame {
 /// The ray input reset with its start and end, the actor's collision filter (layer 0x23, the
 /// actor's group) stored in it and a fresh `hkpAllRayHitCollector` attached.
 fn prepare_ray(e: &mut Engine, actor: u32, frame: RayFrame, from: u32, to: u32) {
-    e.call(0x004a_3c20, &args![frame.ray]);
-    e.call(0x004a_3da0, &args![frame.ray, from]);
-    e.call(0x004a_3eb0, &args![frame.ray, to]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3c20,
+        crate::cell_refs::decal_picks::fn_004a3c20(e, crate::word_as(frame.ray))
+    );
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3da0,
+        crate::cell_refs::decal_picks::fn_004a3da0(
+            e,
+            crate::word_as(frame.ray),
+            crate::word_as(from)
+        )
+    );
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3eb0,
+        crate::cell_refs::decal_picks::fn_004a3eb0(
+            e,
+            crate::word_as(frame.ray),
+            crate::word_as(to)
+        )
+    );
     typed_call!(
         dispatch::FAMILY,
         0x008c_71b0,
@@ -1247,13 +1276,21 @@ fn eye_and_heading(
     copy_words(e, start, position, 3);
     let height = setting_float(e, 0x011d_1200);
     let at = start.wrapping_add(8);
-    let raised = narrow(wide(e.mem.f32(at)) + wide(height));
+    let raised = narrow((x87_step(wide(e.mem.f32(at))) + wide(height)).value());
     e.mem.set_f32(at, raised);
     typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, direction));
     typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, matrix));
     let heading = e.vcall(actor, 0x2bc, &args![0u32]).f64();
-    let angle = narrow(heading + wide(heading_offset));
-    e.call(0x004a_0c90, &args![matrix, angle]);
+    let angle = narrow((x87_step(heading) + wide(heading_offset)).value());
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_0c90,
+        crate::cell_refs::bgsdecalmanager::fn_004a0c90(
+            e,
+            crate::word_as(matrix),
+            crate::word_as(angle)
+        )
+    );
     typed_call!(
         crate::cell_refs::FAMILY,
         0x0043_9f50,
@@ -1356,7 +1393,8 @@ pub fn vats_area_free(e: &mut Engine, this: Ptr, _unused: u32, heading_offset: f
             let (object, reference, second) = ray_hit_objects(e, frame.ray, index, result);
             if object != 0 && second != 0 && reference != actor {
                 found = true;
-                distance = narrow(wide(e.mem.f32(result + 0x10)) * wide(length));
+                distance =
+                    narrow((x87_step(wide(e.mem.f32(result + 0x10))) * wide(length)).value());
             }
             index += 1;
         }
@@ -1439,7 +1477,7 @@ pub fn vats_target_visible(e: &mut Engine, this: Ptr, target: Ptr, heading_offse
             }
             let next = step + 1;
             let step_length = setting_float(e, 0x011d_09e8);
-            let reach = narrow(wide(step_length) * f64::from(next));
+            let reach = narrow((x87_step(wide(step_length)) * f64::from(next)).value());
             let ray = typed_call!(
                 pathing::FAMILY,
                 0x004a_3760,
@@ -1481,7 +1519,7 @@ pub fn vats_target_visible(e: &mut Engine, this: Ptr, target: Ptr, heading_offse
                             0x0045_7990,
                             pathing::point::length(e, offset)
                         ));
-                        let scaled = narrow(length * wide(fraction));
+                        let scaled = narrow((x87_step(length) * wide(fraction)).value());
                         if wide(scaled) > e.mem.f64(0x0102_31d8) {
                             blocked = false;
                         }
@@ -1491,7 +1529,7 @@ pub fn vats_target_visible(e: &mut Engine, this: Ptr, target: Ptr, heading_offse
             }
             if !blocked {
                 let step_length = setting_float(e, 0x011d_09e8);
-                visible = narrow(wide(step_length) * f64::from(step + 1));
+                visible = narrow((x87_step(wide(step_length)) * f64::from(step + 1)).value());
             }
             typed_call!(
                 crate::cell_refs::FAMILY,

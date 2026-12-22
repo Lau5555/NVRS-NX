@@ -394,7 +394,7 @@ pub(super) fn list_item(e: &mut Engine, node: u32) -> u32 {
     e.mem.u32(at)
 }
 
-pub(super) fn list_next(e: &mut Engine, node: u32) -> u32 {
+pub(crate) fn list_next(e: &mut Engine, node: u32) -> u32 {
     typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node))
 }
 
@@ -630,10 +630,18 @@ pub fn can_use_idle(e: &mut Engine, this: Ptr, idle: u32) -> bool {
             0x0057_15d0,
             crate::refr_3d::set_3d::tes_object_refr_get_model(e, crate::word_as(this))
         );
-        e.call(0x0060_07f0, &args![model, directory]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0060_07f0,
+            crate::forms::idle_manager::idle_dir_name(
+                e,
+                crate::word_as(model),
+                crate::word_as(directory)
+            )
+        );
         for finder in [0x0060_0560u32, 0x0060_0630] {
             let manager = e.mem.u32(IDLE_MANAGER);
-            let array = e.call(finder, &args![manager, directory]).u32();
+            let array = crate::call_one_of!(e, finder, (manager, directory); (crate::forms::FAMILY, 0x0060_0560, crate::forms::idle_manager::root_idle_array), (crate::forms::FAMILY, 0x0060_0630, crate::forms::idle_manager::loose_idle_array)).u32();
             if array == 0 {
                 continue;
             }
@@ -987,7 +995,11 @@ pub fn restore_fatigue(e: &mut Engine, this: Ptr, amount: f32) {
         0x008b_e7a0,
         actor_p6b::endurance(e, Ptr::new(actor))
     ));
-    let rate = e.call(0x0064_8050, &args![x87_store32(endurance)]).f64();
+    let rate = f64::from(engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0064_8050,
+        crate::forms::scales::endurance_rate(e, f32::from_bits(x87_store32(endurance)))
+    ));
     let restored = x87_store32(x87_mul(rate, x87_m32(amount.to_bits())));
     let fatigue = x87_store32(typed_call!(FAMILY, 0x0089_3500, fatigue(e, this)));
     restore_actor_value(e, actor, 0x16, restored);
@@ -1271,7 +1283,11 @@ fn timed_update_body(e: &mut Engine, frame: u32, this: Ptr, time: f32) {
         return;
     }
     let sound = if base != 0 {
-        e.call(0x005f_92d0, &args![base, 0xau32]).u32()
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x005f_92d0,
+            crate::forms::creature::pick_sound(e, crate::word_as(base), 0xau32)
+        )
     } else {
         0
     };

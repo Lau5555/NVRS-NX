@@ -18,6 +18,7 @@ use crate::{dispatch, extra_data, process};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::x87::x87_quiet_bits;
+use engine_core::x87::x87_step;
 use engine_core::{args, typed_call, Engine};
 
 /// The vtable of the `BSSimpleArray` instance with RTTI name `.?AV?$BSSimpleArray@PAV?$AStarNode@PBVNavMeshInfo@@PAVTESObjectREFR@@@@$0EAA@@`.
@@ -78,7 +79,6 @@ const TASKLET_SLOT: u32 = 0xc;
 const CLAMP: u32 = 0x0053_30e0;
 const DOOR_LOCK_CAN_UNLOCK: u32 = 0x0050_2450;
 const INFO_TEST: u32 = 0x0068_f320;
-const PLUS_4: u32 = 0x0071_7e50;
 const DEALLOCATE: u32 = 0x0040_1030;
 
 /// `1.0f32` as `FSTP dword` stores it.
@@ -574,7 +574,9 @@ fn connection_heuristic(e: &mut Engine, this: u32, mesh: u32) -> u32 {
     if e.mem.u8(this.wrapping_add(SAME_SPACE)) != 0 {
         let length = distance(e, this.wrapping_add(GOAL_LOCATION), mesh.wrapping_add(0x10));
         // FMUL m64; FSTP dword: one operation with the `double`, stored.
-        to_float(length * double_global(e, HEURISTIC_SCALE)).to_bits()
+        (x87_step(length) * double_global(e, HEURISTIC_SCALE))
+            .single()
+            .to_bits()
     } else {
         ONE_BITS
     }
@@ -868,7 +870,11 @@ fn add_door_connection(
                 crate::word_as(destination)
             )
         );
-        let there = e.call(PLUS_4, &args![teleport]).u32();
+        let there = engine_core::typed_call!(
+            engine_core::typed::shared::FAMILY,
+            0x0071_7e50,
+            engine_core::typed::shared::address_plus_4(e, teleport)
+        );
         let first = distance(e, there, from);
         let teleport = engine_core::typed_call!(
             crate::cell_refs::FAMILY,
@@ -878,10 +884,14 @@ fn add_door_connection(
                 crate::word_as(door)
             )
         );
-        let here = e.call(PLUS_4, &args![teleport]).u32();
+        let here = engine_core::typed_call!(
+            engine_core::typed::shared::FAMILY,
+            0x0071_7e50,
+            engine_core::typed::shared::address_plus_4(e, teleport)
+        );
         let second = distance(e, to, here);
         // Every step stores its float and reloads it, so each is one `f32` operation.
-        let mut value = to_float(second + first);
+        let mut value = (x87_step(second) + first).single();
         value *= f32::from_bits(factor);
         value *= to_float(double_global(e, EDGE_SCALE));
         value += f32::from_bits(cost);
@@ -902,7 +912,7 @@ fn add_door_connection(
                     0x006b_9130,
                     super::search::second_float(e, node.cast())
                 );
-                to_float(value + value).to_bits()
+                (x87_step(value) + value).single().to_bits()
             } else {
                 ONE_BITS
             };

@@ -59,9 +59,6 @@ const SCALED_TIME_RESET: u32 = 0x0109_6324;
 const FORMAT_DECIMAL: u32 = 0x0102_0764;
 
 const NI_SPRINTF: u32 = 0x00a3_05b0;
-/// `005e0ba0` (`cdecl`: count): a pointer array of that many elements; `004b0220` (`cdecl`: the
-/// elements): deletes one.
-const POINTER_ARRAY_ALLOCATE: u32 = 0x005e_0ba0;
 /// Base-class functions this class calls (`thiscall`): the constructor, the member copy
 /// (destination, cloning process), `IsEqual`, `RegisterStreamables`, `SaveBinary`, `LinkObject`
 /// and the base destructor.
@@ -625,7 +622,12 @@ pub fn construct(e: &mut Engine, this: Ptr) -> Ptr {
     e.mem.set_u16(object.wrapping_add(TEXTURES_GROW_BY), 1);
     e.mem.set_u16(object.wrapping_add(TEXTURES_SIZE), 0);
     e.mem.set_u16(object.wrapping_add(TEXTURES_ESIZE), 0);
-    let base = e.call(POINTER_ARRAY_ALLOCATE, &args![1u32]).u32();
+    let base = engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x005e_0ba0,
+        crate::cell_refs::biped_anim::fn_005e0ba0(e, crate::word_as(1u32))
+    )
+    .addr();
     e.mem.set_u32(object.wrapping_add(TEXTURES_BASE), base);
     e.mem
         .set_u32(object.wrapping_add(TEXTURES), TEXTURE_OBJECT_ARRAY_VTABLE);

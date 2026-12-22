@@ -51,6 +51,7 @@ use super::{frame, node_is_end, readers, FAMILY};
 use crate::{ai, animation, collision, crt, dispatch, draw, extra_data, forms, pathing};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::x87::{x87_load32, x87_m32, x87_mul, x87_quiet, x87_store32, x87_sub};
 use engine_core::{args, typed_call, Engine};
 
@@ -132,12 +133,8 @@ const MINUS_ONE_FLOAT: u32 = 0x0101_2054;
 const OPERATOR_DELETE: u32 = 0x0040_1030;
 const FIND_REFERENCE_FOR_3D: u32 = 0x0056_f930;
 const NODE_DETACH: u32 = 0x0045_0f90;
-const RETURN_TO_GOOD_POSITION: u32 = 0x0094_dbe0;
-const MODEL_SWITCH: u32 = 0x0095_1a10;
-const VALUE_PART: u32 = 0x0094_c3d0;
 const IS_AIM_GROUP: u32 = 0x005f_2630;
 const ANIMATION_GROUP: u32 = 0x0089_7910;
-const SET_POSITION_Z: u32 = 0x0057_5b70;
 
 /// An `f64` the exe stores as a float (the translation's widened step), rounded once.
 #[inline]
@@ -311,8 +308,10 @@ pub fn age_actions(e: &mut Engine, this: u32) {
         }
         let elapsed = frame_seconds(e);
         let timer = f64::from(e.mem.f32(action.wrapping_add(4)));
-        e.mem
-            .set_f32(action.wrapping_add(4), narrow(timer - elapsed));
+        e.mem.set_f32(
+            action.wrapping_add(4),
+            narrow((x87_step(timer) - elapsed).value()),
+        );
         node = e.mem.u32(node.wrapping_add(4));
     }
 }
@@ -591,7 +590,15 @@ pub fn check_border_region(e: &mut Engine, this: u32) {
     if inside {
         typed_call!(FAMILY, 0x0094_7c90, set_last_good_position(e, this));
     } else {
-        e.call(RETURN_TO_GOOD_POSITION, &args![this, 0u32]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0094_dbe0,
+            crate::ai::player_character_p2::player_character_return_to_last_known_good_position(
+                e,
+                crate::word_as(this),
+                crate::word_as(0u32)
+            )
+        );
     }
 }
 
@@ -657,8 +664,10 @@ pub fn update_player_combat(e: &mut Engine, this: u32, time_step: f32) {
         e.mem.set_f32(timer_at, 0.0);
     } else {
         let timer = e.mem.f32(timer_at);
-        e.mem
-            .set_f32(timer_at, narrow(f64::from(timer) + f64::from(time_step)));
+        e.mem.set_f32(
+            timer_at,
+            narrow((x87_step(f64::from(timer)) + f64::from(time_step)).value()),
+        );
     }
     let manager = e.mem.u32(COMBAT_MANAGER);
     let target = e.mem.u32(PLAYER_SINGLETON);
@@ -711,7 +720,8 @@ pub fn greet_timer(e: &mut Engine, this: u32) {
         let seconds = frame_seconds(e);
         let at = this.wrapping_add(F_GREET_TIMER);
         let timer = e.mem.f32(at);
-        e.mem.set_f32(at, narrow(seconds + f64::from(timer)));
+        e.mem
+            .set_f32(at, narrow((x87_step(seconds) + f64::from(timer)).value()));
     }
 }
 
@@ -824,7 +834,15 @@ pub fn set_first_person(e: &mut Engine, this: u32, first_person: u8) -> bool {
             e.mem.set_u32(CAMERA_POSITION_COPY + 4 * word, value);
         }
         let hide = u32::from(e.mem.u8(want_at) == 0);
-        e.call(MODEL_SWITCH, &args![this, hide]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0095_1a10,
+            crate::ai::player_character_p2::fn_00951a10(
+                e,
+                crate::word_as(this),
+                crate::word_as(hide)
+            )
+        );
         applied = true;
     }
     if !applied && e.mem.u8(VANITY_ACTIVE) == 0 {
@@ -843,7 +861,15 @@ pub fn set_first_person(e: &mut Engine, this: u32, first_person: u8) -> bool {
     if changed && e.mem.u8(CAMERA_SWITCH_A) != 0 && e.mem.u8(CAMERA_SWITCH_B) != 0 {
         let wanted = e.mem.u8(want_at);
         e.mem.set_u8(this.wrapping_add(F_THIRD_PERSON), wanted);
-        e.call(MODEL_SWITCH, &args![this, 1u32]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0095_1a10,
+            crate::ai::player_character_p2::fn_00951a10(
+                e,
+                crate::word_as(this),
+                crate::word_as(1u32)
+            )
+        );
     }
     changed
 }
@@ -887,7 +913,17 @@ pub fn actor_value_sum(e: &mut Engine, this: u32, actor_value: u32) -> i32 {
     }
     let mut sum = e.vcall(this, 0, &args![actor_value]).u32();
     for kind in 0..3u32 {
-        let part = e.call(VALUE_PART, &args![player, kind, actor_value]).f64();
+        let part = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0094_c3d0,
+            crate::ai::player_character::fn_0094c3d0(
+                e,
+                crate::word_as(player),
+                crate::word_as(kind),
+                crate::word_as(actor_value)
+            )
+        ))
+        .f64();
         let whole = typed_call!(crt::FAMILY, 0x00ec_62c0, crt::math::ftol2_sse(e, part));
         sum = sum.wrapping_add(crt::low_word(whole));
     }
@@ -1258,7 +1294,15 @@ fn animation_movement(e: &mut Engine, this: u32, anim: u32, player: u32) {
         let offset = f32::from_bits(x87_store32(x87_sub(x87_m32(z.to_bits()), product)));
         let position = e.vcall(this, 0x1f4, &args![]).u32();
         let height = e.mem.f32(position.wrapping_add(8));
-        let new_height = narrow(f64::from(height) - f64::from(offset));
-        e.call(SET_POSITION_Z, &args![this, new_height]);
+        let new_height = narrow((x87_step(f64::from(height)) - f64::from(offset)).value());
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0057_5b70,
+            crate::cell_refs::object_refr_p4::tes_object_refr_set_location_on_reference_z(
+                e,
+                crate::word_as(this),
+                crate::word_as(new_height)
+            )
+        );
     }
 }

@@ -24,6 +24,7 @@ use super::playercharacter::*;
 #[allow(unused_imports)]
 use crate::prelude::*;
 use crate::units::crt::glue::alloca16_esp;
+use engine_core::x87::x87_step;
 
 /// `PlayerCharacter::pSingleton`: the global holding the player's pointer.
 const PLAYER_CHARACTER: u32 = 0x011d_ea3c;
@@ -282,7 +283,7 @@ pub fn player_character_add_eat_drink_item(
     let kind = e.vcall(item.addr(), 0x18, &args![]).u32();
     if kind == 7 {
         let limit = 100;
-        if fn_0095d160(e, this) < limit {
+        if e.call(0x0095_d160, &args![this]).i32() < limit {
             let list = e.get(this, PlayerCharacter::EatDrinkItems);
             e.with_stack(4, |e, slot| {
                 e.mem.set_u32(slot.addr(), item.addr());
@@ -415,7 +416,10 @@ pub fn fn_0095d3f0(
     stack_all: u8,
 ) -> u8 {
     if item.addr() != 0 && e.call(GET_BYTE_AT_384, &args![item]).bool() {
-        return u8::from(fn_0095d450(e, this, item, mode, flag, stack_all));
+        return u8::from(
+            e.call(0x0095_d450, &args![this, item, mode, flag, stack_all])
+                .bool(),
+        );
     }
     e.vcall(this.addr(), 0x3e8, &args![item, mode, flag]).u8()
 }
@@ -860,8 +864,8 @@ pub fn fn_0095de30(e: &mut Engine, this: Ptr<PlayerCharacter>, delta: f32) {
     if e.mem.u8(enabled) == 0 {
         return;
     }
-    let held = process_slot(e, this, 0x148, &args![]);
-    let held_object = if held != 0 {
+    let held_object = if process_slot(e, this, 0x148, &args![]) != 0 {
+        let held = process_slot(e, this, 0x148, &args![]);
         typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, held))
     } else {
         0
@@ -913,7 +917,7 @@ pub fn fn_0095de30(e: &mut Engine, this: Ptr<PlayerCharacter>, delta: f32) {
     let mut world_target = default_world;
     let mut first_person_target = default_first_person;
     let step_scale: f64 = e.global(DOUBLE_30);
-    let step = ((delta as f64 * step_scale) / divisor as f64) as f32;
+    let step = ((x87_step(delta as f64) * step_scale) / divisor as f64).single();
 
     let zoom_limit: f64 = e.global(DOUBLE_5);
     if e.call(ACTOR_GET_IRON_SIGHTS, &args![this]).bool() && zoom as f64 > zoom_limit {
@@ -930,8 +934,9 @@ pub fn fn_0095de30(e: &mut Engine, this: Ptr<PlayerCharacter>, delta: f32) {
                 == 4;
         if !(state_is_9 || state_is_x11) || camera_state_4 {
             world_target = zoom;
-            first_person_target =
-                ((zoom as f64 / default_world as f64) * default_first_person as f64) as f32;
+            first_person_target = ((x87_step(zoom as f64) / default_world as f64)
+                * default_first_person as f64)
+                .single();
         }
     }
 
@@ -969,7 +974,7 @@ pub fn fn_0095de30(e: &mut Engine, this: Ptr<PlayerCharacter>, delta: f32) {
         });
         let node_scale = e.call(READ_FLOAT_AT_C, &args![node_data]).f32();
         let multiplier = e.call(SETTING_FLOAT_VALUE, &args![SETTING_011E0B84]).f32();
-        let phase = ((multiplier as f64 * node_scale as f64) / length as f64) as f32;
+        let phase = ((x87_step(multiplier as f64) * node_scale as f64) / length as f64).single();
         let near = setting_float(e, SETTING_011CE5A0);
         let far = setting_float(e, SETTING_011CE344);
         let spread = (near as f64 - far as f64) as f32;
@@ -979,7 +984,7 @@ pub fn fn_0095de30(e: &mut Engine, this: Ptr<PlayerCharacter>, delta: f32) {
             ratio = 1.0;
         }
         let base = setting_float(e, SETTING_011CE344);
-        let blend = (spread as f64 * ratio as f64 + base as f64) as f32;
+        let blend = (x87_step(spread as f64) * ratio as f64 + base as f64).single();
         let wave = e.call(FLOAT_FUNCTION_005DC330, &args![phase]).f32();
         world_target = (wave as f64 * blend as f64) as f32;
         let floor = setting_float(e, SETTING_011CEA44);
@@ -1750,7 +1755,10 @@ pub fn fn_0095f6c0(e: &mut Engine, this: Ptr<PlayerCharacter>, delta: f32) {
         return;
     }
     let distance: f32 = e.global(F32_CONSTANT_01013974);
-    player_character_create_mouse_spring(e, this, Ptr::new(target), 1, distance);
+    e.call(
+        0x0095_f930,
+        &args![this, Ptr::<()>::new(target), 1u32, distance],
+    );
     if typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, spring_slot)) != 0 {
         e.vcall(target, 0x48, &args![4u32]);
     }
@@ -2055,7 +2063,7 @@ fn create_mouse_spring_in_frame(
         let radius = e.call(FUNCTION_00C6E280, &args![controller]).f32();
         let scaled = e.call(FUNCTION_004587D0, &args![radius]).f32();
         let margin: f64 = e.global(DOUBLE_5);
-        let limit = (scaled as f64 + margin) as f32;
+        let limit = (x87_step(scaled as f64) + margin).single();
         let reach = e.get(this, PlayerCharacter::fGrabDistance);
         if limit > reach {
             e.set(this, PlayerCharacter::fGrabDistance, limit);
@@ -2119,18 +2127,18 @@ fn create_mouse_spring_in_frame(
             }
             if still_matches {
                 let k: f64 = e.global(F64_CONSTANT_0101FFA0);
-                damping_scale = (damping_scale as f64 * k) as f32;
+                damping_scale = (x87_step(damping_scale as f64) * k).single();
                 let k: f64 = e.global(F64_CONSTANT_01018A90);
-                stiffness_scale = (stiffness_scale as f64 * k) as f32;
+                stiffness_scale = (x87_step(stiffness_scale as f64) * k).single();
             }
         } else {
             let scratch = f.at(0xffff_fdb4);
             let kind_object = e.call(FUNCTION_0043B4F0, &args![body, scratch]).u32();
             if e.call(FUNCTION_0043B4D0, &args![kind_object]).i32() == 0xe {
                 let k: f64 = e.global(F64_CONSTANT_0101FFA0);
-                damping_scale = (damping_scale as f64 * k) as f32;
+                damping_scale = (x87_step(damping_scale as f64) * k).single();
                 let k: f64 = e.global(DOUBLE_HALF);
-                stiffness_scale = (stiffness_scale as f64 * k) as f32;
+                stiffness_scale = (x87_step(stiffness_scale as f64) * k).single();
             }
         }
         let value = setting_float(e, SETTING_011D0358);
@@ -2309,7 +2317,10 @@ pub fn player_character_update_drop_spring(
             let factor = setting_float(e, SETTING_011D0628);
             let distance = (factor as f64 * scale as f64) as f32;
             let grabbed = e.get(this, PlayerCharacter::pGrabbedObject);
-            player_character_create_mouse_spring(e, this, grabbed.cast(), 2, distance);
+            e.call(
+                0x0095_f930,
+                &args![this, grabbed.cast::<()>(), 2u32, distance],
+            );
         }
         if typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, spring_slot)) != 0 {
             let query = |e: &mut Engine, state: u32| {
@@ -2694,7 +2705,7 @@ pub fn fn_00961e30(e: &mut Engine, this: Ptr<PlayerCharacter>, enable: u8) -> u8
         let eye_height = f64::from(e.get(this, PlayerCharacter::fEyeHeight));
         let height = f64::from(e.mem.f32(camera + 8));
         e.mem
-            .set_f32(camera + 8, (scale * eye_height + height) as f32);
+            .set_f32(camera + 8, (x87_step(scale) * eye_height + height).single());
         let extra = e.call(ADD_24_TO_ADDRESS, &args![this]).u32();
         let heading = e.mem.f32(extra + 8);
         e.set(this, PlayerCharacter::fUFOCameraHeading, heading);
@@ -3222,7 +3233,7 @@ pub fn fn_00962950(e: &mut Engine, this: Ptr<PlayerCharacter>, target: u32) -> b
         let player = e.global::<u32>(PLAYER_CHARACTER);
         let height = e.call(ACTOR_GET_HEIGHT, &args![player]).f64();
         let scale: f64 = e.global(HEIGHT_SCALE_010290B0);
-        let raised = height * scale + f64::from(e.mem.f32(origin + 8));
+        let raised = (x87_step(height) * scale + f64::from(e.mem.f32(origin + 8))).value();
         e.mem.set_f32(origin + 8, raised as f32);
         e.call(FUNCTION_00705FC0, &args![picker, target]);
         let mut found = pick_blocks(e, picker, origin, direction, scratch);
@@ -3425,14 +3436,15 @@ fn add_gun_wobble(e: &mut Engine, this: Ptr<PlayerCharacter>, frame: u32) {
                 (AIM_GLOBAL_Y, frame + WOBBLE_OFFSET_Y),
             ] {
                 let current = e.global::<f32>(global);
-                let difference = f64::from(current) - f64::from(e.mem.f32(offset));
+                let difference =
+                    (x87_step(f64::from(current)) - f64::from(e.mem.f32(offset))).value();
                 let frame_time = e.call(READ_FLOAT_AT_C, &args![FRAME_TIME_OBJECT]).f64();
-                let weighted = frame_time * difference;
+                let weighted = (x87_step(frame_time) * difference).value();
                 let rate = e.call(SETTING_FLOAT, &args![AIM_SMOOTHING_SETTING]).u32();
                 let rate = e.mem.f32(rate);
                 e.set_global(
                     global,
-                    (f64::from(current) - f64::from(rate) * weighted) as f32,
+                    (x87_step(f64::from(current)) - x87_step(f64::from(rate)) * weighted).single(),
                 );
             }
             let x = e.global::<f32>(AIM_GLOBAL_X);
@@ -3466,7 +3478,7 @@ fn add_gun_wobble(e: &mut Engine, this: Ptr<PlayerCharacter>, frame: u32) {
             let delta = (f64::from(scale) - f64::from(target)) as f32;
             let rate = e.call(SETTING_FLOAT, &args![WOBBLE_STEP_SETTING]).u32();
             let frame_time = e.call(READ_FLOAT_AT_C, &args![FRAME_TIME_OBJECT]).f64();
-            let step = (frame_time * f64::from(e.mem.f32(rate))) as f32;
+            let step = (x87_step(frame_time) * f64::from(e.mem.f32(rate))).single();
             if delta != 0.0 {
                 let magnitude = e.call(FLOAT_FUNCTION_00408840, &args![delta]).f64();
                 let current: f32 = e.global(WOBBLE_SCALE_GLOBAL);
@@ -3830,7 +3842,8 @@ pub fn fn_00963bf0(e: &mut Engine, this: Ptr<PlayerCharacter>) {
         }
         let elapsed = e.call(READ_FLOAT_AT_C, &args![FRAME_TIME_OBJECT]).f64();
         let timer = f64::from(e.mem.f32(action + 4));
-        e.mem.set_f32(action + 4, (timer - elapsed) as f32);
+        e.mem
+            .set_f32(action + 4, (x87_step(timer) - elapsed).single());
         node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
     }
 }
@@ -4420,7 +4433,7 @@ fn drop_position_in_frame(
     let zero: f64 = e.global(ZERO_DOUBLE);
 
     let bound = e.call(GET_BOUND_SIZE_0050EBF0, &args![object]).f32();
-    let object_size = (bound as f64 * two) as f32;
+    let object_size = (x87_step(bound as f64) * two).single();
     let controller = e.call(GET_CHAR_CONTROLLER, &args![player]).u32();
     let radius = e.call(FUNCTION_00C6E280, &args![controller]).f32();
     let radius_scaled = e.call(FUNCTION_004587D0, &args![radius]).f32();
@@ -4442,7 +4455,7 @@ fn drop_position_in_frame(
     if rotate != 0 {
         let angle = e.get(this, PlayerCharacter::fDropAngleMod);
         if angle as f64 != zero {
-            let step = ((object_size as f64 * half) / reach as f64) as f32;
+            let step = ((x87_step(object_size as f64) * half) / reach as f64).single();
             let limited = e.call(FUNCTION_0040EBD0, &args![1.0f32, step]).f32();
             let change = e.call(FUNCTION_004B5510, &args![limited]).f32();
             let angle = e.get(this, PlayerCharacter::fDropAngleMod);
@@ -4455,7 +4468,7 @@ fn drop_position_in_frame(
         let angle = e.get(this, PlayerCharacter::fDropAngleMod);
         e.call(FUNCTION_004A0C90, &args![rotation, angle]);
         e.set(this, PlayerCharacter::fLastDropAngleMod, angle);
-        let step = ((object_size as f64 * half) / reach as f64) as f32;
+        let step = ((x87_step(object_size as f64) * half) / reach as f64).single();
         let limited = e.call(FUNCTION_0040EBD0, &args![1.0f32, step]).f32();
         let change = e.call(FUNCTION_004B5510, &args![limited]).f32();
         let angle = e.get(this, PlayerCharacter::fDropAngleMod);
@@ -4469,7 +4482,7 @@ fn drop_position_in_frame(
             e.set(
                 this,
                 PlayerCharacter::fDropAngleMod,
-                (angle as f64 - full_turn) as f32,
+                (x87_step(angle as f64) - full_turn).single(),
             );
         }
     } else {
@@ -4489,7 +4502,8 @@ fn drop_position_in_frame(
         if attempt != 0 {
             e.mem.set_f32(f.at(neg(0x80)), 0.0);
             e.call(FUNCTION_004A0C10, &args![direction]);
-            let share = ((attempt - 1) as f64 * (full_turn / steps as f64)) as f32;
+            let share =
+                (x87_step((attempt - 1) as f64) * (x87_step(full_turn) / steps as f64)).single();
             let partial = f.at(0xffff_ff4c);
             typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, partial));
             e.call(FUNCTION_004A0C90, &args![partial, share]);
@@ -4530,12 +4544,13 @@ fn drop_position_in_frame(
             .call(OBJECT_FUNCTION_004543C0, &args![player_loaded])
             .u32();
         if e.vcall(held, 0xc8, &args![ray]).bool() {
-            let sum = reach as f64 + object_size as f64;
+            let sum = (x87_step(reach as f64) + object_size as f64).value();
             let list = e.call(IDENTITY_00460140, &args![collector]).u32();
             let first_hit = e.call(HIT_COLLECTOR_GET_004A46B0, &args![list, 0u32]).u32();
             let fraction = e.mem.f32(first_hit + 0x10);
-            let hit_distance = (fraction as f64 * sum) as f32;
-            let pulled_back = (hit_distance as f64 - object_size as f64 / two) as f32;
+            let hit_distance = (x87_step(fraction as f64) * sum).single();
+            let pulled_back =
+                (x87_step(hit_distance as f64) - x87_step(object_size as f64) / two).single();
             e.call(FUNCTION_00439180, &args![direction, pulled_back]);
             let position = e
                 .call(
@@ -4553,13 +4568,13 @@ fn drop_position_in_frame(
                 leaf::point3_new(e, horizontal, x, y, 0.0f32)
             );
             let length = e.call(FUNCTION_00457990, &args![horizontal]).f32();
-            let margin = length as f64 - object_size as f64 / two;
+            let margin = (x87_step(length as f64) - x87_step(object_size as f64) / two).value();
             let margin = (margin) as f32;
-            if margin as f64 - radius_scaled as f64 > zero {
+            if (x87_step(margin as f64) - radius_scaled as f64).value() > zero {
                 spot_found = true;
             }
         } else {
-            let beyond = (object_size as f64 / two + reach as f64) as f32;
+            let beyond = (x87_step(object_size as f64) / two + reach as f64).single();
             e.call(FUNCTION_00439180, &args![direction, beyond]);
             let position = e
                 .call(
@@ -4573,7 +4588,7 @@ fn drop_position_in_frame(
         if spot_found {
             let block = e.call(ALLOCATE_00AA13E0, &args![0x14u32]).u32();
             let shape = if block != 0 {
-                let sphere_radius = (object_size as f64 / two) as f32;
+                let sphere_radius = (x87_step(object_size as f64) / two).single();
                 e.call(SPHERE_SHAPE_NEW, &args![block, sphere_radius, 1u32])
                     .u32()
             } else {
@@ -4628,7 +4643,7 @@ fn drop_position_in_frame(
     }
 
     if !found && search != 0 {
-        let share = (object_size as f64 / two) as f32;
+        let share = (x87_step(object_size as f64) / two).single();
         let ground: f32 = e.global(F32_CONSTANT_0101E6EC);
         let raise = e.call(FUNCTION_0040EBD0, &args![ground, share]).f32();
         let position = e.call(FUNCTION_00436AA0, &args![this]).u32();
@@ -6207,9 +6222,9 @@ fn approach_image_space(
     limit: f32,
 ) -> f32 {
     let rate = setting_float(e, rate_setting);
-    let per_second = 1.0 / f64::from(rate);
+    let per_second = (x87_step(1.0) / f64::from(rate)).value();
     let frame = e.call(READ_FLOAT_AT_C, &args![FRAME_TIME_OBJECT]).f32();
-    let step = (f64::from(frame) * per_second) as f32;
+    let step = (x87_step(f64::from(frame)) * per_second).single();
     let moved = if current < target {
         (f64::from(current) + f64::from(step)) as f32
     } else {
@@ -7028,8 +7043,10 @@ fn update_auto_aim_actor_in_frame(e: &mut Engine, f: Frame, this: Ptr<PlayerChar
             .u32();
         let length = e.call(VECTOR_LENGTH, &args![between]).f32();
         let pad: f64 = e.global(AIM_DISTANCE_PAD_0102E430);
-        e.mem
-            .set_f32(f.at(0xffff_fc90), (f64::from(length) + pad) as f32);
+        e.mem.set_f32(
+            f.at(0xffff_fc90),
+            (x87_step(f64::from(length)) + pad).single(),
+        );
         typed_call!(
             leaf::FAMILY,
             0x0068_15c0,
@@ -7196,11 +7213,11 @@ fn wrap_angle(e: &mut Engine, angle: f32) -> f32 {
     let turn: f64 = e.global(TWO_PI_DOUBLE);
     let mut angle = angle;
     while f64::from(angle) < low {
-        angle = (f64::from(angle) + turn) as f32;
+        angle = (x87_step(f64::from(angle)) + turn).single();
     }
     let high: f64 = e.global(PI_DOUBLE);
     while f64::from(angle) > high {
-        angle = (f64::from(angle) - turn) as f32;
+        angle = (x87_step(f64::from(angle)) - turn).single();
     }
     angle
 }
@@ -7478,17 +7495,20 @@ fn aim_offsets_in_frame(
             let upper = setting_float(e, SETTING_011CF438);
             let lower = setting_float(e, SETTING_011CF0BC);
             let random = e.call(FUNCTION_00476B70, &args![lower, upper]).f64();
-            let radius = (random * f64::from(radius)) as f32;
+            let radius = (x87_step(random) * f64::from(radius)).single();
             let length = e.call(VECTOR_LENGTH, &args![vec_v]).f32();
-            let squares = (f64::from(radius) * f64::from(radius)
-                + f64::from(length) * f64::from(length)) as f32;
+            let squares = (x87_step(f64::from(radius)) * f64::from(radius)
+                + x87_step(f64::from(length)) * f64::from(length))
+            .single();
             let hypotenuse = e.call(FUNCTION_004579E0, &args![squares]).f32();
             let tau: f32 = e.global(TWO_PI_FLOAT);
             let angle = e.call(FUNCTION_00476B70, &args![0.0f32, tau]).f32();
             let cosine = e.call(FUNCTION_004E4470, &args![angle]).f64();
-            jitter_heading = (cosine * (f64::from(radius) / f64::from(hypotenuse))) as f32;
+            jitter_heading =
+                (x87_step(cosine) * (x87_step(f64::from(radius)) / f64::from(hypotenuse))).single();
             let sine = e.call(FUNCTION_004E44B0, &args![angle]).f64();
-            jitter_pitch = (sine * (f64::from(radius) / f64::from(hypotenuse))) as f32;
+            jitter_pitch =
+                (x87_step(sine) * (x87_step(f64::from(radius)) / f64::from(hypotenuse))).single();
         }
     } else {
         let targeted = e.call(0x0096_3730, &args![this]).u32();
@@ -7573,7 +7593,7 @@ fn aim_offsets_in_frame(
                 heading_raw = e.call(FUNCTION_004B1460, &args![ratio]).f32();
                 let reference = aim_pitch(e, actor, vec_v);
                 let current = e.mem.f32(pitch_out);
-                pitch_raw = (-reference - f64::from(current)) as f32;
+                pitch_raw = (-x87_step(reference) - f64::from(current)).single();
             }
         } else {
             if use_angles {
@@ -7627,7 +7647,7 @@ fn aim_offsets_in_frame(
         setting_float(e, SETTING_011CFAF8)
     };
     let degrees: f64 = e.global(DEGREES_TO_RADIANS);
-    limit = (f64::from(limit) * degrees) as f32;
+    limit = (x87_step(f64::from(limit)) * degrees).single();
     heading_delta = clamp_symmetric(heading_delta, limit);
     pitch_delta = clamp_symmetric(pitch_delta, limit);
     let weapon = current_weapon(e, this);
@@ -7646,10 +7666,10 @@ fn aim_offsets_in_frame(
                 &args![WOBBLE_RESULT_MATRIX, 1u32, column],
             );
             let angle = e.call(FUNCTION_004B13C0, &args![column]).f64();
-            heading_delta = (angle + f64::from(heading_delta)) as f32;
+            heading_delta = (x87_step(angle) + f64::from(heading_delta)).single();
             let z = e.mem.f32(f.at(0xffff_ff00));
             let arc = e.call(FUNCTION_004B5530, &args![z]).f64();
-            pitch_delta = (-arc + f64::from(pitch_delta)) as f32;
+            pitch_delta = (-x87_step(arc) + f64::from(pitch_delta)).single();
             let heading_extra = if actor != 0 {
                 e.call(0x0096_6a20, &args![actor]).f32()
             } else {
@@ -7676,22 +7696,25 @@ fn aim_offsets_in_frame(
                     0.0
                 };
                 let spread = setting_float(e, SETTING_011CF9B0);
-                heading_delta = (f64::from(spread) * f64::from(heading_extra)
-                    + f64::from(heading_delta)) as f32;
+                heading_delta = (x87_step(f64::from(spread)) * f64::from(heading_extra)
+                    + f64::from(heading_delta))
+                .single();
                 let pitch_extra = if actor != 0 {
                     e.call(FUNCTION_004E4600, &args![actor]).f32()
                 } else {
                     0.0
                 };
                 let spread = setting_float(e, SETTING_011CF9B0);
-                pitch_delta =
-                    (f64::from(spread) * f64::from(pitch_extra) + f64::from(pitch_delta)) as f32;
+                pitch_delta = (x87_step(f64::from(spread)) * f64::from(pitch_extra)
+                    + f64::from(pitch_delta))
+                .single();
             }
         }
     }
     if in_vats_target && e.mem.u8(vats_action + 4) == 0 {
         let degrees: f64 = e.global(DEGREES_TO_RADIANS);
-        let jitter_limit = (f64::from(setting_float(e, SETTING_011CFD10)) * degrees) as f32;
+        let jitter_limit =
+            (x87_step(f64::from(setting_float(e, SETTING_011CFD10))) * degrees).single();
         jitter_heading = clamp_symmetric(jitter_heading, jitter_limit);
         jitter_pitch = clamp_symmetric(jitter_pitch, jitter_limit);
         heading_delta = (f64::from(heading_delta) + f64::from(jitter_heading)) as f32;
@@ -7726,10 +7749,10 @@ fn find_clear_shot(e: &mut Engine, f: Frame, actor: u32, vats_action: u32) {
     let player = e.global::<u32>(PLAYER_CHARACTER);
     let length = e.call(VECTOR_LENGTH, &args![vec_v]).f64();
     let scale = e.call(0x0096_6a40, &args![]).f32();
-    let scaled = (f64::from(scale) * length) as f32;
+    let scaled = (x87_step(f64::from(scale)) * length).single();
     let start = e.call(FUNCTION_004019B0, &args![scaled]).f32();
     let reach = e.call(0x0096_69c0, &args![actor]).f32();
-    let end = (f64::from(reach) * e.global::<f64>(SCALE_ONE_AND_A_QUARTER)) as f32;
+    let end = (x87_step(f64::from(reach)) * e.global::<f64>(SCALE_ONE_AND_A_QUARTER)).single();
     let mut found = 0.0f32;
     let mut pass = 1i32;
     while f64::from(found) == 0.0 && pass < 2 {
@@ -7737,7 +7760,8 @@ fn find_clear_shot(e: &mut Engine, f: Frame, actor: u32, vats_action: u32) {
         while f64::from(found) == 0.0 && end >= step {
             let lift: f64 = e.global(AIM_LIFT);
             let z = e.mem.f32(vec_v + 8);
-            e.mem.set_f32(vec_v + 8, (f64::from(z) + lift) as f32);
+            e.mem
+                .set_f32(vec_v + 8, (x87_step(f64::from(z)) + lift).single());
             let multiplier = e.call(0x0096_6a40, &args![]).f32();
             let zero = [
                 e.mem.u32(ZERO_VECTOR),
@@ -7792,13 +7816,14 @@ fn find_clear_shot(e: &mut Engine, f: Frame, actor: u32, vats_action: u32) {
                 found = (f64::from(step) / f64::from(reach)) as f32;
             }
             let fraction: f64 = e.global(STEP_FRACTION);
-            step = ((f64::from(end) - f64::from(start)) * fraction + f64::from(step)) as f32;
+            step = ((x87_step(f64::from(end)) - f64::from(start)) * fraction + f64::from(step))
+                .single();
         }
         pass += 1;
     }
     if f64::from(found) != 0.0 {
         let distance = e.call(READ_FLOAT_AT_D0, &args![actor]).f64();
-        let value = (distance * f64::from(found)) as f32;
+        let value = (x87_step(distance) * f64::from(found)).single();
         e.call(0x0096_6a00, &args![actor, value]);
     }
 }

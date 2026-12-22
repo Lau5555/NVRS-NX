@@ -31,7 +31,6 @@ const RTTI: u32 = 0x011f_36b4;
 const TEXT_IS_MANAGER_CONTROLLED: u32 = 0x0109_6414;
 /// The functions this file calls by address.
 const NI_GET_VIEWER_STRING_BOOL: u32 = 0x00a7_d370;
-const VIEWER_STRINGS_GROW: u32 = 0x0096_ad30;
 const VIEWER_STRINGS_SET_AT: u32 = 0x0096_ae90;
 
 // Typed from 00a2f8f0
@@ -114,9 +113,14 @@ fn add_viewer_string(e: &mut Engine, strings: u32, slot: u32) {
     let size = u32::from(e.mem.u16(strings.wrapping_add(STRINGS_SIZE)));
     if size >= u32::from(e.mem.u16(strings.wrapping_add(STRINGS_CAPACITY))) {
         let step = u32::from(e.mem.u16(strings.wrapping_add(STRINGS_STEP)));
-        e.call(
-            VIEWER_STRINGS_GROW,
-            &args![strings, step.wrapping_add(size)],
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step.wrapping_add(size))
+            )
         );
     }
     e.call(VIEWER_STRINGS_SET_AT, &args![strings, size, slot]);

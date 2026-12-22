@@ -17,7 +17,7 @@ use crate::{crt, draw_f};
 use crate::{dispatch, scene};
 use engine_core::typed::leaf;
 use engine_core::Ptr;
-use engine_core::{args, typed_call, Engine};
+use engine_core::{typed_call, Engine};
 
 /// What `BaseFormComponent`'s constructor (`00402d30`) stores.
 const BASE_COMPONENT_VTABLE: u32 = 0x0101_1d68;
@@ -41,7 +41,6 @@ const MALE: u32 = 0;
 const CONTAINER_LIST: u32 = 4;
 const LIST_SIZE: u32 = 8;
 const ITEM_KEY: u32 = 4;
-const MAP_REMOVE_ALL: u32 = 0x0043_8af0;
 const MAP_BUCKETS: u32 = 8;
 const DELETE_FLAG: u32 = 1;
 
@@ -171,7 +170,7 @@ pub fn find_substring(e: &mut Engine, text: u32, pattern: u32) -> u32 {
     .addr()
 }
 
-pub(super) fn item_slot(e: &mut Engine, node: u32) -> u32 {
+pub(crate) fn item_slot(e: &mut Engine, node: u32) -> u32 {
     typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node))
 }
 
@@ -264,7 +263,11 @@ pub fn construct_enchantable(e: &mut Engine, this: u32) -> u32 {
 /// `NiTMapBase`'s destructor body (`thiscall`, plain `RET`): emptied, then its bucket array freed.
 pub fn destruct_map_base(e: &mut Engine, this: u32) {
     e.mem.set_u32(this, MAP_BASE_VTABLE);
-    e.call(MAP_REMOVE_ALL, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     let buckets = e.mem.u32(this.wrapping_add(MAP_BUCKETS));
     engine_core::typed_call!(
         crate::dispatch::FAMILY,

@@ -28,6 +28,7 @@ use crate::forms;
 use crate::{ai, dispatch, draw, pathing};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::x87::{x87_load32, x87_mul, x87_store32};
 use engine_core::{args, typed_call, Engine};
 
@@ -69,16 +70,9 @@ const MODE_ACTOR: u32 = 0x011f_21cc;
 const VIEW_RAY_FLAG: u32 = 0x011e_07b8;
 const PROCESS_LISTS: u32 = 0x011e_0e80;
 const TES: u32 = 0x011d_ea10;
-
-const LISTS: u32 = 0x0071_7e50;
 const COUNT: u32 = 0x005b_e5c0;
 const PROCESS_TYPE: u32 = 0x0093_1850;
-const PICK_DATA_NEW: u32 = 0x004a_3c20;
-const FILTER_NEW: u32 = 0x0062_a190;
-const Z_ROTATION: u32 = 0x004a_0c90;
 const LOOKING: u32 = 0x0093_1d70;
-const PICK_FROM: u32 = 0x004a_3da0;
-const PICK_TO: u32 = 0x004a_3eb0;
 const LAYER_OF: u32 = 0x0093_1ed0;
 const REFERENCE_FOR_3D: u32 = 0x0056_f930;
 const ASSIGN: u32 = 0x0066_b0d0;
@@ -390,11 +384,19 @@ fn in_frame(e: &mut Engine, f: Frame, this: u32) {
     e.mem.set_u32(this.wrapping_add(TARGET_ACTOR), 0);
     let mut index = 0u32;
     loop {
-        let lists = e.call(LISTS, &args![PROCESS_LISTS]).u32();
+        let lists = engine_core::typed_call!(
+            engine_core::typed::shared::FAMILY,
+            0x0071_7e50,
+            engine_core::typed::shared::address_plus_4(e, PROCESS_LISTS)
+        );
         if index >= e.call(COUNT, &args![lists, 0u32]).u32() {
             break;
         }
-        let lists = e.call(LISTS, &args![PROCESS_LISTS]).u32();
+        let lists = engine_core::typed_call!(
+            engine_core::typed::shared::FAMILY,
+            0x0071_7e50,
+            engine_core::typed::shared::address_plus_4(e, PROCESS_LISTS)
+        );
         let actor = typed_call!(
             dispatch::FAMILY,
             0x0096_8670,
@@ -407,8 +409,21 @@ fn in_frame(e: &mut Engine, f: Frame, this: u32) {
     if e.hook_users(engine_core::extend::Hook::SetPCTarget) != 0 {
         e.site(JIP_SET_PC_TARGET, &[this]);
     }
-    e.call(PICK_DATA_NEW, &args![f.at(0xffff_fea0)]);
-    e.call(FILTER_NEW, &args![f.at(0xffff_fe20), 0x25u32, best]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3c20,
+        crate::cell_refs::decal_picks::fn_004a3c20(e, crate::word_as(f.at(0xffff_fea0)))
+    );
+    typed_call!(
+        crate::havok::FAMILY,
+        0x0062_a190,
+        crate::havok::ray_collector::construct_query(
+            e,
+            crate::word_as(f.at(0xffff_fe20)),
+            0x25u32,
+            crate::word_as(best)
+        )
+    );
     if best != 0 {
         typed_call!(
             crate::scripts::FAMILY,
@@ -439,7 +454,15 @@ fn in_frame(e: &mut Engine, f: Frame, this: u32) {
         let z = e.mem.f32(origin.wrapping_add(8));
         e.mem.set_f32(origin.wrapping_add(8), lift + z);
         let heading = e.vcall(this, 0x2bc, &args![0u32]).f32();
-        e.call(Z_ROTATION, &args![f.at(0xffff_fde4), heading]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_0c90,
+            crate::cell_refs::bgsdecalmanager::fn_004a0c90(
+                e,
+                crate::word_as(f.at(0xffff_fde4)),
+                crate::word_as(heading)
+            )
+        );
         let looking = e.call(LOOKING, &args![this]).f32();
         {
             let arg0 = f.at(0xffff_fdc0);
@@ -506,8 +529,24 @@ fn in_frame(e: &mut Engine, f: Frame, this: u32) {
         let sum = add(e, rotated, f.at(0xffff_fd24), origin);
         copy_words(e, sum, direction, 3);
     }
-    e.call(PICK_FROM, &args![f.at(0xffff_fea0), origin]);
-    e.call(PICK_TO, &args![f.at(0xffff_fea0), direction]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3da0,
+        crate::cell_refs::decal_picks::fn_004a3da0(
+            e,
+            crate::word_as(f.at(0xffff_fea0)),
+            crate::word_as(origin)
+        )
+    );
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3eb0,
+        crate::cell_refs::decal_picks::fn_004a3eb0(
+            e,
+            crate::word_as(f.at(0xffff_fea0)),
+            crate::word_as(direction)
+        )
+    );
     e.call(LAYER_OF, &args![this, f.at(0xffff_fd14)]);
     typed_call!(
         dispatch::FAMILY,
@@ -638,7 +677,7 @@ fn in_frame(e: &mut Engine, f: Frame, this: u32) {
         let gap = length(e, between);
         e.mem.set_f32(
             f.at(0xffff_fc90),
-            narrow(f64::from(gap) + e.mem.f64(DISTANCE_PAD)),
+            narrow((x87_step(f64::from(gap)) + e.mem.f64(DISTANCE_PAD)).value()),
         );
         window_ray(e, f.at(0xffff_fc84), f.at(0xffff_fc78));
         let hit = cast(

@@ -13,6 +13,7 @@ use engine_core::layout;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::x87::x87_quiet_bits;
+use engine_core::x87::x87_step;
 use engine_core::{args, entry, typed_call, AbiFn, Engine};
 
 use crate::native::to_float;
@@ -961,9 +962,6 @@ const MESSAGE_NO_RENDER_TARGET: u32 = 0x0108_3ec4;
 const MESSAGE_SURFACE_FAILED: u32 = 0x0108_3e8c;
 const MESSAGE_FILE_FAILED: u32 = 0x0108_3e58;
 const FTOL: u32 = 0x00ec_62c0;
-/// The player, its camera update and a method.
-const PLAYER_UPDATE_CAMERA: u32 = 0x0094_ae40;
-const PLAYER_METHOD_9466D0: u32 = 0x0094_66d0;
 /// The `Main` object, its draw method and a test.
 const MAIN_OBJECT_POINTER: u32 = 0x011d_ea0c;
 const MAIN_OBJECT_METHOD_8706B0: u32 = 0x0087_06b0;
@@ -1264,10 +1262,22 @@ pub fn screenshot_take_save_game_screen_shot(
         let ratio = to_float(f64::from(numerator) / f64::from(denominator));
         let height_now = e.mem.i32(height.addr());
         let scaled_height = e
-            .call(FTOL, &args![f64::from(height_now) * f64::from(ratio)])
+            .call(
+                FTOL,
+                &args![(x87_step(f64::from(height_now)) * f64::from(ratio)).value()],
+            )
             .u32();
         let player = e.global::<u32>(PLAYER_POINTER);
-        e.call(PLAYER_UPDATE_CAMERA, &args![player, 0u32, 0u32]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0094_ae40,
+            crate::ai::player_character::player_character_update_camera(
+                e,
+                crate::word_as(player),
+                crate::word_as(0u32),
+                crate::word_as(0u32)
+            )
+        );
         let remaining = to_float(1.0 - f64::from(ratio));
         let float_owner = typed_call!(
             crate::game_update::FAMILY,
@@ -1297,7 +1307,16 @@ pub fn screenshot_take_save_game_screen_shot(
             crate::scripts::fields::tesscriptfunctions_read_u8_at_6(e, crate::word_as(main_object))
         ) != 0
         {
-            e.call(PLAYER_METHOD_9466D0, &args![player, 0.0f32, 1u32]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x0094_66d0,
+                crate::ai::player_character::fn_009466d0(
+                    e,
+                    crate::word_as(player),
+                    crate::word_as(0.0f32),
+                    crate::word_as(1u32)
+                )
+            );
         }
         let rendering_system = typed_call!(
             crate::cell_refs::FAMILY,

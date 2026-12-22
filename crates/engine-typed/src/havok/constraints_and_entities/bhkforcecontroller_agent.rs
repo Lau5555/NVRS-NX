@@ -1,5 +1,6 @@
 use crate::havok::actions::enter_scope;
 use engine_core::prelude::*;
+use engine_core::x87::x87_step;
 const CONTROLLER_RTTI: u32 = 0x0126_83f4;
 
 const FIND_CONTROLLER: u32 = 0x00a5_c570;
@@ -53,12 +54,16 @@ fn force_vector(
     if holder == 0 {
         return input;
     }
-    let magnitude = x87_quiet(e.call(GET_MAGNITUDE, &args![holder]).f32());
+    let magnitude = x87_quiet(crate::native::to_float(engine_core::typed_call!(
+        crate::env::FAMILY,
+        0x0062_ab20,
+        crate::env::shape::dynamic_mass(e, crate::word_as(holder))
+    )));
     let factor = x87_quiet(e.mem.f32(MAGNITUDE_FACTOR));
     let source = e.mem.u32(holder + 8);
     let scaled = crate::native::to_float(f64::from(factor) * f64::from(magnitude));
     let speed_source = x87_quiet(e.mem.f32(source + 0x194));
-    let speed = crate::native::to_float(f64::from(speed_source) * e.mem.f64(SPEED_FACTOR));
+    let speed = (x87_step(f64::from(speed_source)) * e.mem.f64(SPEED_FACTOR)).single();
     let mut out = [0.0; 4];
     for (lane, value) in input.iter().enumerate() {
         out[lane] = scaled_vector(scaled, speed, *value);
@@ -71,8 +76,6 @@ const CONTROLLER_VTABLE: u32 = 0x010c_8a2c;
 const DEFAULT_VECTOR: u32 = 0x0126_7e30;
 
 const FORCE_TARGET_RTTI: u32 = 0x0120_43f8;
-
-const GET_MAGNITUDE: u32 = 0x0062_ab20;
 
 const MAGNITUDE_FACTOR: u32 = 0x011b_1d3c;
 

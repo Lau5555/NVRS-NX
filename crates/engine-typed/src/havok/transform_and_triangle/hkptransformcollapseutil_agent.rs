@@ -9,6 +9,7 @@ use crate::havok::convex_vertices_shape::init_empty_array as set_empty_array;
 use crate::havok::FAMILY;
 use engine_core::prelude::*;
 use engine_core::typed_call;
+use engine_core::x87::x87_step;
 const KIND_LIST: u32 = 9;
 
 pub(in crate::havok) fn array_push_word(e: &mut Engine, array: u32, value: u32) {
@@ -293,7 +294,7 @@ impl Collapse {
             let by_x = e.mem.f32(column).abs();
             let by_z = e.mem.f32(column + 8).abs();
             let total = (by_y + by_x) + by_z;
-            let within = f64::from(total) - 1.0 < tolerance;
+            let within = (x87_step(f64::from(total)) - 1.0).value() < tolerance;
             if !within {
                 return self.matrix_case(e);
             }
@@ -555,7 +556,7 @@ impl Recursion {
         )
     }
 
-    /// The case of a shape with one child: the child collapses; when it changed, `rebuild`
+    /// The case of a shape with one child: the child collapses; when it changed, `rebuild_parent`
     /// `(collapsed child, shape)` makes the new shape that becomes the replacement. Either way
     /// the shape (new or old) then goes through `collapseTransformShape` and the reference
     /// taken for it goes again.
@@ -564,7 +565,7 @@ impl Recursion {
         e: &mut Engine,
         shape: u32,
         child: u32,
-        rebuild: fn(&mut Engine, u32, u32) -> u32,
+        rebuild_parent: fn(&mut Engine, u32, u32) -> u32,
     ) -> u32 {
         let collapsed = self.collapse(e, child);
         let current = if collapsed == child {
@@ -572,7 +573,7 @@ impl Recursion {
             add_reference(e, shape);
             shape
         } else {
-            let replacement = rebuild(e, collapsed, shape);
+            let replacement = rebuild_parent(e, collapsed, shape);
             remove_reference(e, collapsed);
             set_replacement(e, self.shared, shape, replacement);
             replacement
@@ -1075,7 +1076,7 @@ pub fn shared_shapes_build(e: &mut Engine, this: Ptr, holders: Ptr) -> Ptr {
         );
         index += 1;
     }
-    e.call(0x00d7_4a20, &args![Ptr::<()>::new(array)]);
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00d7_4a20, crate::havok::axis_selection_helpers::support_96_elements_below_two_are_released_and_replaced_by_the_last_object::elements_below_two_are_released_and_replaced_by_the_last(e,crate::word_as(Ptr::<()>::new(array))));
     this
 }
 
@@ -1119,9 +1120,7 @@ fn splat(v: Vec4, lane: u8) -> Vec4 {
     [v[usize::from(lane)]; 4]
 }
 
-fn sum3(v: Vec4) -> f32 {
-    v[2] + (v[1] + v[0])
-}
+use crate::havok::maths::sum3;
 
 type Vec4 = [f32; 4];
 

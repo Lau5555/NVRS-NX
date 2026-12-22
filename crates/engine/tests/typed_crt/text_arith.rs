@@ -586,13 +586,13 @@ fn ceil_classes() {
 fn ci_asin() {
     Diff::new(entry!(0x00ec_9650, arith::ci_asin(f64) -> f64))
         .common()
-        .translation_calls_plainly(&[0x00ed_773e])
         .inputs(&[Input::F64, Input::Of(&[0, 4, 1, 3])])
         .float_sweep(FLOAT_SWEEP)
         .setup(with(|e, case| {
             e.map(0x010f_3000, 0x2000);
             words(case.f64(0)).to_vec()
         }))
+        .translation_calls_plainly(&[0x00ed_773e])
         .run()
         .assert_same();
 }

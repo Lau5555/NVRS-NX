@@ -50,6 +50,7 @@
 use super::tesobjectrefr::*;
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 /// `005d43c0`: the reference's embedded `ExtraDataList` (`this + 0x44`).
 const GET_EXTRA_LIST: u32 = 0x005d_43c0;
@@ -720,7 +721,7 @@ fn position_changed(e: &mut Engine, node: Ptr, node_owner: u32, refr: u32, scrat
                     .inline_helper()
                     .call(0x0057_7b50, &engine_core::args![body])
                     .f32();
-                let scaled = (velocity as f64 * e.global::<f64>(VELOCITY_SCALE)) as f32;
+                let scaled = (x87_step(velocity as f64) * e.global::<f64>(VELOCITY_SCALE)).single();
                 if scaled as f64 > e.global::<f64>(VELOCITY_LIMIT) {
                     e.call(
                         0x0057_7c40,
@@ -858,7 +859,8 @@ fn check_fell_out(
             if e.call(0x0043_9090, &args![me, ZERO_VECTOR]).bool() {
                 let me = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, bound));
                 let current = e.call(0x0045_bb80, &args![node_owner]).u32();
-                let drop = e.mem.f32(me + 8) as f64 - e.mem.f32(current + 8) as f64;
+                let drop =
+                    (x87_step(e.mem.f32(me + 8) as f64) - e.mem.f32(current + 8) as f64).value();
                 let radius = e.call(0x0084_d030, &args![bound]).f32();
                 if (radius as f64) < drop {
                     fell_out = true;
@@ -866,7 +868,8 @@ fn check_fell_out(
                     let saved = e
                         .vcall(refr, SLOT_GET_POSITION, &args![scratch + 0x10])
                         .u32();
-                    let drop = e.mem.f32(me + 8) as f64 - e.mem.f32(saved + 8) as f64;
+                    let drop =
+                        (x87_step(e.mem.f32(me + 8) as f64) - e.mem.f32(saved + 8) as f64).value();
                     let radius = e.call(0x0084_d030, &args![bound]).f32();
                     if (radius as f64) < drop {
                         below_both = true;
@@ -878,7 +881,7 @@ fn check_fell_out(
         // exterior: compare with the land's lowest height minus 128
         let land = e.call(0x0054_6fb0, &args![cell]).u32();
         let lowest = e.call(0x0053_f440, &args![land, scratch + 0x20]).u32();
-        let limit = (e.mem.f32(lowest) as f64 - e.global::<f64>(GROUND_MARGIN)) as f32;
+        let limit = (x87_step(e.mem.f32(lowest) as f64) - e.global::<f64>(GROUND_MARGIN)).single();
         let current = e.call(0x0045_bb80, &args![node_owner]).u32();
         if e.mem.f32(current + 8) < limit {
             fell_out = true;
@@ -1102,7 +1105,8 @@ pub fn tes_object_refr_add_addon_nodes(e: &mut Engine, node: u32) -> bool {
                     e.call(0x0056_c7d0, &args![created_node, 0u32]);
                 }
                 let tick = e.call(0x0048_7f50, &args![]).u32();
-                let seed = ((tick % 1000) as f64 / e.global::<f64>(RANDOM_DIVISOR)) as f32;
+                let seed =
+                    (x87_step((tick % 1000) as f64) / e.global::<f64>(RANDOM_DIVISOR)).single();
                 e.call(0x0057_84f0, &args![created, seed]);
                 e.vcall(node, 0xdc, &args![created, 1u32]);
                 added = true;
@@ -2086,7 +2090,7 @@ fn say_play_sound(
                 let divisor: f64 = e.global(FRAMES_PER_SECOND);
                 // the length in seconds; the exe keeps it in a local it
                 // never reads again
-                let _length_seconds = (f64::from(frames) / divisor) as f32;
+                let _length_seconds = (x87_step(f64::from(frames)) / divisor).single();
                 e.call(0x004d_5850, &args![lip, 1u32]);
             }
         }
@@ -3774,13 +3778,14 @@ fn rebuild_bound(e: &mut Engine, node: u32) {
     if rotated {
         let mut angle = angle;
         if angle < 0.0 {
-            angle = (f64::from(angle) + e.global::<f64>(TWO_PI)) as f32;
+            angle = (x87_step(f64::from(angle)) + e.global::<f64>(TWO_PI)).single();
             e.mem.set_f32(angle_at, angle);
         }
-        let to_half = (f64::from(angle) - e.global::<f64>(HALF_PI)) as f32;
+        let to_half = (x87_step(f64::from(angle)) - e.global::<f64>(HALF_PI)).single();
         let mut swap = float_abs(e, to_half) < e.global::<f64>(ROTATION_THRESHOLD);
         if !swap {
-            let to_three_half = (f64::from(angle) - e.global::<f64>(THREE_HALF_PI)) as f32;
+            let to_three_half =
+                (x87_step(f64::from(angle)) - e.global::<f64>(THREE_HALF_PI)).single();
             swap = float_abs(e, to_three_half) < e.global::<f64>(QUARTER_TURN_THRESHOLD);
         }
         if swap {
@@ -3789,7 +3794,7 @@ fn rebuild_bound(e: &mut Engine, node: u32) {
             e.mem.set_u32(extent_at + 4, a);
             rotated = false;
         }
-        let to_full = (f64::from(angle) - e.global::<f64>(TWO_PI)) as f32;
+        let to_full = (x87_step(f64::from(angle)) - e.global::<f64>(TWO_PI)).single();
         if float_abs(e, to_full) < e.global::<f64>(FULL_TURN_THRESHOLD) {
             rotated = false;
         }

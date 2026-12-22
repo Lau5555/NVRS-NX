@@ -136,7 +136,10 @@ pub fn tes_topic_get_owner_topic(e: &mut Engine, info: Ptr) -> Ptr {
         let topic = e.mem.u32(item);
         node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
         let id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, info));
-        if fn_00619e10(e, Ptr::new(topic), id, 0).addr() == info.addr() {
+        if e.call(0x0061_9e10, &args![Ptr::<()>::new(topic), id, 0u8])
+            .u32()
+            == info.addr()
+        {
             return Ptr::new(topic);
         }
     }
@@ -380,7 +383,7 @@ pub fn tes_topic_insert_info(
     if quest == 0 || info.is_null() {
         return false;
     }
-    let entry = fn_006195d0(e, this, quest, 0);
+    let entry = e.call(0x0061_95d0, &args![this, quest, 0u32]).u32();
     let array = |e: &mut Engine| e.call(PLUS_FOUR, &args![entry]).u32();
     if previous == 0 {
         let infos = array(e);
@@ -394,7 +397,7 @@ pub fn tes_topic_insert_info(
             });
         }
         if previous != u32::MAX {
-            let found = fn_00619e10(e, this, previous, 1).addr();
+            let found = e.call(0x0061_9e10, &args![this, previous, 1u8]).u32();
             if found != 0 && previous != 0 {
                 let mut position = u32::MAX;
                 if e.call(INFO_INDEX, &args![found]).u16() == 0xffff {

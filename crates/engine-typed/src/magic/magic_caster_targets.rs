@@ -48,12 +48,9 @@ const GET_COSTLIEST_EFFECT: u32 = 0x0040_64d0;
 const GET_ASSOCIATED_SKILL: u32 = 0x0040_65e0;
 const IS_VALID_EFFECT_FOR_ENCHANTMENT: u32 = 0x0040_9720;
 const DISTANCE_BETWEEN_FACING_ACTORS: u32 = 0x009a_64d0;
-const DURATION_ONLY: u32 = 0x0064_8810;
 const ALCHEMY_MAGNITUDE_SCALE: u32 = 0x008b_ebb0;
 const ALCHEMY_DURATION_SCALE: u32 = 0x008b_ec80;
 const HANDLE_ENTRY_POINT: u32 = 0x005e_58f0;
-
-const SET_IDLE: u32 = 0x0068_9920;
 /// The player reference pointer.
 const PLAYER: u32 = 0x011d_ea3c;
 /// Game settings `fMagicDefaultTouchDistance`, `fMagicAreaScale`,
@@ -66,7 +63,6 @@ const AREA_SCALE_MIN: u32 = 0x011d_15a4;
 
 /// `FindTargets`' other callees and data.
 const PROCESS_LISTS: u32 = 0x011e_0e80;
-const HIGH_ACTORS: u32 = 0x0071_7e50;
 const FLOAT_MAX: u32 = 0x0101_6970;
 const DEFAULT_TOUCH_SETTING: u32 = 0x011c_f84c;
 const AREA_FACTOR: u32 = 0x011d_15e0;
@@ -666,13 +662,7 @@ pub fn magic_caster_find_targets(
                                         break 'computed;
                                     }
                                     if has(e, 0x80) && !has(e, 0x100) {
-                                        e.call(
-                                            DURATION_ONLY,
-                                            &args![
-                                                first, duration, value, 6u32, 0u32, 0u32, 0u32,
-                                                0u32, 0u32
-                                            ],
-                                        );
+                                        engine_core::typed_call!(crate::forms::FAMILY, 0x00648810, crate::forms::forms_016::fn_00648810(e, crate::word_as(first), crate::word_as(duration), crate::word_as(value), crate::word_as(6u32), crate::word_as(0u32), crate::word_as(0u32), crate::word_as(0u32), crate::word_as(0u32), crate::word_as(0u32)));
                                     }
                                 }
                                 let one = 1.0f32.to_bits();
@@ -1068,7 +1058,15 @@ fn area_effect_shader(
             )
         ))
         .u32();
-        e.call(SET_IDLE, &args![shader, TEXT_SPECIAL_IDLE_AREA_EFFECT]);
+        engine_core::typed_call!(
+            crate::magic::FAMILY,
+            0x0068_9920,
+            crate::magic::temp_effects::bs_temp_effect_particle_play_sequence(
+                e,
+                crate::word_as(shader),
+                crate::word_as(TEXT_SPECIAL_IDLE_AREA_EFFECT)
+            )
+        );
         if typed_call!(
             crate::animation::FAMILY,
             0x0049_0e40,
@@ -1563,7 +1561,11 @@ pub fn magic_caster_get_touch_target(e: &mut Engine, this: Ptr) -> u32 {
         &mut best,
         &mut best_distance,
     );
-    let actors = e.call(HIGH_ACTORS, &args![PROCESS_LISTS]).u32();
+    let actors = engine_core::typed_call!(
+        engine_core::typed::shared::FAMILY,
+        0x0071_7e50,
+        engine_core::typed::shared::address_plus_4(e, PROCESS_LISTS)
+    );
     let mut index = 0u32;
     while index
         < typed_call!(
@@ -1711,7 +1713,11 @@ pub fn fn_00818ce0(
         );
     let radius = x87_store32(x87_mul(setting_load(e, AREA_FACTOR), f64::from(largest)));
     let caster_actor = actor_of(e, this);
-    let actors = e.call(HIGH_ACTORS, &args![PROCESS_LISTS]).u32();
+    let actors = engine_core::typed_call!(
+        engine_core::typed::shared::FAMILY,
+        0x0071_7e50,
+        engine_core::typed::shared::address_plus_4(e, PROCESS_LISTS)
+    );
     e.with_stack(0x10, |e, locals| {
         let point = locals.addr();
         let slot = point.wrapping_add(0xc);

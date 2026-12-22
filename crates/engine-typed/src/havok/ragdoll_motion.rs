@@ -12,6 +12,7 @@ use crate::havok::world_shapes::component_swap_word as swap_word;
 use crate::{native::to_float, word_as};
 use engine_core::prelude::*;
 use engine_core::types::BSSimpleList;
+use engine_core::x87::x87_step;
 layout! {
 
     pub struct BhkRigidBody: 0x1c {
@@ -108,7 +109,6 @@ const FOOT_TIME_SCALE: u32 = 0x0101_7b70;
 const FOOT_TIME_TOTAL: u32 = 0x0126_7c1c;
 const FORMAT_TEXT: u32 = 0x0040_6d00;
 const FRICTION_NAME: u32 = 0x010c_61f8;
-const GET_DYNAMIC_MASS: u32 = 0x0062_ab20;
 const HAVOK_ERROR_OBJECT: u32 = 0x0126_8360;
 const HAVOK_ERROR_SLOT_MESSAGE: u32 = 0xc;
 const HAVOK_SOURCE_FILE: u32 = 0x010c_60dc;
@@ -139,7 +139,6 @@ const MEMORY_ALLOCATE: u32 = 0x00aa_3e40;
 const MEMORY_DEALLOCATE: u32 = 0x00aa_4060;
 const MEMORY_MANAGER: u32 = 0x011f_6238;
 const MEMORY_MANAGER_ALLOCATE: u32 = 0x00aa_3e40;
-const MOTION_GET_MASS: u32 = 0x00c8_6430;
 const NAME_HEAD: u32 = 0x0101_f63c;
 const NAME_NON_ACCUM: u32 = 0x0106_4f70;
 const NAME_R_UPPER_ARM: u32 = 0x0102_03a0;
@@ -189,7 +188,6 @@ const SIGN_LANES: u32 = 0x010c_44d0;
 const SIGN_XYZ_LANES: u32 = 0x010c_4c00;
 const SKIPPED_TYPE: u32 = 0x0126_817c;
 const SMOOTHING_SCALE: u32 = 0x0126_7db4;
-const STRINGS_GROW: u32 = 0x0096_ad30;
 const STRING_COPY: u32 = 0x00a5_b690;
 const TARGET_CLAMP_DISTANCE: u32 = 0x011b_05a8;
 const TARGET_OFFSET_NEGATIVE: u32 = 0x0102_caf8;
@@ -869,9 +867,11 @@ fn do_foot_ik_foot(
     );
     let total = e.mem.f32(FOOT_TIME_TOTAL);
     let scale = e.mem.f64(FOOT_TIME_SCALE);
-    let elapsed = (f64::from(finished) - f64::from(started)) * scale;
-    e.mem
-        .set_f32(FOOT_TIME_TOTAL, to_float(elapsed + f64::from(total)));
+    let elapsed = ((x87_step(f64::from(finished)) - f64::from(started)) * scale).value();
+    e.mem.set_f32(
+        FOOT_TIME_TOTAL,
+        (x87_step(elapsed) + f64::from(total)).single(),
+    );
     let pose = e.mem.u32(base + 0x88);
     let output = synced_bone_output(e, pose, bone, constants);
     let mut solved = load_transform(e, output);
@@ -1509,7 +1509,15 @@ pub(in crate::havok) fn push_viewer_string(e: &mut Engine, strings: u32, text: u
     let size = u32::from(e.mem.u16(strings + 0xa));
     if size >= u32::from(e.mem.u16(strings + 8)) {
         let step = u32::from(e.mem.u16(strings + 0xe));
-        e.call(STRINGS_GROW, &args![strings, step + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step + size)
+            )
+        );
     }
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), text);
@@ -1644,7 +1652,15 @@ fn set_viewer_string_counted(e: &mut Engine, strings: u32, text: u32) {
     let index = u32::from(e.mem.u16(strings + 0xa));
     if index >= u32::from(e.mem.u16(strings + 8)) {
         let step = u32::from(e.mem.u16(strings + 0xe));
-        e.call(STRINGS_GROW, &args![strings, step + index]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step + index)
+            )
+        );
     }
     let size = u32::from(e.mem.u16(strings + 0xa));
     if index >= size {
@@ -1676,10 +1692,12 @@ fn splat(value: f32) -> Lanes {
 fn store_scaled_counters(e: &mut Engine, controller: u32, settings: u32) {
     let factor: f64 = e.global(0x0102_90b0);
     let first = e.mem.u32(settings + 0x38);
-    let first = engine_core::x87::fistp_chop64(factor * fild_unsigned(e, first));
+    let first =
+        engine_core::x87::fistp_chop64((x87_step(factor) * fild_unsigned(e, first)).value());
     e.mem.set_u32(controller + 0x29c, low_counter_word(first));
     let second = e.mem.u32(settings + 0x3c);
-    let second = engine_core::x87::fistp_chop64(factor * fild_unsigned(e, second));
+    let second =
+        engine_core::x87::fistp_chop64((x87_step(factor) * fild_unsigned(e, second)).value());
     e.mem.set_u32(controller + 0x298, low_counter_word(second));
 }
 
@@ -2143,7 +2161,6 @@ pub fn get_capsule_bone_shape_info(e: &mut Engine, handle: u32) -> u32 {
 
 // Typed from 00c751f0
 pub fn do_grab_ik(e: &mut Engine, this: Ptr, transform: u32) {
-    const SOLVE: u32 = 0x00cd_bae0;
     const RATE: u32 = 0x0126_7dfc;
     const RELEASE_BELOW: u32 = 0x0101_3ea4;
     let base = this.addr();
@@ -2185,8 +2202,9 @@ pub fn do_grab_ik(e: &mut Engine, this: Ptr, transform: u32) {
         };
         let weight = e.mem.f32(entry + 8);
         let rate: f32 = e.global(RATE);
-        let moved =
-            to_float((f64::from(goal) - f64::from(weight)) * f64::from(rate) + f64::from(weight));
+        let moved = ((x87_step(f64::from(goal)) - f64::from(weight)) * f64::from(rate)
+            + f64::from(weight))
+        .single();
         e.mem.set_f32(entry + 8, moved);
         let release_below: f32 = e.global(RELEASE_BELOW);
         if moved < release_below && held != 0 {
@@ -2214,7 +2232,7 @@ pub fn do_grab_ik(e: &mut Engine, this: Ptr, transform: u32) {
                 copy_vec(e, result.addr(), r + 0x40);
                 let skeleton = e.mem.u32(base + 0x88);
                 e.with_stack(4, |e, flag| {
-                    e.call(SOLVE, &args![flag, record, skeleton]);
+                    engine_core::typed_call!(crate::havok::FAMILY, 0x00cd_bae0, crate::havok::spline_and_track_analysis::hkatwojointsiksolver_joint_chain::hka_two_joints_ik_solver_solve(e,crate::word_as(flag),crate::word_as(record),crate::word_as(skeleton)));
                 });
             });
         });
@@ -2378,7 +2396,8 @@ pub fn scale_drive(e: &mut Engine, this: Ptr) {
     ] {
         let scale: f64 = e.global(factor);
         let value = f64::from(e.mem.f32(settings + from));
-        e.mem.set_f32(target + to, to_float(value * scale));
+        e.mem
+            .set_f32(target + to, (x87_step(value) * scale).single());
     }
     store_scaled_counters(e, base, settings);
 }
@@ -2483,7 +2502,8 @@ pub fn do_foot_ik(e: &mut Engine, this: Ptr, transform: u32) {
         let offset = e.mem.f32(base + 0x23c);
         let shifted = to_float(f64::from(height) + f64::from(offset));
         let scale = e.mem.f32(FOOT_HEIGHT_SCALE);
-        let mut lifted = to_float(f64::from(scale) * f64::from(offset) + f64::from(height));
+        let mut lifted =
+            (x87_step(f64::from(scale)) * f64::from(offset) + f64::from(height)).single();
         let delta = to_float(f64::from(lifted) - f64::from(shifted));
         let limit = x87_quiet(e.mem.f32(FOOT_HEIGHT_LIMIT));
         if limit < delta {
@@ -2531,9 +2551,9 @@ pub fn do_foot_ik(e: &mut Engine, this: Ptr, transform: u32) {
     let high = if second < first { first } else { second };
     let tracking = e.mem.u8(base + 0x221);
     if tracking == 0 {
-        let mixed = to_float(
-            (1.0 - f64::from(selector)) * f64::from(high) + f64::from(low) * f64::from(selector),
-        );
+        let mixed = ((x87_step(1.0) - f64::from(selector)) * f64::from(high)
+            + x87_step(f64::from(low)) * f64::from(selector))
+        .single();
         let smoothing = e.mem.f32(SMOOTHING_SCALE);
         let scaled = to_float(f64::from(mixed) * f64::from(smoothing));
         let current = e.mem.f32(base + 0x23c);
@@ -2552,7 +2572,7 @@ pub fn do_foot_ik(e: &mut Engine, this: Ptr, transform: u32) {
         e.mem.set_u8(base + 0x223, 0);
         return;
     }
-    let decayed = to_float(f64::from(limited) * e.mem.f64(OFFSET_DECAY));
+    let decayed = (x87_step(f64::from(limited)) * e.mem.f64(OFFSET_DECAY)).single();
     let steps = e.mem.u32(base + 0x228).wrapping_add(1);
     e.mem.set_u32(base + 0x228, steps);
     e.mem.set_f32(base + 0x23c, decayed);
@@ -3489,7 +3509,8 @@ pub fn set_ragdoll_feedback_active(e: &mut Engine, this: Ptr, active: u8) {
         e.mem.set_u32(base + 0x2a8, timer.eax);
         e.mem.set_u32(base + 0x2ac, timer.edx);
         let factor = e.global::<f32>(TICK_FACTOR);
-        let ticks = engine_core::typed_call!(crate::crt::FAMILY, 0x00ec_62f6,crate::crt::math::ftol2_x87(e,f64::from(factor) * f64::from(seconds)); registers f64::from(factor) * f64::from(seconds));
+        let elapsed = (x87_step(f64::from(factor)) * f64::from(seconds)).value();
+        let ticks = engine_core::typed_call!(crate::crt::FAMILY, 0x00ec_62f6, crate::crt::math::ftol2_x87(e, elapsed); registers elapsed);
         e.mem.set_u32(base + 0x2b4, ticks.edx);
         ticks.eax
     } else {
@@ -3675,7 +3696,7 @@ pub fn do_pose_matching(e: &mut Engine, this: Ptr, pose: u32, target: u32, flag:
     let dy = to_float(f64::from(e.mem.f32(base + 0x274)) - f64::from(e.mem.f32(world + 0x90)));
     let dz = to_float(f64::from(e.mem.f32(base + 0x278)) - f64::from(e.mem.f32(world + 0x94)));
     let (dx, dy, dz) = (f64::from(dx), f64::from(dy), f64::from(dz));
-    let sum = to_float((dy * dy + dx * dx) + dz * dz);
+    let sum = ((x87_step(dy) * dy + x87_step(dx) * dx) + x87_step(dz) * dz).single();
     let distance = x87_quiet(
         engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
             crate::crt::FAMILY,
@@ -3774,7 +3795,8 @@ pub fn do_pose_matching(e: &mut Engine, this: Ptr, pose: u32, target: u32, flag:
     e.mem.set_u32(base + 0x260, now.eax);
     e.mem.set_u32(base + 0x264, now.edx);
     let factor = e.global::<f32>(TICK_FACTOR);
-    let ticks = engine_core::typed_call!(crate::crt::FAMILY, 0x00ec_62f6,crate::crt::math::ftol2_x87(e,f64::from(factor) * f64::from(interval)); registers f64::from(factor) * f64::from(interval));
+    let elapsed = (x87_step(f64::from(factor)) * f64::from(interval)).value();
+    let ticks = engine_core::typed_call!(crate::crt::FAMILY, 0x00ec_62f6,crate::crt::math::ftol2_x87(e,elapsed); registers elapsed);
     e.mem.set_u32(base + 0x268, ticks.eax);
     e.mem.set_u32(base + 0x26c, ticks.edx);
 }
@@ -4011,10 +4033,10 @@ pub fn init_foot_ik(e: &mut Engine, this: Ptr, setup: u32) {
                 0.0
             };
             let weight_offset = e.mem.f64(WEIGHT_OFFSET);
-            let adjusted = to_float(f64::from(weight) + weight_offset);
+            let adjusted = (x87_step(f64::from(weight)) + weight_offset).single();
             let ray_up = e.mem.f64(RAY_UP_OFFSET);
             e.mem
-                .set_f32(record + 0x6c, to_float(f64::from(weight) + ray_up));
+                .set_f32(record + 0x6c, (x87_step(f64::from(weight)) + ray_up).single());
             e.mem.set_f32(record + 0x70, adjusted);
             e.mem.set_f32(base + 0x244, adjusted);
             let first_name = collision_name(e, first_collision);
@@ -5234,7 +5256,7 @@ pub fn copy_cinfo(e: &mut Engine, this: Ptr<BhkRigidBody>, cinfo: Ptr<BhkRigidBo
             crate::havok::bodies::keyframed_word(e, crate::word_as(body))
         );
         if motion != 0 {
-            let mass = e.call(MOTION_GET_MASS, &args![motion]).f32();
+            let mass = engine_core::typed_call!(crate::havok::FAMILY, 0x00c8_6430, crate::havok::mopp_compilation::hkpmotion_sdk::hkp_motion_get_mass(e,crate::word_as(motion)); registers motion).f32();
             e.mem.set_f32(info + BhkRigidBodyCinfo::m_mass.off, mass);
             copy_vec(e, motion + 0x90, info + 0xa0);
             copy_float(e, info + 0xb4, motion + 0xb4);
@@ -5667,7 +5689,11 @@ pub fn accumulate_mass_centre(e: &mut Engine, node: Ptr, centre: Ptr, total: Ptr
     if body == 0 {
         return;
     }
-    let mass = e.call(GET_DYNAMIC_MASS, &args![body]).f32();
+    let mass = to_float(engine_core::typed_call!(
+        crate::env::FAMILY,
+        0x0062_ab20,
+        crate::env::shape::dynamic_mass(e, crate::word_as(body))
+    ));
     e.with_stack(0x10, |e, world_centre| {
         e.vcall(
             body,
@@ -5719,7 +5745,13 @@ pub fn load_binary(e: &mut Engine, this: Ptr<BhkRigidBody>, stream: u32) {
     if e.mem.f32(cinfo + 0xc8) as f64 > e.global::<f64>(MAX_LINEAR_VELOCITY_FLOOR) {
         copy_float(e, cinfo + 0xc8, DEFAULT_MAX_LINEAR_VELOCITY);
     }
-    if e.mem.f32(cinfo + 0xb0) == 0.0 && e.call(GET_DYNAMIC_MASS, &args![this]).f32() == 0.0 {
+    if e.mem.f32(cinfo + 0xb0) == 0.0
+        && to_float(engine_core::typed_call!(
+            crate::env::FAMILY,
+            0x0062_ab20,
+            crate::env::shape::dynamic_mass(e, crate::word_as(this))
+        )) == 0.0
+    {
         let layer = e.mem.u32(cinfo) & 0x7f;
         if layer != 2 && layer != 0x1c {
             e.mem.set_u8(cinfo + 0xd4, 5);

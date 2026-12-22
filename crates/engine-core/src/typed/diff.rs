@@ -31,9 +31,10 @@
 //! 3. The typed version with each `typed_call!` into a named family direct (Rust calls, with the call
 //!    log still seeing them), against run 2, call for call. A `typed_call!` naming the wrong function
 //!    shows here, and one whose address is in another family stops here. An address in no named
-//!    family goes by address, as it does in play with that family off, but the function it names then
-//!    hasn't run at all, so [`Report::assert_same`] fails on it unless the test says so with
-//!    [`Diff::goes_by_address`]. [`Report::direct_calls`] says how many went direct. This run needs
+//!    family goes by address, as it does in play with that family off: its translation runs
+//!    ([`Report::unnamed`] lists it). That every such call names the right function, and that each of
+//!    those functions has a comparison of its own, `crates/nvinspect/tests/repo_hygiene.rs` checks for
+//!    all natives. [`Report::direct_calls`] says how many went direct. This run needs
 //!    debug assertions: under `--release` it is skipped and [`Report::direct_runs`] says 0. Where
 //!    run 2 never asked whether a typed call goes direct, run 3 would be run 2 again and is not made
 //!    ([`Report::direct_skipped`]).
@@ -92,8 +93,9 @@ use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::io::Write as _;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, Once, PoisonError};
+use std::sync::{Mutex, Once, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 /// The words tried for an integer or pointer-sized argument, the plainest first.
@@ -171,6 +173,10 @@ pub const F64_VALUES: &[u64] = &[
     0x7ff0_0000_0000_0001, // a signalling NaN
     0x7ff8_0000_0012_3456, // a quiet NaN with a payload
 ];
+
+/// Control words for a function that computes with floats: main's 24-bit precision, then the other threads'
+/// 53-bit with each rounding direction, which shows a step the native rounds elsewhere than the exe.
+pub const ROUNDING_BY_THREAD: [u16; 5] = [0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f];
 
 /// One generated argument.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -416,6 +422,8 @@ pub struct Diff {
     setup: Option<Setup>,
     ignored_calls: Vec<u32>,
     plain_callees: Vec<u32>,
+    /// [`Diff::compares_calls_to_stand_ins`].
+    stand_in_calls_only: bool,
     by_address: Vec<u32>,
     local_words: Vec<LocalWord>,
     control_words: Option<Vec<u16>>,
@@ -444,6 +452,7 @@ impl Diff {
             setup: None,
             ignored_calls: Vec::new(),
             plain_callees: Vec::new(),
+            stand_in_calls_only: false,
             by_address: Vec::new(),
             local_words: Vec::new(),
             control_words: None,
@@ -476,8 +485,7 @@ impl Diff {
     /// A family the typed runs have on, as play would: its members go over their translations, after
     /// the setup, and each `typed_call!` into it goes direct on the direct run. Call again for another
     /// family, as many as the call tree reaches. A `typed_call!` into a family nobody names goes by
-    /// address on every run, so the function it names runs nowhere: [`Report::assert_same`] fails on
-    /// it unless [`Diff::goes_by_address`] lists its address. The translation run stays translations
+    /// address on every run: its translation runs ([`Report::unnamed`]). The translation run stays translations
     /// only.
     ///
     /// The setup may not put a double over a member ([`Diff::run`] stops): the typed runs would replace
@@ -495,9 +503,8 @@ impl Diff {
         self.family(family)
     }
 
-    /// `typed_call!`s at these addresses go by address in this test on purpose: no family it names
-    /// holds them, and their direct branch runs in another test. Without this a `typed_call!` in no named
-    /// family fails [`Report::assert_same`], because the function it names has run nowhere.
+    /// Leaves these addresses out of [`Report::unnamed`]: `typed_call!`s this test sends by address on purpose.
+    /// No test needs it to pass.
     pub fn goes_by_address(mut self, addrs: &[u32]) -> Diff {
         self.by_address.extend_from_slice(addrs);
         self
@@ -513,6 +520,26 @@ impl Diff {
     pub fn setup(mut self, setup: impl Fn(&mut Engine, &Case) -> Vec<u32> + 'static) -> Diff {
         self.setup = Some(Box::new(setup));
         self
+    }
+
+    /// `stand_in` over each of `addrs`, members of the named `family`, after the setup made so far:
+    /// for a function that only hands on to a callee with a test of its own, so that callee's
+    /// whole call tree does not run here again.
+    pub fn standing_in(
+        mut self,
+        family: &'static Family,
+        addrs: &'static [u32],
+        stand_in: fn(&mut Engine, u32),
+    ) -> Diff {
+        self.fixture_families |= family.id.bit();
+        let made = self.setup.take().expect("the setup, before what stands in");
+        self.setup(move |e, case| {
+            let words = made(e, case);
+            for &at in addrs {
+                stand_in(e, at);
+            }
+            words
+        })
     }
 
     /// Callees the translation calls and the typed version does not call at all, because it does
@@ -536,8 +563,10 @@ impl Diff {
     /// version with `e.call` or `typed_call!`, which is: left out of the typed version's calls, at
     /// every depth. Their own outgoing calls and what they do to memory still compare, but the words
     /// of the listed call can't, since one side has no record of them: a wrong word shows only by
-    /// what it changes. Every translation the run reaches has to call a listed callee plainly; one
-    /// calling it by address leaves a call the typed side lacks. So when a family types a callee some
+    /// what it changes. A run whose translation calls a listed callee by address after all compares its
+    /// calls, so a listing that has gone out of date hides nothing. Every translation one run reaches
+    /// has to call it the same way: one of two calling it by address leaves the typed side's other call
+    /// without a match. So when a family types a callee some
     /// translations reach plainly and others by address, its step moves the plain sites to `e.call`,
     /// and the callee needs no listing: its words compare too.
     ///
@@ -553,6 +582,17 @@ impl Diff {
             );
         }
         self.plain_callees.extend_from_slice(addrs);
+        self
+    }
+
+    /// Only calls to the setup's doubles, to overridable functions and to addresses nothing is
+    /// registered at compare. A callee that runs as itself is left out of both sides' calls, not what it
+    /// calls: whether a side calls it, does its work in place or reaches it with a plain Rust call, what it
+    /// does to memory, what it returns and its own calls to a double still compare. For tests in made-up
+    /// memory, where a wrong word changes what the callee reads; a test that has to pin the words of a
+    /// call to a real function puts a double there.
+    pub fn compares_calls_to_stand_ins(mut self) -> Diff {
+        self.stand_in_calls_only = true;
         self
     }
 
@@ -780,7 +820,10 @@ impl Diff {
                         case,
                         word,
                         Branch::ByAddress,
-                        Found::StoppedAlike { message: a.clone() },
+                        Found::StoppedAlike {
+                            message: a.clone(),
+                            after: typed.calls.last().map(|c| c.addr),
+                        },
                     );
                 }
             }
@@ -789,11 +832,18 @@ impl Diff {
             }
             _ => {}
         }
+        // A listed callee this run's translation does call by address compares like any other: both
+        // sides have a record of it, and leaving out the typed one would hide it. Not one
+        // `ignore_calls` lists too: it leaves out the translation's.
+        let logged: HashSet<u32> = translation.calls.iter().map(|c| c.addr).collect();
+        let plain: Vec<u32> = (self.plain_callees.iter().copied())
+            .filter(|addr| !logged.contains(addr) || self.ignored_calls.contains(addr))
+            .collect();
         self.compare(
             &translation,
             &typed,
             &self.ignored_calls,
-            &self.plain_callees,
+            &plain,
             case,
             word,
             Branch::ByAddress,
@@ -881,7 +931,17 @@ impl Diff {
                 typed: b.ret,
             });
         }
-        compare_calls(a, b, ignored, plain, tolerance, &mut tally, &mut found);
+        let only_stand_ins = self.stand_in_calls_only && branch == Branch::ByAddress;
+        compare_calls(
+            a,
+            b,
+            ignored,
+            plain,
+            only_stand_ins,
+            tolerance,
+            &mut tally,
+            &mut found,
+        );
         if a.control_word != b.control_word {
             found(Found::ControlWord {
                 translation: a.control_word,
@@ -1022,6 +1082,7 @@ impl Diff {
         if branch == Branch::Direct {
             e.typed_force_direct();
         }
+        e.mem.note_changes();
         RECORDING.with(|r| {
             *r.borrow_mut() = Some(Recording {
                 calls: Vec::new(),
@@ -1033,6 +1094,7 @@ impl Diff {
                 next_local: 0,
                 tolerant: self.tolerance().is_some(),
                 first: None,
+                held: None,
                 harness_panicked: false,
             })
         });
@@ -1114,13 +1176,20 @@ fn same_registered(watched: &Watched, a: &Side, b: &Side) {
     }
 }
 
+/// The addresses of `data/overridable.tsv`.
+fn overridable() -> &'static HashSet<u32> {
+    static ALL: OnceLock<HashSet<u32>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        include_str!("../../data/overridable.tsv")
+            .lines()
+            .filter_map(|line| u32::from_str_radix(line.split('\t').next()?, 16).ok())
+            .collect()
+    })
+}
+
 /// Stops the test when `addr` is in `data/overridable.tsv`.
 fn refuse_overridable(addr: u32, why: &str) {
-    let hex = format!("{addr:08x}\t");
-    if include_str!("../../data/overridable.tsv")
-        .lines()
-        .any(|l| l.starts_with(&hex))
-    {
+    if overridable().contains(&addr) {
         panic!("{addr:08x} is overridable: {why}");
     }
 }
@@ -1223,13 +1292,25 @@ struct Seen {
 /// [`Diff::max_calls`]'s default.
 const DEFAULT_MAX_CALLS: usize = 100_000;
 
-/// How long one run of a case may take ([`RunWatch`]). A run takes milliseconds; one that makes no
-/// calls passes no call budget ([`Diff::max_calls`]), so a version that loops for good without
-/// calling ends here.
+/// How long one run of a case may work ([`RunWatch`]): processor time, where the system tells it. A
+/// run takes milliseconds; one that makes no calls passes no call budget ([`Diff::max_calls`]), so a
+/// version that loops for good without calling ends here, and a long run on a busy machine doesn't.
 const RUN_TIME_LIMIT: Duration = Duration::from_secs(30);
+/// How long a run may last however little it worked: one that waits for good.
+const RUN_WAIT_LIMIT: Duration = Duration::from_secs(600);
 
-/// The runs under way, by number: when each started and what it is.
-static RUNS: Mutex<BTreeMap<u64, (Instant, String)>> = Mutex::new(BTreeMap::new());
+/// A run under way.
+struct Run {
+    started: Instant,
+    /// Its thread's directory in `/proc`, on Linux.
+    thread: Option<String>,
+    /// The thread's processor time at the watchdog's first look, which comes within a second.
+    worked_before: Option<Duration>,
+    what: String,
+}
+
+/// The runs under way, by number.
+static RUNS: Mutex<BTreeMap<u64, Run>> = Mutex::new(BTreeMap::new());
 static NEXT_RUN: AtomicU64 = AtomicU64::new(0);
 static WATCHDOG: Once = Once::new();
 /// How long the watchdog waits for its message to be written before it ends the process.
@@ -1257,26 +1338,40 @@ impl RunWatch {
         });
         let run = NEXT_RUN.fetch_add(1, Ordering::Relaxed);
         let started = Instant::now();
+        thread_local! {
+            static THREAD: Option<String> = std::fs::read_link("/proc/thread-self")
+                .ok()
+                .map(|thread| format!("/proc/{}", thread.display()));
+        }
+        let watched = Run {
+            started,
+            thread: THREAD.with(Clone::clone),
+            worked_before: None,
+            what,
+        };
         RUNS.lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(run, (started, what));
+            .insert(run, watched);
         RunWatch { run, started }
     }
 
     /// The run is over: it stops being watched, and one that went past [`RUN_TIME_LIMIT`] fails the
     /// test.
     fn end(self) {
-        if let Some(message) = self.forget().and_then(|what| overdue(self.started, &what)) {
+        let ended = self.forget().map(|run| Run {
+            started: self.started,
+            ..run
+        });
+        if let Some(message) = ended.and_then(|run| run.overdue()) {
             panic!("{message}");
         }
     }
 
     /// Stops watching the run; answers what it was.
-    fn forget(&self) -> Option<String> {
+    fn forget(&self) -> Option<Run> {
         RUNS.lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&self.run)
-            .map(|(_, what)| what)
     }
 }
 
@@ -1286,17 +1381,40 @@ impl Drop for RunWatch {
     }
 }
 
-/// What the watchdog says about a run started at `started` that is past [`RUN_TIME_LIMIT`].
-fn overdue(started: Instant, what: &str) -> Option<String> {
-    let elapsed = started.elapsed();
-    (elapsed > RUN_TIME_LIMIT).then(|| {
-        format!(
-            "{what} has run for {:.2}s, past the {}s a run may take: most likely a loop that \
+impl Run {
+    /// The processor time its thread has had, from the first number (nanoseconds) of its `schedstat`.
+    fn thread_worked(&self) -> Option<Duration> {
+        let file = format!("{}/schedstat", self.thread.as_ref()?);
+        let nanoseconds = std::fs::read_to_string(file).ok()?;
+        let nanoseconds = nanoseconds.split(' ').next()?.parse().ok()?;
+        Some(Duration::from_nanos(nanoseconds))
+    }
+
+    /// What the watchdog says about a run past [`RUN_TIME_LIMIT`] or [`RUN_WAIT_LIMIT`].
+    fn overdue(&self) -> Option<String> {
+        let elapsed = self.started.elapsed();
+        if elapsed <= RUN_TIME_LIMIT {
+            return None;
+        }
+        let worked = match (self.worked_before, self.thread_worked()) {
+            (Some(before), Some(now)) => now.saturating_sub(before),
+            _ => elapsed,
+        };
+        let (taken, limit) = if worked > RUN_TIME_LIMIT {
+            (worked, RUN_TIME_LIMIT)
+        } else if elapsed > RUN_WAIT_LIMIT {
+            (elapsed, RUN_WAIT_LIMIT)
+        } else {
+            return None;
+        };
+        Some(format!(
+            "{} has run for {:.2}s, past the {}s a run may take: most likely a loop that \
              makes no calls, which the call budget can't stop.",
-            elapsed.as_secs_f64(),
-            RUN_TIME_LIMIT.as_secs()
-        )
-    })
+            self.what,
+            taken.as_secs_f64(),
+            limit.as_secs()
+        ))
+    }
 }
 
 fn watch_runs() {
@@ -1305,8 +1423,13 @@ fn watch_runs() {
         let overdue = RUNS
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .values()
-            .find_map(|(started, what)| overdue(*started, what))
+            .values_mut()
+            .find_map(|run| {
+                if run.worked_before.is_none() {
+                    run.worked_before = run.thread_worked();
+                }
+                run.overdue()
+            })
             .map(|message| format!("{message} Ending the test process."));
         if let Some(message) = overdue {
             let (written, wait) = std::sync::mpsc::channel();
@@ -1338,7 +1461,9 @@ struct Recording {
     tolerant: bool,
     /// Under a float tolerance: memory as it compares at the first call (the function under test),
     /// by page, for the later calls' `f32` words to be told against.
-    first: Option<Vec<(u32, Vec<u8>)>>,
+    first: Option<SeenPages>,
+    /// Memory as it stood at the last call.
+    held: Option<Held>,
     /// Whether the harness's own code panicked at a call ([`seen_call`]): the run raises that
     /// again instead of taking it for the guest's stop.
     harness_panicked: bool,
@@ -1350,7 +1475,7 @@ struct Recording {
 /// case, and the next cases, which build the same world, find most of their pages hashed.
 #[derive(Default)]
 struct PageHashes {
-    pages: Vec<(u32, Vec<SeenPage>)>,
+    pages: Vec<(u32, Vec<Rc<SeenPage>>)>,
     /// The tables of mapped pages [`memory_floats`] has met (each as
     /// [`Mem::mapped_pages`](crate::mem::Mem) gives it), latest first, with the number a
     /// [`PageKey`] names it by.
@@ -1378,6 +1503,23 @@ struct SeenPage {
     compared: Option<Vec<u8>>,
 }
 
+impl SeenPage {
+    fn compared(&self) -> &[u8] {
+        self.compared.as_deref().unwrap_or(&self.bytes)
+    }
+}
+
+/// Pages by address, lowest first, each with what it held.
+type SeenPages = Vec<(u32, Rc<SeenPage>)>;
+
+/// A side's memory as [`PageHashes::each_page`] last met it. While the table of mapped pages and the
+/// key stay the same, only the pages written since are looked at again.
+struct Held {
+    mapping: u64,
+    key: PageKey,
+    pages: SeenPages,
+}
+
 /// The contents [`PageHashes`] keeps of a page, and the most pages it holds before it starts
 /// afresh.
 const PAGE_CONTENTS: usize = 4;
@@ -1398,45 +1540,75 @@ impl PageHashes {
         self.last_mapping
     }
 
-    /// `each` of the pages of `mapped` (lowest first) but those wholly on `stack`, with what this
-    /// holds for its bytes in `e` under `key`, or else what `make` gives from the page, the key and
-    /// the bytes, kept from then on.
-    fn each_page(
+    /// The pages of `mapped` (lowest first) but those wholly on `stack`, each with what this holds for
+    /// its bytes in `e` under `key`, or else what `make` gives from the page, the key and the bytes, kept
+    /// from then on. `held` is the last answer for `e`: a page not written since keeps its place in it
+    /// without another look ([`Mem::take_changed`](crate::mem::Mem)).
+    fn each_page<'h>(
         &mut self,
         e: &Engine,
-        mapped: Vec<u32>,
+        mapped: &[u32],
         stack: Option<(u32, u32)>,
         key: PageKey,
+        held: &'h mut Option<Held>,
         make: impl Fn(u32, PageKey, Vec<u8>) -> SeenPage,
-        mut each: impl FnMut(u32, &SeenPage),
-    ) {
+    ) -> &'h [(u32, Rc<SeenPage>)] {
         if self.pages.len() > CACHED_PAGES {
             self.pages.clear();
         }
-        let on_stack = |a: u32| stack.is_some_and(|(lo, hi)| (lo..hi).contains(&a));
-        let mut at = 0;
-        for page in mapped {
-            if on_stack(page) && on_stack(page + 0xfff) {
-                continue;
-            }
-            while at < self.pages.len() && self.pages[at].0 < page {
-                at += 1;
-            }
-            if at == self.pages.len() || self.pages[at].0 != page {
-                self.pages.insert(at, (page, Vec::new()));
-            }
-            let seen = &mut self.pages[at].1;
-            let raw = e.mem.page_bytes(page);
-            let found = match seen.iter().position(|s| s.key == key && s.bytes == raw) {
-                Some(found) => found,
-                None => {
-                    seen.truncate(PAGE_CONTENTS - 1);
-                    seen.insert(0, make(page, key, raw));
-                    0
+        let mapping = e.mem.mapping_number();
+        let changed = e.mem.take_changed();
+        let still = held
+            .as_ref()
+            .is_some_and(|h| h.mapping == mapping && h.key == key);
+        if let (Some(changed), Some(held), true) = (changed, held.as_mut(), still) {
+            for page in changed {
+                if let Ok(at) = held.pages.binary_search_by_key(&page, |(p, _)| *p) {
+                    held.pages[at].1 = self.look(e, page, key, &make);
                 }
-            };
-            each(page, &seen[found]);
+            }
+        } else {
+            let on_stack = |a: u32| stack.is_some_and(|(lo, hi)| (lo..hi).contains(&a));
+            let pages = mapped
+                .iter()
+                .filter(|&&page| !(on_stack(page) && on_stack(page + 0xfff)))
+                .map(|&page| (page, self.look(e, page, key, &make)))
+                .collect();
+            *held = Some(Held {
+                mapping,
+                key,
+                pages,
+            });
         }
+        held.as_ref().map_or(&[], |held| &held.pages)
+    }
+
+    /// What this holds for the bytes of `page` in `e` under `key`, made by `make` when it holds nothing.
+    fn look(
+        &mut self,
+        e: &Engine,
+        page: u32,
+        key: PageKey,
+        make: &impl Fn(u32, PageKey, Vec<u8>) -> SeenPage,
+    ) -> Rc<SeenPage> {
+        let at = match self.pages.binary_search_by_key(&page, |(p, _)| *p) {
+            Ok(at) => at,
+            Err(at) => {
+                self.pages.insert(at, (page, Vec::new()));
+                at
+            }
+        };
+        let seen = &mut self.pages[at].1;
+        if let Some(found) = seen
+            .iter()
+            .find(|s| s.key == key && e.mem.page_is(page, &s.bytes))
+        {
+            return Rc::clone(found);
+        }
+        let new = Rc::new(make(page, key, e.mem.page_bytes(page)));
+        seen.truncate(PAGE_CONTENTS - 1);
+        seen.insert(0, Rc::clone(&new));
+        new
     }
 }
 
@@ -1567,13 +1739,13 @@ impl Tally {
 
 /// The word at `addr` as memory compared at a side's first call ([`Recording::first`]); 0 on a page
 /// mapped since, which starts zeroed (a page only one side maps shows in the call's hash).
-fn first_word(first: &[(u32, Vec<u8>)], addr: u32) -> u32 {
+fn first_word(first: &[(u32, Rc<SeenPage>)], addr: u32) -> u32 {
     let page = addr & !0xfff;
     let Ok(at) = first.binary_search_by_key(&page, |(p, _)| *p) else {
         return 0;
     };
     let k = (addr - page) as usize;
-    let bytes = &first[at].1;
+    let bytes = first[at].1.compared();
     u32::from_le_bytes([bytes[k], bytes[k + 1], bytes[k + 2], bytes[k + 3]])
 }
 
@@ -1582,8 +1754,8 @@ fn first_word(first: &[(u32, Vec<u8>)], addr: u32) -> u32 {
 fn floats_within(
     x: &[(u32, u32)],
     y: &[(u32, u32)],
-    x_first: &[(u32, Vec<u8>)],
-    y_first: &[(u32, Vec<u8>)],
+    x_first: &[(u32, Rc<SeenPage>)],
+    y_first: &[(u32, Rc<SeenPage>)],
     t: Tolerance,
     tally: &mut Tally,
 ) -> bool {
@@ -1718,10 +1890,24 @@ fn seen_call(e: &Engine, addr: u32, words: &[u32], recording: &mut Recording) ->
     let (memory, floats) = PAGE_HASHES.with(|c| {
         let cache = &mut c.borrow_mut();
         if tolerant {
-            memory_floats(e, stack, loose, &mut recording.first, cache)
+            memory_floats(
+                e,
+                stack,
+                loose,
+                &mut recording.first,
+                &mut recording.held,
+                cache,
+            )
         } else {
             (
-                memory_hash_cached(e, stack, recording.nan_payloads, loose, cache),
+                memory_hash_cached(
+                    e,
+                    stack,
+                    recording.nan_payloads,
+                    loose,
+                    &mut recording.held,
+                    cache,
+                ),
                 Vec::new(),
             )
         }
@@ -1833,14 +2019,14 @@ fn memory_floats(
     e: &Engine,
     stack: Option<(u32, u32)>,
     loose: bool,
-    first: &mut Option<Vec<(u32, Vec<u8>)>>,
+    first: &mut Option<SeenPages>,
+    held: &mut Option<Held>,
     cache: &mut PageHashes,
 ) -> (u64, Vec<(u32, u32)>) {
     let mapped = e.mem.mapped_pages();
     let key = (stack, false, loose, Some(cache.mapping(&mapped)));
     let mut hash = 0u64;
     let mut floats = Vec::new();
-    let mut pages = Vec::new();
     let make = |page: u32, key: PageKey, raw: Vec<u8>| {
         let compared = comparable_page(page, &raw, stack, false, loose);
         let mut masked = compared.clone();
@@ -1853,29 +2039,30 @@ fn memory_floats(
             bytes: raw,
         }
     };
-    cache.each_page(e, mapped, stack, key, make, |page, seen| {
-        let compared = seen.compared.as_deref().unwrap_or(&seen.bytes);
-        match first.as_deref() {
-            None => pages.push((page, compared.to_vec())),
-            // The first call's own floats are the setup's, alike on both sides by construction.
-            Some(first) => {
-                let first = first
-                    .binary_search_by_key(&page, |(p, _)| *p)
-                    .map_or(&first[..0], |at| &first[at..=at]);
-                if first.first().map(|(_, bytes)| bytes.as_slice()) != Some(compared) {
-                    floats.extend(
-                        seen.floats
-                            .iter()
-                            .map(|&(offset, value)| (page + offset, value))
-                            .filter(|&(addr, value)| first_word(first, addr) != value),
-                    );
-                }
+    let pages = cache.each_page(e, &mapped, stack, key, held, make);
+    if let Some(first) = first.as_deref() {
+        // The first call's own floats are the setup's, alike on both sides by construction.
+        for (page, seen) in pages {
+            let first = first
+                .binary_search_by_key(page, |(p, _)| *p)
+                .map_or(&first[..0], |at| &first[at..=at]);
+            let same = first.first().is_some_and(|(_, before)| {
+                Rc::ptr_eq(before, seen) || before.compared() == seen.compared()
+            });
+            if !same {
+                floats.extend(
+                    (seen.floats.iter())
+                        .map(|&(offset, value)| (page + offset, value))
+                        .filter(|&(addr, value)| first_word(first, addr) != value),
+                );
             }
         }
+    }
+    for (_, seen) in pages {
         hash = fold_page(hash, seen.hash);
-    });
+    }
     if first.is_none() {
-        *first = Some(pages);
+        *first = Some(pages.to_vec());
     }
     (hash, floats)
 }
@@ -1995,10 +2182,10 @@ fn memory_hash_cached(
     stack: Option<(u32, u32)>,
     nan_payloads: bool,
     loose: bool,
+    held: &mut Option<Held>,
     cache: &mut PageHashes,
 ) -> u64 {
     let key = (stack, nan_payloads, loose, None);
-    let mut hash = 0u64;
     let make = |page: u32, key: PageKey, raw: Vec<u8>| SeenPage {
         key,
         hash: hash_page(
@@ -2009,10 +2196,10 @@ fn memory_hash_cached(
         floats: Vec::new(),
         compared: None,
     };
-    cache.each_page(e, e.mem.mapped_pages(), stack, key, make, |_, seen| {
-        hash = fold_page(hash, seen.hash);
-    });
-    hash
+    cache
+        .each_page(e, &e.mem.mapped_pages(), stack, key, held, make)
+        .iter()
+        .fold(0, |hash, (_, seen)| fold_page(hash, seen.hash))
 }
 
 /// A page as it compares: the stack's bytes cleared, and NaNs in one form when their payloads may
@@ -2085,7 +2272,7 @@ struct Side {
     stop: Option<String>,
     calls: Vec<Seen>,
     /// Under [`Diff::float_ulps`]: memory as it compared at the first call ([`Recording::first`]).
-    first: Vec<(u32, Vec<u8>)>,
+    first: SeenPages,
     stack: Option<(u32, u32)>,
     control_word: u16,
     clock: (u32, u32),
@@ -2130,11 +2317,13 @@ fn without_subtrees(calls: &[Seen], drop: impl Fn(&Seen) -> bool) -> Vec<&Seen> 
 /// second, the typed version's, at every depth. With a `tolerance` ([`Diff::float_ulps`],
 /// [`Diff::float_abs`]) the `f32` words, in the call's words, behind them and in memory, compare
 /// within it.
+#[allow(clippy::too_many_arguments)]
 fn compare_calls(
     a: &Side,
     b: &Side,
     ignored: &[u32],
     plain: &[u32],
+    only_stand_ins: bool,
     tolerance: Option<Tolerance>,
     tally: &mut Tally,
     found: &mut impl FnMut(Found),
@@ -2145,13 +2334,19 @@ fn compare_calls(
     // alike, while its own call to one still shows. A plain callee's call (not what it calls) on the
     // typed side only, at every depth: the translation's plain Rust call isn't logged and the typed
     // version's is, so a translation that calls it by address after all still shows.
-    let a_calls = without_subtrees(&a.calls, |c| ignored.contains(&c.addr));
+    let compared = |side: &Side, addr: u32| {
+        !only_stand_ins
+            || !matches!(side.engine.registered_identity(addr), Some((_, false)))
+            || overridable().contains(&addr)
+    };
+    let mut a_calls = without_subtrees(&a.calls, |c| ignored.contains(&c.addr));
+    a_calls.retain(|c| compared(a, c.addr));
     let b_top = b.calls.first().map_or(0, |c| c.depth);
     let b_calls: Vec<&Seen> = without_subtrees(&b.calls, |c| {
         ignored.contains(&c.addr) && c.depth > b_top + 1
     })
     .into_iter()
-    .filter(|c| !plain.contains(&c.addr))
+    .filter(|c| !plain.contains(&c.addr) && compared(b, c.addr))
     .collect();
     // Without a tolerance no float is recorded apart, so this one is never used.
     let t = tolerance.unwrap_or(Tolerance { ulps: 0, abs: 0.0 });
@@ -2319,7 +2514,11 @@ pub enum Found {
     },
     /// Both stopped alike where the test didn't expect it ([`Diff::expect_stops`]), or at an
     /// untranslated address: nothing after the stop was compared.
-    StoppedAlike { message: String },
+    StoppedAlike {
+        message: String,
+        /// The last outgoing call before it.
+        after: Option<u32>,
+    },
     /// [`Diff::expect_stops`] said this input stops, and neither side did.
     ExpectedStop,
     /// The return value, bit for bit.
@@ -2389,10 +2588,11 @@ impl fmt::Display for Difference {
             Found::Stop { translation, typed } => {
                 write!(f, "stop: translation {translation:?}, typed {typed:?}")
             }
-            Found::StoppedAlike { message } => write!(
+            Found::StoppedAlike { message, after } => write!(
                 f,
-                "both stopped, so nothing after it was compared: {message:?} (a test of the stop \
-                 says `.expect_stops(|_| true)`; an open function needs a double)"
+                "both stopped, last call {:08x}, so nothing after it was compared: {message:?} (a \
+                 test of the stop says `.expect_stops(|_| true)`; an open function needs a double)",
+                after.unwrap_or(0)
             ),
             Found::ExpectedStop => {
                 write!(f, "the test says this input stops, and neither side did")
@@ -2487,8 +2687,7 @@ pub struct Report {
     /// named holds its address, and the direct branch has run nowhere.
     pub direct_calls: usize,
     /// The addresses of `typed_call!`s on those runs that no named family holds and
-    /// [`Diff::goes_by_address`] doesn't list: the functions they name ran nowhere, so
-    /// [`Report::assert_same`] fails.
+    /// [`Diff::goes_by_address`] doesn't list: their translations ran.
     pub unnamed: Vec<u32>,
     /// Differences found.
     pub found: usize,
@@ -2520,23 +2719,16 @@ impl Report {
         }
     }
 
-    /// Stops the test when nothing ran, anything differed, or a `typed_call!`'s function ran nowhere.
+    /// Stops the test when nothing ran or anything differed.
     #[track_caller]
     pub fn assert_same(&self) {
         assert!(self.runs > 0, "nothing ran: no case was generated");
         assert!(self.found == 0, "{self}");
-        assert!(
-            self.unnamed.is_empty(),
-            "typed_call! at {:08x?} went by address: no family this test names holds it, so the \
-             function it names ran nowhere. Name its family with `.family(..)`, or list the address \
-             in `.goes_by_address(..)` when another test runs it",
-            self.unnamed
-        );
     }
 
-    /// Whether something ran, nothing differed and every `typed_call!`'s function ran.
+    /// Whether something ran and nothing differed.
     pub fn is_same(&self) -> bool {
-        self.runs > 0 && self.found == 0 && self.unnamed.is_empty()
+        self.runs > 0 && self.found == 0
     }
 }
 
@@ -3298,6 +3490,21 @@ mod tests {
         watch.end();
     }
 
+    /// A run that got little of a busy machine's time is not past its limit; one that never ends is.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_run_is_held_to_the_time_it_worked() {
+        let before = |time: Duration| Instant::now().checked_sub(time).expect("an older clock");
+        let watch = RunWatch::start("a starved run".into());
+        let mut run = watch.forget().expect("the run is watched");
+        run.worked_before = run.thread_worked();
+        assert!(run.worked_before.is_some());
+        run.started = before(RUN_TIME_LIMIT * 2);
+        assert_eq!(run.overdue(), None);
+        run.started = before(RUN_WAIT_LIMIT + Duration::from_secs(1));
+        assert!(run.overdue().is_some_and(|text| text.contains("601.")));
+    }
+
     /// No case generated: a green test here would have checked nothing.
     #[test]
     #[should_panic(expected = "nothing ran")]
@@ -3330,7 +3537,8 @@ mod tests {
         assert_eq!(
             report.first[0].what,
             Found::StoppedAlike {
-                message: "read of unmapped memory at 03000000".to_string()
+                message: "read of unmapped memory at 03000000".to_string(),
+                after: Some(0x0040_2000),
             }
         );
         let report = diff().expect_stops(|_| true).run();
@@ -3555,8 +3763,7 @@ mod tests {
     }
 
     /// A function with a `typed_call!` and a test that names no family: everything goes by address,
-    /// as in play with that family off, so the function the `typed_call!` names ran nowhere. That fails
-    /// unless the test says it means it.
+    /// as in play with that family off, and the report names it.
     #[test]
     fn a_typed_call_with_no_family_named_goes_by_address() {
         fn right(e: &mut Engine, x: u32) -> u32 {
@@ -3569,34 +3776,11 @@ mod tests {
         assert_eq!(report.direct_calls, 0);
         if cfg!(debug_assertions) {
             assert_eq!(report.unnamed, [0x0040_2200]);
-            assert!(!report.is_same());
-            let stopped = catch_unwind(AssertUnwindSafe(|| report.assert_same()));
-            assert!(stopped.is_err());
         }
-        let report = diff.goes_by_address(&[0x0040_2200]).run();
         report.assert_same();
-        assert_eq!(report.direct_calls, 0);
         assert!(report.is_same());
-    }
-
-    /// The hole this closes: the wrong function inside a `typed_call!` whose family the test doesn't
-    /// name runs nowhere and compares equal, so only the report's `unnamed` catches it.
-    #[test]
-    fn the_wrong_function_in_an_unnamed_family_does_not_pass() {
-        if !cfg!(debug_assertions) {
-            return;
-        }
-        fn not_the_member(_: &mut Engine, _: u32) -> u32 {
-            0xdead
-        }
-        fn wrong(e: &mut Engine, x: u32) -> u32 {
-            let got: u32 = crate::typed_call!(FAMILY_ID, 0x0040_2200, not_the_member(e, x));
-            got + 1
-        }
-        let report = diff_of_caller(crate::entry!(0x0040_2000, wrong(u32) -> u32)).run();
-        assert_eq!(report.found, 0, "{report}");
-        assert!(!report.is_same());
-        assert!(catch_unwind(AssertUnwindSafe(|| report.assert_same())).is_err());
+        let report = diff.goes_by_address(&[0x0040_2200]).run();
+        assert!(report.unnamed.is_empty());
     }
 
     /// A setup that registers at a watched address where nothing was, on one side only: a double on
@@ -4044,7 +4228,7 @@ mod tests {
         let mut cache = PageHashes::default();
         let mut hashes = |e: &Engine| {
             keys.map(|(stack, nans, loose)| {
-                let cached = memory_hash_cached(e, stack, nans, loose, &mut cache);
+                let cached = memory_hash_cached(e, stack, nans, loose, &mut None, &mut cache);
                 assert_eq!(
                     cached,
                     memory_hash(e, stack, nans, loose),
@@ -4085,8 +4269,8 @@ mod tests {
             let mut cache = PageHashes::default();
             (
                 memory_hash(&e, None, false, false),
-                memory_hash_cached(&e, None, false, false, &mut cache),
-                memory_floats(&e, None, false, &mut None, &mut cache).0,
+                memory_hash_cached(&e, None, false, false, &mut None, &mut cache),
+                memory_floats(&e, None, false, &mut None, &mut None, &mut cache).0,
             )
         };
         let (a, b) = (hashes(0x0300_0000), hashes(0x0310_0000));
@@ -4108,18 +4292,24 @@ mod tests {
         const POINTED: u32 = 0x2000_0000;
         let stack = Some((0x0200_0800, 0x0200_1000));
         let mut cache = PageHashes::default();
-        let mut floats = |e: &Engine, first: &mut Option<Vec<(u32, Vec<u8>)>>| {
+        let mut floats = |e: &Engine, first: &mut Option<SeenPages>| {
             let mut fresh_first = first.clone();
             let fresh = memory_floats(
                 e,
                 stack,
                 false,
                 &mut fresh_first,
+                &mut None,
                 &mut PageHashes::default(),
             );
-            let cached = memory_floats(e, stack, false, first, &mut cache);
+            let cached = memory_floats(e, stack, false, first, &mut None, &mut cache);
             assert_eq!(cached, fresh);
-            assert_eq!(*first, fresh_first);
+            let compared = |first: &Option<SeenPages>| -> Vec<(u32, Vec<u8>)> {
+                (first.iter().flatten())
+                    .map(|(page, seen)| (*page, seen.compared().to_vec()))
+                    .collect()
+            };
+            assert_eq!(compared(first), compared(&fresh_first));
             cached
         };
         let side = |float: u32| {
@@ -4154,6 +4344,71 @@ mod tests {
         assert_eq!(floats(&a, &mut first_a).1, [(POINTER, POINTED)]);
         a.map(POINTED, 0x1000);
         assert!(floats(&a, &mut first_a).1.is_empty());
+    }
+
+    /// Looking only at the pages written since the last call gives what a look at all of them gives,
+    /// after every way the memory can change: stores of each width, one across a page's end, a copy, a
+    /// zeroing, an interlocked word, a block allocated and freed, and pages mapped, unmapped and mapped
+    /// again.
+    #[test]
+    fn the_changed_pages_alone_give_the_whole_memory() {
+        const BASE: u32 = 0x0200_0000;
+        let mut e = Engine::new();
+        e.map(BASE, 0x8000);
+        e.mem.note_changes();
+        let stack = Some((BASE + 0x7800, BASE + 0x8000));
+        let (mut held, mut held_floats) = (None, None);
+        let mut cache = PageHashes::default();
+        let (mut first, mut whole_first) = (None, None);
+        let mut blocks = Vec::new();
+        let mut hashes = HashSet::new();
+        let mut seed = 0x2545_f491u32;
+        for step in 0..600u32 {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            let at = BASE + (seed >> 8) % 0x7f00;
+            match step % 12 {
+                0 => e.mem.set_u8(at, seed as u8),
+                1 => e.mem.set_u16(at, seed as u16),
+                2 => e.mem.set_u32(at, seed),
+                3 => e.mem.set_u64(BASE + 0x1ffc, u64::from(seed) << 16 | 0x55),
+                4 => e
+                    .mem
+                    .write(BASE + 0x2ff0, &seed.to_le_bytes().repeat(0x500)),
+                5 => e.mem.zero(at, 0x40),
+                6 => {
+                    let word = e.mem.atomic_u32(at & !3).expect("a mapped word");
+                    word.store(seed, Ordering::Release);
+                }
+                7 => blocks.push(e.mem.alloc(0x30)),
+                8 if step % 24 == 8 => e.mem.free(blocks.pop().expect("a block")),
+                9 => e.map(0x0300_0000 + (step << 12), 0x1000),
+                10 if step % 24 == 10 => e.mem.unmap(BASE + 0x5000, 0x1000),
+                10 | 11 => e.map(BASE + 0x5000, 0x1000),
+                _ => e.mem.set_f32(at & !3, 1.5),
+            }
+            // The two share the engine's notes, so they take turns, each after a whole look.
+            if step % 100 < 50 {
+                held_floats = None;
+                let hash = memory_hash_cached(&e, stack, true, false, &mut held, &mut cache);
+                assert_eq!(hash, memory_hash(&e, stack, true, false), "step {step}");
+                hashes.insert(hash);
+            } else {
+                held = None;
+                let seen = memory_floats(&e, stack, true, &mut first, &mut held_floats, &mut cache);
+                let whole = memory_floats(
+                    &e,
+                    stack,
+                    true,
+                    &mut whole_first,
+                    &mut None,
+                    &mut PageHashes::default(),
+                );
+                assert_eq!(seen, whole, "step {step}");
+            }
+        }
+        assert!(hashes.len() > 200, "{} different memories", hashes.len());
     }
 
     /// NaN payloads differ by default, and may be let through where the float rule accepts it:
@@ -4873,7 +5128,7 @@ mod tests {
             .run();
         assert_eq!(report.found, 1, "{report}");
         assert!(
-            matches!(&report.first[0].what, Found::StoppedAlike { message } if message.starts_with("call budget spent")),
+            matches!(&report.first[0].what, Found::StoppedAlike { message, .. } if message.starts_with("call budget spent")),
             "{report}"
         );
     }
@@ -5113,6 +5368,46 @@ mod tests {
         assert_eq!(report.direct_calls, usize::from(cfg!(debug_assertions)));
     }
 
+    /// A listed callee the translation calls by address after all compares: the same call is the same,
+    /// another word is a difference.
+    #[test]
+    fn translation_calls_plainly_compares_a_call_the_translation_logs() {
+        fn translated(e: &mut Engine) {
+            e.call(CALLEE, &[1]);
+        }
+        fn same(e: &mut Engine) {
+            e.call(CALLEE, &[1]);
+        }
+        fn another_word(e: &mut Engine) {
+            e.call(CALLEE, &[2]);
+        }
+        let run = |typed: (u32, AbiFn)| {
+            Diff::new(typed)
+                .translation(crate::entry!(0x0040_2000, translated()).1)
+                .translation_calls_plainly(&[CALLEE])
+                .control_words(&[OTHER_THREADS])
+                .setup(|e, _| {
+                    e.register(CALLEE, |_, _| Ret::default());
+                    vec![]
+                })
+                .run()
+        };
+        run(crate::entry!(0x0040_2000, same())).assert_same();
+        assert_eq!(run(crate::entry!(0x0040_2000, another_word())).found, 1);
+        // A callee also done in place somewhere is left out on both sides.
+        Diff::new(crate::entry!(0x0040_2000, same()))
+            .translation(crate::entry!(0x0040_2000, translated()).1)
+            .ignore_calls(&[CALLEE])
+            .translation_calls_plainly(&[CALLEE])
+            .control_words(&[OTHER_THREADS])
+            .setup(|e, _| {
+                e.register(CALLEE, |_, _| Ret::default());
+                vec![]
+            })
+            .run()
+            .assert_same();
+    }
+
     /// `translation_calls_plainly` drops the typed side only: the translation logging the call (it
     /// isn't plain after all) still differs when the typed version doesn't make it.
     #[test]
@@ -5160,6 +5455,48 @@ mod tests {
             .run();
         assert_eq!(report.found, 1, "{report}");
         assert!(matches!(report.first[0].what, Found::Memory { .. }));
+    }
+
+    /// One side does the work of a callee that runs as itself in place: only what the callee does
+    /// compares, and a call to a double still does.
+    #[test]
+    fn compares_calls_to_stand_ins_leaves_out_callees_that_run_as_themselves() {
+        fn real(e: &mut Engine) {
+            e.mem.set_u32(0x0200_0000, 5);
+            e.call(CALLEE, &[1]);
+        }
+        fn by_address(e: &mut Engine) {
+            e.call(0x0040_2180, &[]);
+        }
+        fn in_place(e: &mut Engine) {
+            real(e);
+        }
+        fn without_the_store(e: &mut Engine) {
+            e.call(CALLEE, &[1]);
+        }
+        fn another_word(e: &mut Engine) {
+            e.mem.set_u32(0x0200_0000, 5);
+            e.call(CALLEE, &[2]);
+        }
+        let diff = |typed: Diff| {
+            typed
+                .translation(crate::entry!(0x0040_2000, by_address()).1)
+                .compares_calls_to_stand_ins()
+                .control_words(&[OTHER_THREADS])
+                .setup(|e, _| {
+                    e.map(0x0200_0000, 0x10);
+                    let (at, f) = crate::entry!(0x0040_2180, real());
+                    e.register(at, f);
+                    e.register_double(CALLEE, |_, _| Ret::default());
+                    vec![]
+                })
+                .run()
+        };
+        diff(Diff::new(crate::entry!(0x0040_2000, in_place()))).assert_same();
+        let report = diff(Diff::new(crate::entry!(0x0040_2000, without_the_store())));
+        assert!(matches!(report.first[0].what, Found::BeforeCall { .. }));
+        let report = diff(Diff::new(crate::entry!(0x0040_2000, another_word())));
+        assert!(matches!(report.first[0].what, Found::Call { .. }));
     }
 
     #[test]

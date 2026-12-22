@@ -19,7 +19,7 @@
 
 use crate::{entry, AbiFn, Engine};
 use engine_core::args;
-use engine_core::typed::leaf;
+use engine_core::typed::{leaf, shared};
 use engine_core::typed::{Family, FamilyId, Threads};
 use engine_core::typed_call;
 use engine_core::x87::{x87_load32, x87_quiet, x87_quiet_bits, x87_store32, x87_sub};
@@ -34,7 +34,7 @@ pub const FAMILY: FamilyId = FamilyId::new(6);
 /// otherwise (`NV_TYPED=off` or `topic_order:off`).
 ///
 /// Its members are game-wide helpers, not the topic list's alone: the case-insensitive compare `00404dc0`
-/// (which animation, scripts, models and AI call too), the float check `0040eb10`, the priority `00526ae0`
+/// (which animation, scripts, models and AI call too), the priority `00526ae0`
 /// and the editor id `00618660` run typed for every caller. So `topic_order:off` changes more than the topic
 /// order, and while the family is on a trace shows no CRT calls (`00ec68e4`, `00ec67d6`) under `00404dc0`.
 pub static TOPIC_ORDER: Family = Family {
@@ -54,8 +54,6 @@ const EMPTY_STRING: u32 = 0x0101_1584;
 /// float check is given as its epsilon.
 const PRIORITY_LIMIT: u32 = 0x0103_0f28;
 const PRIORITY_EPSILON: u32 = 0x0101_7d00;
-/// The `double` 0.0 the float check compares its epsilon with.
-const ZERO: u32 = 0x0101_2060;
 /// The CRT's `_stricmp` (`00ec68e4`) and its "the locale was changed" word.
 const CRT_STRICMP: u32 = 0x00ec_68e4;
 const LOCALE_CHANGED: u32 = 0x0126_fdf4;
@@ -78,21 +76,6 @@ pub fn editor_id(e: &mut Engine, this: u32) -> u32 {
 #[inline]
 pub fn priority(e: &mut Engine, this: u32) -> f32 {
     x87_quiet(e.mem.f32(this.wrapping_add(0x28)))
-}
-
-// Typed from 0040eb10
-/// Whether `a` and `b` differ by less than `epsilon` (cdecl, three floats): false when `epsilon`
-/// is below the `double` 0.0 at `01012060`, else `epsilon > |a - b|` in doubles, the difference
-/// taken as `a - b` when `b < a` and as `b - a` otherwise (also with a NaN). A NaN gives false.
-#[inline]
-pub fn approx_equal(e: &mut Engine, a: f32, b: f32, epsilon: f32) -> bool {
-    let zero: f64 = e.global(ZERO);
-    if f64::from(epsilon) < zero {
-        return false;
-    }
-    let (a, b) = (f64::from(a), f64::from(b));
-    let difference = if b < a { a - b } else { b - a };
-    f64::from(epsilon) > difference
 }
 
 // Typed from 00404dc0
@@ -159,9 +142,9 @@ pub fn compare(e: &mut Engine, a: u32, b: u32, by_priority: u8) -> bool {
         }
         let epsilon = x87_quiet_bits(e.global::<u32>(PRIORITY_EPSILON));
         let equal = typed_call!(
-            FAMILY,
+            shared::FAMILY,
             0x0040_eb10,
-            approx_equal(
+            shared::approx_equal(
                 e,
                 f32::from_bits(difference),
                 f32::from_bits(0),
@@ -244,7 +227,7 @@ pub fn buscar_lugar(e: &mut Engine, topic: u32, list: u32, by_priority: u8) -> O
                             break 'decide true;
                         }
                         let epsilon = x87_quiet_bits(e.global::<u32>(PRIORITY_EPSILON));
-                        if !approx_equal(
+                        if !shared::approx_equal(
                             e,
                             f32::from_bits(difference),
                             f32::from_bits(0),
@@ -298,7 +281,6 @@ fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
         entry!(0x0061_8660, editor_id(u32) -> u32),
         entry!(0x0052_6ae0, priority(u32) -> f32),
-        entry!(0x0040_eb10, approx_equal(f32, f32, f32) -> bool),
         entry!(0x0040_4dc0, stricmp(u32, u32) -> i32),
         entry!(0x0061_a450, compare(u32, u32, u8) -> bool),
     ]
@@ -312,6 +294,9 @@ mod tests {
 
     use super::*;
     use engine_core::typed::diff::{Diff, Input};
+
+    /// The `double` 0.0 the float check compares its epsilon with.
+    const ZERO: u32 = 0x0101_2060;
 
     /// A vtable of 0x140 bytes whose slot 0x130 is `slot`.
     fn vtable(e: &mut Engine, slot: u32) -> u32 {
@@ -508,8 +493,8 @@ mod tests {
     /// The float check on the harness's floats in every argument.
     #[test]
     fn approx_equal_of_any_floats_as_translated() {
-        Diff::new(entry!(0x0040_eb10, approx_equal(f32, f32, f32) -> bool))
-            .family(&TOPIC_ORDER)
+        Diff::new(entry!(0x0040_eb10, shared::approx_equal(f32, f32, f32) -> bool))
+            .family(&shared::SHARED)
             .inputs(&[Input::F32, Input::F32, Input::F32])
             .setup(|e, case| {
                 globals(e, 0);
@@ -534,8 +519,8 @@ mod tests {
             0x7f80_0000,
             0x7fc0_0000,
         ]);
-        Diff::new(entry!(0x0040_eb10, approx_equal(f32, f32, f32) -> bool))
-            .family(&TOPIC_ORDER)
+        Diff::new(entry!(0x0040_eb10, shared::approx_equal(f32, f32, f32) -> bool))
+            .family(&shared::SHARED)
             .inputs(&[floats, floats, floats])
             .setup(|e, case| {
                 globals(e, 0);

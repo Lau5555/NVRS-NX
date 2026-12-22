@@ -2,6 +2,7 @@ use crate::havok::box_contacts::hkpballgun_geometry::load_vec;
 use crate::havok::box_contacts::hkpballgun_geometry::store_vec;
 use crate::havok::bv_tree_agent3::zip_with;
 use engine_core::prelude::*;
+use engine_core::x87::x87_step;
 type Vec4 = [f32; 4];
 
 fn sub(a: Vec4, b: Vec4) -> Vec4 {
@@ -52,15 +53,17 @@ pub fn hk_solver_solve_stiff_spring_chain(
             ),
         );
         let sum = sum3(add_lanes(first, mul(second, splat(scale))));
-        let right = f64::from(a) * f64::from(x87_quiet(row_a[3])) - f64::from(sum);
+        let right =
+            (x87_step(f64::from(a)) * f64::from(x87_quiet(row_a[3])) - f64::from(sum)).value();
         let right = crate::native::to_float(right);
         let record = coefficients + 0xc * index;
         let previous = x87_quiet(e.mem.f32(solutions + 4 * index - 4));
         let coefficient_0 = x87_quiet(e.mem.f32(record));
         let coefficient_1 = x87_quiet(e.mem.f32(record + 4));
-        let solution = (f64::from(x87_quiet(right))
-            - f64::from(previous) * f64::from(coefficient_0))
-            / f64::from(coefficient_1);
+        let solution = ((x87_step(f64::from(x87_quiet(right)))
+            - x87_step(f64::from(previous)) * f64::from(coefficient_0))
+            / f64::from(coefficient_1))
+        .value();
         e.mem
             .set_f32(solutions + 4 * index, crate::native::to_float(solution));
     }
@@ -70,9 +73,9 @@ pub fn hk_solver_solve_stiff_spring_chain(
         let body1 = e.mem.u32(pairs + 4 * index + 4).wrapping_add(bodies);
         let solution = x87_quiet(e.mem.f32(solutions + 4 * index));
         let coefficient_2 = x87_quiet(e.mem.f32(coefficients + 0xc * index + 8));
-        let lambda = crate::native::to_float(
-            f64::from(solution) - f64::from(coefficient_2) * f64::from(previous_lambda),
-        );
+        let lambda = (x87_step(f64::from(solution))
+            - x87_step(f64::from(coefficient_2)) * f64::from(previous_lambda))
+        .single();
         let impulse0 = mul(load_vec(e, body0 + 0x30), splat(lambda));
         let impulse1 = mul(load_vec(e, body1 + 0x30), splat(lambda));
         let velocity0 = load_vec(e, body0 + 0x10);

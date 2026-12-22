@@ -10,14 +10,10 @@
 use super::layout::{NavMesh, NavMeshInfo, NavMeshTriangle, SimpleArray};
 use super::{copy_point, double_global, float_global, FAMILY, FLOAT_MAX};
 use crate::culling::layout::NiPoint3;
-use crate::native::to_float;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::{args, typed_call, Engine};
-
-/// Callees.
-/// `NiPoint3::operator==` (`this`, `other`).
-const POINT3_EQUALS: u32 = 0x0043_90c0;
 /// The `_vector_constructor_iterator_` (cdecl: array, element size, count, constructor).
 const VECTOR_CONSTRUCTOR_ITERATOR: u32 = 0x0040_1050;
 /// Constructor of the 16-byte element of the two-element array `006985c0` builds.
@@ -126,7 +122,15 @@ pub fn nav_mesh_find_interecting_edge2(
             let next = if edge + 1 == 3 { 0 } else { edge + 1 };
             let from = points.index(edge as u32, 12);
             let to = points.index(next as u32, 12);
-            if e.call(POINT3_EQUALS, &args![from, to]).bool() {
+            if engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0043_90c0,
+                crate::cell_refs::multiboundmarkerdata::multi_bound_marker_data_extents_equal(
+                    e,
+                    crate::word_as(from),
+                    crate::word_as(to)
+                )
+            ) {
                 continue;
             }
             let hit = typed_call!(
@@ -395,9 +399,9 @@ pub fn fn_006987d0(
                                 }
                                 // One operation on the float and the double, stored: the sum as a
                                 // double rounded once is the exe's float on every thread.
-                                let max_z = to_float(
-                                    f64::from(e.mem.f32(high.addr() + 8)) + double_global(e, Z_PAD),
-                                );
+                                let max_z = (x87_step(f64::from(e.mem.f32(high.addr() + 8)))
+                                    + double_global(e, Z_PAD))
+                                .single();
                                 e.mem.set_f32(high.addr() + 8, max_z);
                                 let object = ref_object(e, reference);
                                 let transformed_center = scratch.byte_add(0x88);

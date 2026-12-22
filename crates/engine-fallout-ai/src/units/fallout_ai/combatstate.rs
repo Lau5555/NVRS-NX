@@ -33,6 +33,7 @@
 use crate::prelude::*;
 use crate::types::{BSSimpleArray, NiPoint3};
 use crate::units::fallout_ai::highprocess::CombatTimer;
+use engine_core::x87::x87_step;
 
 layout! {
     /// `CombatState` (Xbox PDB), 0x22c bytes; PC offsets as in the PDB.
@@ -888,7 +889,7 @@ pub fn fn_00997cf0(e: &mut Engine, this: Ptr<CombatState>) {
         }
     }
 
-    fn_0099a530(e, this);
+    e.inline_helper().call(0x0099_a530, &args![this]);
 
     let dynamic_cover_timer = member(this, 0x1fc);
     if timer_running(e, dynamic_cover_timer) {
@@ -920,9 +921,9 @@ pub fn fn_00997cf0(e: &mut Engine, this: Ptr<CombatState>) {
                 second = (second as f64 + second as f64) as f32;
             }
             let margin: f64 = e.global(TWO_HUNDRED_FIFTY_SIX_DOUBLE);
-            if (maximum as f64) < second as f64 + margin {
+            if (maximum as f64) < (x87_step(second as f64) + margin).value() {
                 let margin: f64 = e.global(TWO_HUNDRED_FIFTY_SIX_DOUBLE);
-                maximum = (second as f64 + margin) as f32;
+                maximum = (x87_step(second as f64) + margin).single();
             }
             let first_bits = x87_quiet_bits(first.to_bits());
             let second_bits = x87_quiet_bits(second.to_bits());
@@ -1044,7 +1045,7 @@ pub fn fn_00997cf0(e: &mut Engine, this: Ptr<CombatState>) {
                 e.call(GET_WORLD_LOCATION, &args![target, theirs]);
                 let distance = e.call(0x0052_7a40, &args![mine, theirs]).f64();
                 let range = e.get(this, CombatState::fBetterWeaponOutOfRangeDistance) as f64;
-                if range * range > distance {
+                if (x87_step(range) * range).value() > distance {
                     e.call(0x0097_f220, &args![member(this, 0x21c)]);
                 }
             });
@@ -1055,7 +1056,7 @@ pub fn fn_00997cf0(e: &mut Engine, this: Ptr<CombatState>) {
     if e.get(this, CombatState::bInventoryDirty) != 0
         || (timer_running(e, inventory_timer) && timer_expired(e, inventory_timer))
     {
-        fn_009993c0(e, this);
+        e.call(0x0099_93c0, &args![this]);
     }
     e.call(0x009a_0c50, &args![this, 0u32]);
 
@@ -1141,7 +1142,7 @@ fn update_location_target(
         if minimum < maximum && e.call(0x009a_0a80, &args![this]).bool() {
             let radius = e.call(0x009a_0b70, &args![this]).f32();
             let lt = current_location_target(e, this);
-            let squared = radius as f64 * radius as f64;
+            let squared = (x87_step(radius as f64) * radius as f64).value();
             if e.get(lt, CombatLocationTarget::bNearTarget) != 0 {
                 if distance as f64 > squared {
                     let lt = current_location_target(e, this);
@@ -1156,7 +1157,7 @@ fn update_location_target(
             e.set(lt, CombatLocationTarget::bNearTarget, 0);
             let lt = current_location_target(e, this);
             let minimum = e.get(lt, CombatLocationTarget::fMinDistance) as f64;
-            if (distance as f64) < minimum * minimum {
+            if (distance as f64) < (x87_step(minimum) * minimum).value() {
                 let lt = current_location_target(e, this);
                 e.set(lt, CombatLocationTarget::bNearTarget, 1);
             }
@@ -1189,7 +1190,7 @@ fn update_location_target(
             }
             let first = setting_value_address(e, 0x011c_f45c);
             let second = setting_value_address(e, 0x011c_f45c);
-            let near = e.mem.f32(first) as f64 * e.mem.f32(second) as f64;
+            let near = (x87_step(e.mem.f32(first) as f64) * e.mem.f32(second) as f64).value();
             if (distance as f64) < near {
                 let lt = current_location_target(e, this);
                 let reference = e.get(lt, CombatLocationTarget::pRef);
@@ -1322,7 +1323,7 @@ pub fn fn_00998a50(e: &mut Engine, this: Ptr<CombatState>) {
                 }
                 if chosen != e.get(this, CombatState::pCurrentEmbeddedWeapon) {
                     e.set(this, CombatState::pCurrentEmbeddedWeapon, chosen);
-                    fn_009993c0(e, this);
+                    e.call(0x0099_93c0, &args![this]);
                     let controller = state_controller(e, this);
                     e.call(0x0097_f200, &args![controller]);
                 }
@@ -1556,7 +1557,7 @@ pub fn fn_00999260(e: &mut Engine, this: Ptr<CombatState>) {
         let plan = e.call(0x0098_0070, &args![controller]).u32();
         let value = e.call(0x0049_5460, &args![plan]).f32();
         let hundred: f64 = e.global(HUNDRED_DOUBLE);
-        let chance = (value as f64 / hundred) as f32;
+        let chance = (x87_step(value as f64) / hundred).single();
         if e.call(0x004d_ff00, &args![x87_quiet_bits(chance.to_bits())])
             .bool()
         {
@@ -1665,7 +1666,7 @@ pub fn fn_009993c0(e: &mut Engine, this: Ptr<CombatState>) {
                         let entry = e.mem.u32(item);
                         let health = e.call(0x004b_cdb0, &args![entry, 1u32]).f64();
                         let hundred: f64 = e.global(HUNDRED_DOUBLE);
-                        let health = health / hundred;
+                        let health = (x87_step(health) / hundred).value();
                         let slot = e.call(0x006b_3160, &args![weapons, index]).u32();
                         e.mem.set_f32(slot + 4, health as f32);
                     }
@@ -1687,7 +1688,7 @@ pub fn fn_009993c0(e: &mut Engine, this: Ptr<CombatState>) {
                             let more = e
                                 .call(0x0040_5c00, &args![effects, 0x22u32, 0u32, 0x10u32])
                                 .f64();
-                            score = (more + score as f64) as f32;
+                            score = (x87_step(more) + score as f64).single();
                         } else if kind == 0x12
                             && !e.call(0x0099_28c0, &args![plan, 0x100u32]).bool()
                         {
@@ -1954,12 +1955,13 @@ fn rate_weapons(e: &mut Engine, this: Ptr<CombatState>, frame: Ptr, context: Wea
             let controller = state_controller(e, this);
             if e.call(0x0070_31c0, &args![controller]).u32() == weapon {
                 let scale = setting_value_address(e, 0x011c_e4ac);
-                let scaled = e.mem.f32(maximum) as f64 * e.mem.f32(scale) as f64;
+                let scaled =
+                    (x87_step(e.mem.f32(maximum) as f64) * e.mem.f32(scale) as f64).value();
                 e.mem.set_f32(maximum, scaled as f32);
             }
             let range = e.mem.f32(maximum) as f64;
             let dps = e.mem.f32(entry + 8);
-            if distance as f64 > range * range {
+            if distance as f64 > (x87_step(range) * range).value() {
                 e.mem.set_u8(entry + 0x10, 0);
                 if best_out_of_range < dps {
                     best_out_of_range = x87_quiet(e.mem.f32(entry + 8));
@@ -1987,14 +1989,14 @@ fn rate_weapons(e: &mut Engine, this: Ptr<CombatState>, frame: Ptr, context: Wea
         let mut score = x87_quiet(e.mem.f32(entry + 8));
         if weapon == e.get(this, CombatState::pCurrentEmbeddedWeapon) {
             let bonus: f64 = e.global(CURRENT_WEAPON_BONUS_DOUBLE);
-            score = (score as f64 + bonus) as f32;
+            score = (x87_step(score as f64) + bonus).single();
         }
         if weapon == best_out_of_range_weapon {
             e.mem.set_u8(entry + 0x10, 1);
         }
         if e.mem.u8(entry + 0x10) == 0 {
             let divisor: f64 = e.global(OUT_OF_RANGE_DIVISOR_DOUBLE);
-            score = (score as f64 / divisor) as f32;
+            score = (x87_step(score as f64) / divisor).single();
             let range = e.mem.f32(entry + 0xc);
             if e.get(this, CombatState::fBetterWeaponOutOfRangeDistance) < range
                 && best_in_range < e.mem.f32(entry + 8)
@@ -2444,7 +2446,7 @@ pub fn combat_state_get_last_seen_target_firing_location(
     let target = target(e, this);
     let offset = e.call(0x009a_8460, &args![target, 2u32, 1u32]).f64();
     let z = e.get(out, NiPoint3::z);
-    e.set(out, NiPoint3::z, (offset + z as f64) as f32);
+    e.set(out, NiPoint3::z, (x87_step(offset) + z as f64).single());
     true
 }
 
@@ -2655,15 +2657,18 @@ fn find_location_of_kind(e: &mut Engine, this: Ptr<CombatState>, context: FindCo
         2 | 4 | 5 => {
             let controller = state_controller(e, this);
             let weapon = e.call(0x0070_31c0, &args![controller]).u32();
-            fn_0099b8e0(
-                e,
-                this,
-                weapon,
-                Ptr::new(search_info),
-                cover,
-                location.addr(),
-                kind,
+            e.call(
+                0x0099_b8e0,
+                &args![
+                    this,
+                    weapon,
+                    Ptr::<()>::new(search_info),
+                    cover,
+                    location.addr(),
+                    kind
+                ],
             )
+            .bool()
         }
         3 => {
             let distance = constant_bits(e, DODGE_DISTANCE);
@@ -2742,7 +2747,7 @@ fn find_location_of_kind(e: &mut Engine, this: Ptr<CombatState>, context: FindCo
                     let reference = e.mem.u32(location_target + 4);
                     let theirs = e.call(0x008b_e1b0, &args![reference]).f64();
                     let mine = e.call(0x008b_e1b0, &args![attacker]).f64();
-                    let sum = (mine + theirs) as f32;
+                    let sum = (x87_step(mine) + theirs).single();
                     e.call(0x0081_9a50, &args![location, x87_quiet_bits(sum.to_bits())]);
                 }
             } else {
@@ -2759,7 +2764,11 @@ fn find_location_of_kind(e: &mut Engine, this: Ptr<CombatState>, context: FindCo
             .bool(),
         0xb => {
             let weapon = e.mem.u32(member(this, 0x18));
-            fn_0099b5a0(e, this, location, member(this, 0x76), weapon)
+            e.call(
+                0x0099_b5a0,
+                &args![this, location, member(this, 0x76), weapon],
+            )
+            .bool()
         }
         0xd => e.call(0x0099_f480, &args![this, location, kind]).bool(),
         0xe => {
@@ -2799,9 +2808,9 @@ fn find_location_of_kind(e: &mut Engine, this: Ptr<CombatState>, context: FindCo
             let reference = e.mem.u32(item);
             let size = e.call(0x0057_1600, &args![reference]).f64();
             let reach = e.call(0x008b_e420, &args![attacker]).f64();
-            let sum = reach + size;
+            let sum = (x87_step(reach) + size).value();
             let extra = setting_value(e, 0x011c_f914);
-            let radius = (extra as f64 + sum) as f32;
+            let radius = (x87_step(extra as f64) + sum).single();
             e.call(
                 0x0081_9a50,
                 &args![location, x87_quiet_bits(radius.to_bits())],
@@ -2909,11 +2918,12 @@ pub fn fn_0099b5a0(
             }
             let offset = e.call(0x009a_8460, &args![target, 2u32, 0u32]).f64();
             let z = e.mem.f32(spot + 8);
-            e.mem.set_f32(spot + 8, (offset + z as f64) as f32);
+            e.mem
+                .set_f32(spot + 8, (x87_step(offset) + z as f64).single());
             let difference = local(0x2c);
             e.call(0x0043_9ef0, &args![spot, difference, origin]);
             let distance = e.call(0x0059_5c80, &args![difference]).f32();
-            if distance as f64 > range as f64 * range as f64 {
+            if distance as f64 > (x87_step(range as f64) * range as f64).value() {
                 continue;
             }
             let closest: f64 = e.global(SIXTY_FIVE_THOUSAND_DOUBLE);
@@ -3135,7 +3145,7 @@ pub fn fn_0099b8e0(
             e.set(search_info, CombatCoverSearchInfo::ePreviousCoverState, 0);
             if kind == e.mem.u32(cover + 4) {
                 let two: f64 = e.global(TWO_DOUBLE);
-                let half = (half_base as f64 / two) as f32;
+                let half = (x87_step(half_base as f64) / two).single();
                 let key = e.mem.u32(cover + 0x68);
                 let keeps = fn_0099c230(
                     e,
@@ -3293,7 +3303,9 @@ pub fn fn_0099b8e0(
                 let moved = e.call(0x006e_4740, &args![entry]).u32();
                 if moved != 0 {
                     let now = e.call(0x0082_5c00, &args![TIMER_OBJECT_011F6394]).u32();
-                    let seconds = now.wrapping_sub(moved) as f64 / e.global::<f64>(THOUSAND_DOUBLE);
+                    let seconds = (x87_step(now.wrapping_sub(moved) as f64)
+                        / e.global::<f64>(THOUSAND_DOUBLE))
+                    .value();
                     if seconds < e.global::<f64>(THREE_DOUBLE) {
                         e.mem.set_u8(entry + 0x52, 1);
                         index += 1;
@@ -3586,12 +3598,12 @@ pub fn fn_0099c230(e: &mut Engine, this: Ptr<CombatState>, check: CoverCheck) ->
             let squared = e.call(0x004a_7290, &args![difference]).f32();
             e.mem.set_f32(distance, squared);
             let squared = e.mem.f32(distance) as f64;
-            if squared > maximum_distance as f64 * maximum_distance as f64 {
+            if squared > (x87_step(maximum_distance as f64) * maximum_distance as f64).value() {
                 reason = 7;
                 e.call(0x004f_f7e0, &args![location]);
                 continue;
             }
-            if squared < minimum_distance as f64 * minimum_distance as f64 {
+            if squared < (x87_step(minimum_distance as f64) * minimum_distance as f64).value() {
                 reason = 8;
                 e.call(0x004f_f7e0, &args![location]);
                 continue;
@@ -3619,7 +3631,7 @@ pub fn fn_0099c230(e: &mut Engine, this: Ptr<CombatState>, check: CoverCheck) ->
                 e.call(0x0043_9ef0, &args![from, offset, point]);
                 let length = e.call(0x0045_7990, &args![offset]).f64();
                 let speed = e.call(0x008a_0b10, &args![mover]).f64();
-                travel_time = (length / speed) as f32;
+                travel_time = (x87_step(length) / speed).single();
             }
             if threat_at(e, point, mover, travel_time) {
                 reason = 0xb;
@@ -3635,7 +3647,10 @@ pub fn fn_0099c230(e: &mut Engine, this: Ptr<CombatState>, check: CoverCheck) ->
                 .call(0x0099_cc60, &args![location, search_point, 1u32])
                 .bool();
             if !blocked {
-                blocked = fn_0099ca00(e, this, location, target);
+                blocked = e
+                    .inline_helper()
+                    .call(0x0099_ca00, &args![this, location, target])
+                    .bool();
             }
             if blocked {
                 reason = 0xd;
@@ -4031,7 +4046,11 @@ pub fn combat_state_check_cover_safe(
         }
         if e.call(0x006e_4820, &args![cover]).bool() {
             let current = e.vcall(actor, 0x1f4, &args![]).u32();
-            if !combat_state_check_ledge_cover_angle(e, this, cover, point, current, actor) {
+            if !e
+                .inline_helper()
+                .call(0x0099_cec0, &args![this, cover, point, current, actor])
+                .bool()
+            {
                 e.call(0x004f_f7e0, &args![location]);
                 return false;
             }
@@ -6804,15 +6823,18 @@ pub fn combat_state_find_best_flee_location(
             return true;
         }
         if cover_location != 0
-            && fn_0099b8e0(
-                e,
-                this,
-                0,
-                this.at(CombatState::CoverSearchInfo),
-                cover_location,
-                out.addr(),
-                kind,
+            && e.call(
+                0x0099_b8e0,
+                &args![
+                    this,
+                    0u32,
+                    this.at(CombatState::CoverSearchInfo),
+                    cover_location,
+                    out.addr(),
+                    kind
+                ],
             )
+            .bool()
         {
             return true;
         }
@@ -7866,7 +7888,8 @@ pub fn fn_009a2040(e: &mut Engine, this: Ptr<CombatState>, buffer: u32) {
         );
     }
     let count = e.call(LOAD_VARIABLE_SIZE, &args![buffer]).u32();
-    fn_009a3480(e, Ptr::new(me + 0x164), count, 1);
+    e.inline_helper()
+        .call(0x009a_3480, &args![Ptr::<()>::new(me + 0x164), count, 1u8]);
     for index in 0..count {
         let entry = e.call(0x0084_4160, &args![me + 0x164, index]).u32();
         e.call(
@@ -7875,7 +7898,8 @@ pub fn fn_009a2040(e: &mut Engine, this: Ptr<CombatState>, buffer: u32) {
         );
     }
     let count = e.call(LOAD_VARIABLE_SIZE, &args![buffer]).u32();
-    fn_009a3610(e, Ptr::new(me + 0x174), count, 1);
+    e.inline_helper()
+        .call(0x009a_3610, &args![Ptr::<()>::new(me + 0x174), count, 1u8]);
     for index in 0..count {
         let entry = e.call(0x006d_ad90, &args![me + 0x174, index]).u32();
         e.call(

@@ -1,11 +1,14 @@
 //! Commands for actor state, object placement and quest progression.
+
 use super::command_queries::ni_pointer_get;
 use super::commands::{
     call_condition, console_print, echo_enabled, parse, parse_into, parse_params, player,
     ScriptArgs,
 };
 use super::conditions::set_result;
+use engine_core::args;
 use engine_core::prelude::*;
+use engine_core::x87::x87_step;
 use engine_core::x87::{x87_add, x87_load32, x87_mul, x87_quiet_bits, x87_store32, x87_sub};
 enum CombatOption {
     Toggle { global: u32, message: u32 },
@@ -28,11 +31,9 @@ const ACTOR_SLOT_410: u32 = 0x410;
 const ACTOR_SLOT_428: u32 = 0x428;
 const ACTOR_SLOT_434: u32 = 0x434;
 const ADD_CHANGE_SLOT: u32 = 0x48;
-const ARRAY_AT_4: u32 = 0x0071_7e50;
 const AWARDS_DISABLED: u32 = 0x011d_8ce4;
 const BS_FILE_OPEN: u32 = 0x00af_f300;
 const BS_FILE_SIZE: u32 = 0x160;
-const BS_STRING_FORMAT: u32 = 0x0040_6f60;
 const CATEGORY_ACTOR: u32 = 0x0103_95c8;
 const CATEGORY_EFFECTS: u32 = 0x0103_9590;
 const CATEGORY_LOD: u32 = 0x0103_9578;
@@ -46,7 +47,6 @@ const CHANGE_FLAGS_STRING: u32 = 4;
 const CHANGE_FLAG_OPEN_STATE: u32 = 0x0040_0000;
 const CHANGE_FLAG_SECURITRON_FACE_A: u32 = 0x1000_0000;
 const CHANGE_FLAG_SECURITRON_FACE_B: u32 = 0xa406_1840;
-const CHARACTER_PROGRESSION_FORCE_LEVEL: u32 = 0x008d_5300;
 const COMBAT_DEBUG_READ_ORDER: [u32; 17] = [
     0x011f_1680,
     0x011f_1ba0,
@@ -85,7 +85,6 @@ const COMBAT_DEBUG_WRITE_ORDER: [u32; 17] = [
     0x011f_1c4c,
     0x011f_15ec,
 ];
-const COMBAT_GROUP_STRATEGY_BY_NAME: u32 = 0x0099_0250;
 const COMBAT_OPTIONS: [(&[u32], CombatOption); 19] = [
     // "cover"
     (
@@ -234,7 +233,6 @@ const COMBAT_TEXT_SIZE_MINIMUM: u32 = 0x0103_c7c8;
 const COMBAT_TEXT_SIZE_STEP: u32 = 0x0101_ffa0;
 const COORD_BLOCK_CONSTRUCT: u32 = 0x0044_9610;
 const COORD_BLOCK_DESTRUCT: u32 = 0x0044_9680;
-const CREATURE_INIT_DEFAULT_WORN: u32 = 0x005f_9e00;
 const DATA_HANDLER: u32 = 0x011c_3f2c;
 const DECAL_DEBUG_FLAGS: u32 = 0x011c_57f4;
 const DECAL_OWNER: u32 = 0x011d_ea0c;
@@ -269,17 +267,14 @@ const FORM_SLOT_48: u32 = 0x48;
 const FORM_STRING_OFFSET: u32 = 0x18;
 const FORM_TYPE_0X16: u32 = 0x16;
 const FORM_TYPE_CHECKED: u32 = 0x16;
-const FORM_TYPE_CHECKED_METHOD: u32 = 0x004f_f0e0;
 const FORM_TYPE_NAMES: u32 = 0x0118_7004;
 const FORM_TYPE_WITH_EQUIP_TEXT: u32 = 0x28;
 const FORM_TYPE_WITH_HEALTH: u32 = 0x18;
 const FOV_DEFAULT: u32 = 0x0102_f0f8;
 const FOV_LIMIT: u32 = 0x0103_b1a4;
-const PUSH_ACTOR_AWAY: u32 = 0x005f_5950;
 const GENERAL_RTTI_ACTOR: u32 = 0x0118_46d4;
 const GENERAL_RTTI_TES_OBJECT_REFR: u32 = 0x0118_41cc;
 const GET_DEFAULT_OPEN_CONDITION: u32 = 0x005a_27e0;
-const GET_FORM_AS_HEALTH_FORM: u32 = 0x0048_72e0;
 const GET_INVENTORY_ITEM: u32 = 0x004d_0650;
 const GET_KNOCKBACK_SPEED: u32 = 0x0064_6580;
 const GET_NAME_GUARDED: u32 = 0x0047_4cb0;
@@ -293,19 +288,15 @@ const IS_ACTOR_SLOT: u32 = 0x100;
 const IS_MOBILE_OBJECT_SLOT: u32 = 0xfc;
 const ITEM_MESSAGE_FORMAT: u32 = 0x0103_bb6c;
 const LIMB_RESTORE_AMOUNT: u32 = 0x0103_b2d0;
-const LIST_FIRST_NODE: u32 = 0x0046_12e0;
 const LIST_OWNER: u32 = 0x011c_3f2c;
-const LOVE_TESTER_MENU_CREATE_OV2: u32 = 0x0079_15f0;
 const MAGIC_MODEL_HIT_EFFECT_CONSTRUCT: u32 = 0x0081_c720;
 const MAGIC_MODEL_HIT_EFFECT_SIZE: u32 = 0x3c;
-const MAGIC_SHADER_HIT_EFFECT_CONSTRUCT: u32 = 0x0081_f580;
 const MAGIC_SHADER_HIT_EFFECT_SIZE: u32 = 0x6c;
 const MEGABYTE: u32 = 0x0101_ece0;
 const MESSAGE_DURATION: u32 = 0x0101_62c0;
 const MESSAGE_ICON: u32 = 0x0102_08e0;
 const MOBILE_OBJECT_GET_CHAR_CONTROLLER: u32 = 0x0093_06d0;
 const MODEL_LOADER: u32 = 0x011c_3b3c;
-const MODEL_LOADER_OUTPUT_MODEL_MAP: u32 = 0x0044_3270;
 const MODEL_PATH_SLOT: u32 = 0x14;
 const MOVIE_MUTE_WORD: u32 = 6000;
 const MOVIE_NAME_BUFFER_SIZE: u32 = 0x200;
@@ -379,10 +370,7 @@ const N045_HEIGHT_UP: u32 = 0x0102_f070;
 const N045_INDEX_LIST_AT: u32 = 0x005e_05b0;
 const N045_MATRIX_TIMES: u32 = 0x004b_4500;
 const N045_PATHING_LOCATION: u32 = 0x006d_cd70;
-const N045_PICK_DATA_CONSTRUCT: u32 = 0x004a_3c20;
 const N045_PICK_RESULT_OBJECT: u32 = 0x005c_53f0;
-const N045_PICK_SET_END: u32 = 0x004a_3eb0;
-const N045_PICK_SET_START: u32 = 0x004a_3da0;
 const N045_PLAYER: u32 = 0x011d_ea3c;
 const N045_POINT_PLUS: u32 = 0x0043_9e90;
 const N045_TES: u32 = 0x011d_ea10;
@@ -399,7 +387,6 @@ const OBJECTIVE_BIT_0: u32 = 0x005a_5e70;
 const OTHER_BASE_STRING_OFFSET: u32 = 0x30;
 const PACKAGE_NAME_SLOT: u32 = 0x130;
 const PARTICLE_EFFECT_FLAGS: u32 = 7;
-const PARTICLE_EFFECT_SET_NAME: u32 = 0x0068_9920;
 const PATH_ARMOR: u32 = 0x0103_9624;
 const PATH_CHARACTERS: u32 = 0x0103_9608;
 const PATH_CREATURES: u32 = 0x0103_9618;
@@ -436,9 +423,6 @@ const PLACE_RING_SUM: u32 = 0x0f0;
 const PLACE_ROTATION: u32 = 0x000;
 const PLAYER: u32 = 0x011d_ea3c;
 const PLAYER_ATTRIBUTE_OBJECT: u32 = 0xa4;
-const PLAYER_HAS_TEAMMATE: u32 = 0x0096_2720;
-const PLAYER_SET_ACTOR_BASE_VALUE: u32 = 0x0093_a7c0;
-const PLAYER_TEAMMATE_COUNT: u32 = 0x0096_2620;
 const POINT3_DEFAULT_CONSTRUCT: u32 = 0x0068_15c0;
 const POINT3_SCALED: u32 = 0x0045_bb20;
 const PROCESS_GET_LIST_SLOT: u32 = 0x148;
@@ -472,13 +456,11 @@ const REFERENCE_GET_3D_SLOT: u32 = 0x1d0;
 const REFERENCE_GET_EXTRA_DATA: u32 = 0x0052_7080;
 const REFERENCE_GET_ORIENTATION: u32 = 0x0056_fa00;
 const REFERENCE_GET_POSITION_SLOT: u32 = 0x1f4;
-const REFERENCE_SET_ACTION_BITS: u32 = 0x0057_2d50;
 const REFERENCE_SET_ANGLE_X: u32 = 0x0057_5770;
 const REFERENCE_SET_ANGLE_Y: u32 = 0x0057_57a0;
 const REFERENCE_SET_ANGLE_Z: u32 = 0x0057_57d0;
 const REFERENCE_SLOT_1D0: u32 = 0x1d0;
 const REFERENCE_TEST_ACTION_BITS: u32 = 0x0057_2d30;
-const REFRESH_PATH_NODES: u32 = 0x004e_6370;
 const REFR_GET_VECTOR_SLOT: u32 = 0x1f4;
 const REFR_IS_ACTOR_SLOT: u32 = 0x100;
 const REMOVE_CHANGE_SLOT: u32 = 0x4c;
@@ -502,7 +484,6 @@ const SAVE_LOAD_MANAGER: u32 = 0x011d_e134;
 const SCOPE_GUARD_CONTEXT: u32 = 0x32;
 const SCRIPT_FUNCTIONS_FILE: u32 = 0x0103_bcb8;
 const SCRIPT_FUNCTIONS_LINE: u32 = 0x409c;
-const SET_OPEN_STATE: u32 = 0x0047_aec0;
 const SEX_NAMES: u32 = 0x0119_9e8c;
 const SHADE_PROPERTY_SET_TEXTURE_SLOT: u32 = 0xf0;
 const SHOW_MESSAGE: u32 = 0x0070_52f0;
@@ -547,7 +528,6 @@ const WATER_FOV_X: u32 = 0x0120_315c;
 const WATER_FOV_Y: u32 = 0x0120_3168;
 const WORLD_ACTOR_SLOT_434: u32 = 0x434;
 const WORLD_EMPTY_STRING: u32 = 0x0101_1584;
-const WORLD_GET_REFERENCE_NAME: u32 = 0x0055_d520;
 const WORLD_ITEM_CHANGE_GET_ITEM_HEALTH: u32 = 0x004b_cdb0;
 const WORLD_PLAYER: u32 = 0x011d_ea3c;
 const WORLD_TLS_ECHO: u32 = 0x268;
@@ -609,8 +589,17 @@ fn echo_reference_name(e: &mut Engine, reference: u32, named: u32, unnamed: u32)
     if !echo_enabled(e) {
         return;
     }
-    if e.call(WORLD_GET_REFERENCE_NAME, &args![reference]).u32() != 0 {
-        let name = e.call(WORLD_GET_REFERENCE_NAME, &args![reference]).u32();
+    if engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0055_d520,
+        crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(reference))
+    ) != 0
+    {
+        let name = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_d520,
+            crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(reference))
+        );
         console_print(e, &args![named, name]);
     } else {
         console_print(e, &args![unnamed]);
@@ -665,7 +654,11 @@ fn log_enable_state_parent(e: &mut Engine, a: ScriptArgs, in_script: u32, in_res
     let this_name = if e.call(GET_NAME_GUARDED, &args![a.this_obj]).u32() != 0 {
         e.vcall(a.this_obj.addr(), 0x130, &args![]).u32()
     } else {
-        e.call(WORLD_GET_REFERENCE_NAME, &args![a.this_obj]).u32()
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_d520,
+            crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(a.this_obj))
+        )
     };
     let script_name = e.vcall(a.script_obj.addr(), 0x130, &args![]).u32();
     let script_id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, a.script_obj));
@@ -780,7 +773,11 @@ fn package_is_current(e: &mut Engine, actor: u32, package: u32) -> bool {
     {
         return true;
     }
-    let actor_name = e.call(WORLD_GET_REFERENCE_NAME, &args![actor]).u32();
+    let actor_name = engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0055_d520,
+        crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(actor))
+    );
     let package_name = e.vcall(package, PACKAGE_NAME_SLOT, &args![]).u32();
     e.call(
         QUEST_LOG_STUB,
@@ -795,7 +792,11 @@ fn pick_from_player(e: &mut Engine, ebp: u32) -> u32 {
     let constant = x87_quiet_bits(e.global::<u32>(N045_ANGLE_CONSTANT));
     let turned = engine_core::typed_call!(crate::draw_f::FAMILY, 0x0040_ebd0, crate::draw_f::helpers::float_min(e, crate::word_as(angle), crate::word_as(constant)); registers angle, constant).f64();
     e.mem.set_u32(at(0x14), x87_store32(turned));
-    e.call(N045_PICK_DATA_CONSTRUCT, &args![at(0xd0)]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3c20,
+        crate::cell_refs::decal_picks::fn_004a3c20(e, crate::word_as(at(0xd0)))
+    );
     let angle = x87_quiet_bits(e.mem.u32(at(0x14)));
     typed_call!(
         leaf::FAMILY,
@@ -905,8 +906,24 @@ fn pick_from_player(e: &mut Engine, ebp: u32) -> u32 {
         0x004a_3f70,
         crate::cell_refs::reference_lifecycle::initialize_frame_bytes(e, Ptr::new(at(0xd0)), flags)
     );
-    e.call(N045_PICK_SET_START, &args![at(0xd0), at(0xe8)]);
-    e.call(N045_PICK_SET_END, &args![at(0xd0), at(0xdc)]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3da0,
+        crate::cell_refs::decal_picks::fn_004a3da0(
+            e,
+            crate::word_as(at(0xd0)),
+            crate::word_as(at(0xe8))
+        )
+    );
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3eb0,
+        crate::cell_refs::decal_picks::fn_004a3eb0(
+            e,
+            crate::word_as(at(0xd0)),
+            crate::word_as(at(0xdc))
+        )
+    );
     let tes = e.global::<u32>(N045_TES);
     let picked = engine_core::typed_call!(
         crate::cell_refs::FAMILY,
@@ -928,11 +945,15 @@ fn reference_name(e: &mut Engine, world_object: u32) -> u32 {
     if e.call(GET_NAME_GUARDED, &args![world_object]).u32() != 0 {
         e.vcall(world_object, NAME_SLOT, &args![]).u32()
     } else {
-        e.call(WORLD_GET_REFERENCE_NAME, &args![world_object]).u32()
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_d520,
+            crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(world_object))
+        )
     }
 }
 
-fn set_reference_angle(e: &mut Engine, reference: Ptr, axis: u8, angle: f32) {
+pub(crate) fn set_reference_angle(e: &mut Engine, reference: Ptr, axis: u8, angle: f32) {
     let setter = match axis {
         b'X' => REFERENCE_SET_ANGLE_X,
         b'Y' => REFERENCE_SET_ANGLE_Y,
@@ -1016,10 +1037,7 @@ fn show_item_message(e: &mut Engine, item: u32, text_global: u32) {
             crate::forms::methods::tes_full_name_get_full_name(e, crate::word_as(item))
         )
         .addr();
-        e.call(
-            BS_STRING_FORMAT,
-            &args![text, ITEM_MESSAGE_FORMAT, name, suffix],
-        );
+        engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, ITEM_MESSAGE_FORMAT, name, suffix]); words text, ITEM_MESSAGE_FORMAT, name, suffix);
         let shown = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, text));
         let duration: f32 = e.global(MESSAGE_DURATION);
         e.call(
@@ -1418,7 +1436,7 @@ pub fn script_set_angle_base(e: &mut Engine, reference: Ptr, axis: u8, degrees: 
     if reference.is_null() {
         return;
     }
-    let radians = (degrees as f64 * e.global::<f64>(DOUBLE_RADIANS_PER_DEGREE)) as f32;
+    let radians = (x87_step(degrees as f64) * e.global::<f64>(DOUBLE_RADIANS_PER_DEGREE)).single();
     set_reference_angle(e, reference, axis, radians);
     let object = reference.addr();
     let node = e.vcall(object, 0x1d0, &args![]).u32();
@@ -1658,7 +1676,11 @@ pub fn disable_all_actors(e: &mut Engine, a: ScriptArgs) -> bool {
     );
     let mut index = 0u32;
     loop {
-        let lists = e.call(ARRAY_AT_4, &args![QUEST_PROCESS_LISTS]).u32();
+        let lists = engine_core::typed_call!(
+            engine_core::typed::shared::FAMILY,
+            0x0071_7e50,
+            engine_core::typed::shared::address_plus_4(e, QUEST_PROCESS_LISTS)
+        );
         let count = engine_core::typed_call!(
             crate::process::FAMILY,
             0x005b_e5c0,
@@ -1667,7 +1689,11 @@ pub fn disable_all_actors(e: &mut Engine, a: ScriptArgs) -> bool {
         if index >= count {
             break;
         }
-        let lists = e.call(ARRAY_AT_4, &args![QUEST_PROCESS_LISTS]).u32();
+        let lists = engine_core::typed_call!(
+            engine_core::typed::shared::FAMILY,
+            0x0071_7e50,
+            engine_core::typed::shared::address_plus_4(e, QUEST_PROCESS_LISTS)
+        );
         let actor = engine_core::typed_call!(
             crate::dispatch::FAMILY,
             0x0096_8670,
@@ -1817,7 +1843,7 @@ pub fn place_at_reference(
         slot += 1;
         let step = e.global::<f64>(RING_ANGLE_STEP);
         let start = engine_core::typed_call!(crate::scripts::FAMILY, 0x005c_5420, crate::scripts::lifecycle::tesscriptfunctions_query_random_object(e));
-        let mut angle = (start as f64 * step) as f32;
+        let mut angle = (x87_step(start as f64) * step).single();
         for _ in 0..8 {
             let radius = e.global::<f32>(RING_RADIUS);
             let y = engine_core::typed_call!(crate::dispatch::FAMILY, 0x005c_53d0, crate::dispatch::forward::tesscriptfunctions_forward_ring_y(e, crate::word_as(angle)));
@@ -1837,7 +1863,7 @@ pub fn place_at_reference(
                 .u32();
             crate::dispatch::copy_words(e,sum,ring + 12 * slot,3);
             slot += 1;
-            angle = (angle as f64 + step) as f32;
+            angle = (x87_step(angle as f64) + step).single();
         }
 
         let form_type = engine_core::typed_call!(crate::dispatch::FAMILY, 0x0040_1170, crate::dispatch::form_words::byte_at_4(e, crate::word_as(form_addr)); registers form_addr).u32();
@@ -1847,7 +1873,7 @@ pub fn place_at_reference(
             engine_core::typed_call!(crate::forms::FAMILY, 0x0048_1610, crate::forms::lifecycle::tes_container_tes_container(e, crate::word_as(container)));
 
             engine_core::typed_call!(crate::forms::FAMILY, 0x0048_7f70, crate::forms::leveled_list::add_to_container(e, crate::word_as(form_addr + 0x30), crate::word_as(level & 0xffff), crate::word_as((count as u32) & 0xffff), crate::word_as(container), crate::word_as(0u32)); words form_addr + 0x30, level & 0xffff, (count as u32) & 0xffff, container, 0u32);
-            let mut node = e.call(ARRAY_AT_4, &args![container]).u32();
+            let mut node = engine_core::typed_call!(engine_core::typed::shared::FAMILY, 0x0071_7e50, engine_core::typed::shared::address_plus_4(e, container));
             while node != 0
                 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node))
             {
@@ -1877,7 +1903,7 @@ pub fn place_at_reference(
         if !e.vcall(form_addr, 0xe4, &args![]).bool() {
             return placed;
         }
-        let health_form = e.call(GET_FORM_AS_HEALTH_FORM, &args![form_addr]).u32();
+        let health_form = engine_core::typed_call!(crate::forms::FAMILY,0x0048_72e0,crate::forms::record_loaders::health_component(e,crate::word_as(form_addr)));
         let tes = e.global::<u32>(TES);
         let own_position = e.vcall(this_addr, 0x1f4, &args![]).u32();
         let far = !engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0045_1110, crate::cell_refs::components::tes_test_get_interior_cell(e, crate::word_as(tes), crate::word_as(own_position)));
@@ -1892,7 +1918,7 @@ pub fn place_at_reference(
                 let from = frame + PLACE_PICK_FROM;
                 let to = frame + PLACE_PICK_TO;
                 let hit_byte = frame + PLACE_PICK_HIT;
-                e.call(N045_PICK_DATA_CONSTRUCT, &args![pick]);
+                engine_core::typed_call!(crate::cell_refs::FAMILY, 0x004a_3c20, crate::cell_refs::decal_picks::fn_004a3c20(e, crate::word_as(pick)));
                 engine_core::typed_call!(crate::dispatch::FAMILY, 0x008c_71b0, crate::dispatch::refs::store_word(e, crate::word_as(mask), 0u32));
                 engine_core::typed_call!(crate::cell_refs::FAMILY, 0x004a_39f0, crate::cell_refs::methods::bgsdecalmanager_set_mask(e, crate::word_as(mask), 0x26u32));
                 engine_core::typed_call!(crate::scripts::FAMILY, 0x0059_ce80, crate::scripts::conditions::fn_0059ce80(e, crate::word_as(mask), 3u32));
@@ -1901,13 +1927,13 @@ pub fn place_at_reference(
                 let source = e.vcall(this_addr, 0x1f4, &args![]).u32();
                 crate::dispatch::copy_words(e,source,from,3);
                 let height = e.global::<f64>(PICK_HEIGHT);
-                let from_z = (e.mem.f32(from + 8) as f64 + height) as f32;
+                let from_z = (x87_step(e.mem.f32(from + 8) as f64) + height).single();
                 e.mem.set_f32(from + 8, from_z);
                 crate::dispatch::copy_words(e,ring + 12 * ring_index,to,3);
-                let to_z = (e.mem.f32(to + 8) as f64 + height) as f32;
+                let to_z = (x87_step(e.mem.f32(to + 8) as f64) + height).single();
                 e.mem.set_f32(to + 8, to_z);
-                e.call(N045_PICK_SET_START, &args![pick, from]);
-                e.call(N045_PICK_SET_END, &args![pick, to]);
+                engine_core::typed_call!(crate::cell_refs::FAMILY, 0x004a_3da0, crate::cell_refs::decal_picks::fn_004a3da0(e, crate::word_as(pick), crate::word_as(from)));
+                engine_core::typed_call!(crate::cell_refs::FAMILY, 0x004a_3eb0, crate::cell_refs::decal_picks::fn_004a3eb0(e, crate::word_as(pick), crate::word_as(to)));
                 engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0045_8420, crate::cell_refs::tes_p2::tes_pick(e, crate::word_as(tes), crate::word_as(pick)));
                 let flag = e
                     .call(
@@ -2062,7 +2088,17 @@ pub fn script_toggle_cell_node(e: &mut Engine, a: ScriptArgs) -> bool {
                     0x0070_ec90,
                     crate::multibound::getters::word_at_64(e, crate::word_as(tes))
                 );
-                e.call(REFRESH_PATH_NODES, &args![handler, displayed, 0u32, 0u32]);
+                engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x004e_6370,
+                    crate::cell_refs::water::fn_004e6370(
+                        e,
+                        crate::word_as(handler),
+                        crate::word_as(displayed),
+                        crate::word_as(0u32),
+                        crate::word_as(0u32)
+                    )
+                );
             }
             let state = if displayed == 0 {
                 TEXT_CULLED
@@ -2311,7 +2347,7 @@ pub fn script_dump_texture_palette(e: &mut Engine, a: ScriptArgs) -> bool {
             crate::ai_queries::queries::word_at_2c(e, crate::word_as(texture))
         );
     }
-    let megabytes = total_size as f64 / e.global::<f64>(MEGABYTE);
+    let megabytes = (x87_step(total_size as f64) / e.global::<f64>(MEGABYTE)).value();
     e.call(
         QUEST_LOG_STUB,
         &args![MSG_TOTAL_TEXTURES, texture_count, megabytes],
@@ -2579,9 +2615,15 @@ pub fn script_dump_model_map(e: &mut Engine, a: ScriptArgs) -> bool {
     e.call(BS_FILE_OPEN, &args![file, 0u32, 0u32]);
     let model_loader = e.global::<u32>(MODEL_LOADER);
     if model_loader != 0 {
-        e.call(
-            MODEL_LOADER_OUTPUT_MODEL_MAP,
-            &args![model_loader, file, 0u32],
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0044_3270,
+            crate::cell_refs::model_loader_tasks::model_loader_output_model_map_contents(
+                e,
+                crate::word_as(model_loader),
+                crate::word_as(file),
+                crate::word_as(0u32)
+            )
         );
     }
     if engine_core::typed_call!(
@@ -2734,11 +2776,8 @@ pub fn change_actor_sex(e: &mut Engine, a: ScriptArgs) -> bool {
             );
             let sex_name = e.global::<u32>(SEX_NAMES + 4 * female);
             let id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, actor));
-            let name = e.call(WORLD_GET_REFERENCE_NAME, &args![actor]).u32();
-            e.call(
-                BS_STRING_FORMAT,
-                &args![text, FORMAT_SEX_CHANGED, name, id, sex_name],
-            );
+            let name = engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0055_d520, crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(actor)));
+            engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, FORMAT_SEX_CHANGED, name, id, sex_name]); words text, FORMAT_SEX_CHANGED, name, id, sex_name);
             let message = ni_pointer_get(e, text.addr());
             console_print(e, &args![message]);
             engine_core::typed_call!(
@@ -2997,8 +3036,23 @@ pub fn clear_package_flag(e: &mut Engine, a: ScriptArgs) -> bool {
             let target = e.vcall(process, PROCESS_GET_TARGET_SLOT, &args![]).u32();
             let target = actor_of(e, target);
             let player = e.global::<u32>(PLAYER);
-            if target == player && !e.call(PLAYER_HAS_TEAMMATE, &args![player, actor]).bool() {
-                let teammates = e.call(PLAYER_TEAMMATE_COUNT, &args![player]).i32();
+            if target == player
+                && !engine_core::typed_call!(
+                    crate::ai::FAMILY,
+                    0x0096_2720,
+                    crate::ai::player_character_p3::fn_00962720(
+                        e,
+                        crate::word_as(player),
+                        crate::word_as(actor)
+                    )
+                )
+            {
+                let teammates = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+                    crate::ai::FAMILY,
+                    0x0096_2620,
+                    crate::ai::player_character_p3::fn_00962620(e, crate::word_as(player))
+                ))
+                .i32();
                 let limit_address = e
                     .call(GET_SETTING_INTEGER, &args![FOLLOWER_LIMIT_SETTING])
                     .u32();
@@ -3051,9 +3105,14 @@ pub fn script_set_default_open_function(e: &mut Engine, a: ScriptArgs) -> bool {
             )
             .u8();
         if open != 0 {
-            e.call(
-                REFERENCE_SET_ACTION_BITS,
-                &args![reference, ACTION_BIT_DEFAULT_OPEN],
+            engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0057_2d50,
+                crate::cell_refs::object_refr_p4::fn_00572d50(
+                    e,
+                    crate::word_as(reference),
+                    crate::word_as(ACTION_BIT_DEFAULT_OPEN)
+                )
             );
         } else {
             engine_core::typed_call!(
@@ -3122,7 +3181,16 @@ pub fn script_set_default_open_function(e: &mut Engine, a: ScriptArgs) -> bool {
             };
             e.vcall(reference, slot, &args![CHANGE_FLAG_OPEN_STATE]);
         }
-        e.call(SET_OPEN_STATE, &args![reference, after as u32, 1u32]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0047_aec0,
+            crate::forms::bgsopencloseform::bgs_open_close_form_set_open_state(
+                e,
+                crate::word_as(reference),
+                crate::word_as(after as u32),
+                crate::word_as(1u32)
+            )
+        );
     }
     if echo_enabled(e) {
         console_print(e, &args![MSG_SET_DEFAULT_OPEN, open]);
@@ -3301,7 +3369,14 @@ pub fn script_show_love_tester_menu(e: &mut Engine, a: ScriptArgs) -> bool {
                 );
             }
             Some([word]) => {
-                e.call(LOVE_TESTER_MENU_CREATE_OV2, &args![word]);
+                engine_core::typed_call!(
+                    crate::interface::FAMILY,
+                    0x0079_15f0,
+                    crate::interface::lovetestermenu::love_tester_menu_create(
+                        e,
+                        crate::word_as(word)
+                    )
+                );
             }
         }
     }
@@ -3785,9 +3860,14 @@ pub fn set_actor_levels(e: &mut Engine, a: ScriptArgs) -> bool {
             crate::forms::fields::tesdatahandler_member_address_at_878(e, crate::word_as(player))
         )
         .addr();
-        e.call(
-            CHARACTER_PROGRESSION_FORCE_LEVEL,
-            &args![progression, level],
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x008d_5300,
+            crate::ai::falloutcharacterprogression::character_progression_force_level(
+                e,
+                crate::word_as(progression),
+                crate::word_as(level)
+            )
         );
         return true;
     }
@@ -3869,9 +3949,17 @@ pub fn set_actor_levels(e: &mut Engine, a: ScriptArgs) -> bool {
                 &args![npc, actor, 1u32, 1u32, 0u32, 1u32],
             );
         } else if creature != 0 {
-            e.call(
-                CREATURE_INIT_DEFAULT_WORN,
-                &args![creature, actor, 1u32, 1u32, 1u32],
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x005f_9e00,
+                crate::forms::creature::init_default_worn(
+                    e,
+                    crate::word_as(creature),
+                    crate::word_as(actor),
+                    crate::word_as(1u32),
+                    crate::word_as(1u32),
+                    crate::word_as(1u32)
+                )
             );
         }
     }
@@ -3908,9 +3996,15 @@ pub fn script_mod_pc_attribute_function(e: &mut Engine, a: ScriptArgs) -> bool {
             .vcall(player + PLAYER_ATTRIBUTE_OBJECT, 0, &args![attribute])
             .i32();
         let value = current.wrapping_add(amount as i32);
-        e.call(
-            PLAYER_SET_ACTOR_BASE_VALUE,
-            &args![player, attribute, value],
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0093_a7c0,
+            crate::ai::player_character::player_character_set_actor_base_value(
+                e,
+                crate::word_as(player),
+                crate::word_as(attribute),
+                crate::word_as(value)
+            )
         );
     }
     true
@@ -4126,11 +4220,7 @@ pub fn script_play_magic_shader(e: &mut Engine, a: ScriptArgs) -> bool {
         engine_core::typed_call!(crate::scene::FAMILY, 0x0040_4eb0, crate::scene::helpers::scope_enter(e, crate::word_as(guard), crate::word_as(SCOPE_GUARD_CONTEXT), 1u8, crate::word_as(SCRIPT_FUNCTIONS_FILE), crate::word_as(SCRIPT_FUNCTIONS_LINE)); words guard, SCOPE_GUARD_CONTEXT, 1u32, SCRIPT_FUNCTIONS_FILE, SCRIPT_FUNCTIONS_LINE);
         let block = engine_core::typed_call!(crate::crt::FAMILY, 0x00aa_13e0, crate::crt::ni_file::allocate(e, crate::word_as(MAGIC_SHADER_HIT_EFFECT_SIZE)));
         let effect = if block != 0 {
-            e.call(
-                MAGIC_SHADER_HIT_EFFECT_CONSTRUCT,
-                &args![block, reference, shader, f32::from_bits(float_bits)],
-            )
-            .u32()
+            engine_core::typed_call!(crate::magic::FAMILY, 0x0081_f580, crate::magic::shader_hit_effect::fn_0081f580(e, crate::word_as(block), crate::word_as(reference), crate::word_as(shader), crate::word_as(f32::from_bits(float_bits)))).addr()
         } else {
             0
         };
@@ -4251,9 +4341,14 @@ pub fn script_play_magic_effect(e: &mut Engine, a: ScriptArgs) -> bool {
             )
         ))
         .u32();
-        e.call(
-            PARTICLE_EFFECT_SET_NAME,
-            &args![effect, SPECIAL_IDLE_HIT_EFFECT_NAME],
+        engine_core::typed_call!(
+            crate::magic::FAMILY,
+            0x0068_9920,
+            crate::magic::temp_effects::bs_temp_effect_particle_play_sequence(
+                e,
+                crate::word_as(effect),
+                crate::word_as(SPECIAL_IDLE_HIT_EFFECT_NAME)
+            )
         );
         echo_reference_name(
             e,
@@ -4345,8 +4440,17 @@ pub fn script_stop_magic_shader(e: &mut Engine, a: ScriptArgs) -> bool {
             crate::word_as(shader)
         )
     );
-    if e.call(WORLD_GET_REFERENCE_NAME, &args![reference]).u32() != 0 {
-        let name = e.call(WORLD_GET_REFERENCE_NAME, &args![reference]).u32();
+    if engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0055_d520,
+        crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(reference))
+    ) != 0
+    {
+        let name = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_d520,
+            crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(reference))
+        );
         console_print(e, &args![MSG_SHADER_REMOVED_NAMED, name]);
     } else {
         console_print(e, &args![MSG_SHADER_REMOVED_REFERENCE]);
@@ -4391,7 +4495,15 @@ pub fn update_base_form(e: &mut Engine, a: ScriptArgs) -> bool {
             == FORM_TYPE_CHECKED
         {
             let form = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, a.this_obj));
-            e.call(FORM_TYPE_CHECKED_METHOD, &args![form, value]);
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x004ff0e0,
+                crate::forms::forms_016::fn_004ff0e0(
+                    e,
+                    crate::word_as(form),
+                    crate::word_as(value)
+                )
+            );
         }
     }
     true
@@ -4420,7 +4532,11 @@ pub fn script_add_perk_function(e: &mut Engine, a: ScriptArgs) -> bool {
                 &args![perk, rank + 1, flag],
             );
             if echo_enabled(e) {
-                let reference_name = e.call(WORLD_GET_REFERENCE_NAME, &args![actor]).u32();
+                let reference_name = engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0055_d520,
+                    crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(actor))
+                );
 
                 let perk_name = engine_core::typed_call!(
                     crate::cell_refs::FAMILY,
@@ -4614,7 +4730,7 @@ pub fn script_toggle_combat_debug_function(e: &mut Engine, a: ScriptArgs) -> boo
                         .call(GLOBAL_FLOAT_ADDRESS, &args![COMBAT_TEXT_SIZE_GLOBAL])
                         .u32();
                     let step = e.global::<f64>(COMBAT_TEXT_SIZE_STEP);
-                    let smaller = (f64::from(e.mem.f32(value_address)) - step) as f32;
+                    let smaller = (x87_step(f64::from(e.mem.f32(value_address))) - step).single();
                     engine_core::typed_call!(crate::cell_refs::FAMILY, 0x004e_d780, crate::cell_refs::lifecycle::teswater_query_setting_store_float(e, crate::word_as(COMBAT_TEXT_SIZE_GLOBAL), crate::word_as(smaller)));
                     let value_address = e
                         .call(GLOBAL_FLOAT_ADDRESS, &args![COMBAT_TEXT_SIZE_GLOBAL])
@@ -4705,7 +4821,7 @@ pub fn script_force_combat_group_strategy_function(e: &mut Engine, a: ScriptArgs
             }
             return true;
         }
-        let strategy = e.call(COMBAT_GROUP_STRATEGY_BY_NAME, &args![buffer]).u32();
+        let strategy = engine_core::typed_call!(crate::ai::FAMILY, 0x0099_0250, crate::ai::combat_group_strategy::combat_group_strategy_get_combat_group_strategy_by_name(e, crate::word_as(buffer))).addr();
         if strategy != 0 {
             engine_core::typed_call!(
                 crate::ai::FAMILY,
@@ -4753,7 +4869,11 @@ pub fn set_processing_flag(e: &mut Engine, a: ScriptArgs) -> bool {
             } else {
                 TEXT_OFF
             };
-            let name = e.call(WORLD_GET_REFERENCE_NAME, &args![actor]).u32();
+            let name = engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0055_d520,
+                crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(actor))
+            );
             console_print(e, &args![MSG_PROCESSING_IS, name, state]);
         }
     }
@@ -4795,9 +4915,19 @@ pub fn script_push_actor_away_function(e: &mut Engine, a: ScriptArgs) -> bool {
             };
 
             let form = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, actor));
-            e.call(
-                PUSH_ACTOR_AWAY,
-                &args![3u32, 1u32, form, count, 0xffffu32, 2u32, 0u32],
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x005f_5950,
+                crate::forms::challenge::count_event(
+                    e,
+                    crate::word_as(3u32),
+                    crate::word_as(1u32),
+                    crate::word_as(form),
+                    crate::word_as(count),
+                    crate::word_as(0xffffu32),
+                    crate::word_as(2u32),
+                    crate::word_as(0u32)
+                )
             );
         }
 
@@ -5105,20 +5235,30 @@ pub fn reset_dialogue_flags(e: &mut Engine) -> bool {
         crate::forms::record_values::tes_topic_get_topic(e, 1, 0)
     );
     let owner = e.global::<u32>(LIST_OWNER);
-    let mut node = e.call(LIST_FIRST_NODE, &args![owner]).u32();
+    let mut node = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        engine_core::typed::shared::FAMILY,
+        0x0046_12e0,
+        engine_core::typed::shared::address_plus_108(e, owner)
+    ))
+    .u32();
     while node != 0 {
         let data = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
         let topic = e.mem.u32(data);
         if topic != 0 {
-            let mut inner = {
-                let parameters = args![topic];
-                e.inline_helper().call(0x005d_8a70, &parameters).u32()
-            };
+            let mut inner = engine_core::typed_call!(
+                engine_core::typed::shared::FAMILY,
+                0x005d_8a70,
+                engine_core::typed::shared::address_plus_2c(e, topic)
+            );
             while inner != 0 {
                 let data = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, inner));
                 let item = e.mem.u32(data);
                 if item != 0 {
-                    let array = e.call(ARRAY_AT_4, &args![item]).u32();
+                    let array = engine_core::typed_call!(
+                        engine_core::typed::shared::FAMILY,
+                        0x0071_7e50,
+                        engine_core::typed::shared::address_plus_4(e, item)
+                    );
                     let count = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, array));
                     for index in 0..count {
                         let slot = typed_call!(
@@ -5151,7 +5291,7 @@ pub fn blend_face(e: &mut Engine, actor: Ptr, source: Ptr, percent: i32) {
     if actor.is_null() || source.is_null() {
         return;
     }
-    let fraction = (percent as f64 / e.global::<f64>(HUNDRED)) as f32;
+    let fraction = (x87_step(percent as f64) / e.global::<f64>(HUNDRED)).single();
     let source_npc = cast_to_npc(e, source);
     let actor_npc = cast_to_npc(e, actor);
     let blocks_a = e.mem.alloc(0x80);
@@ -5386,7 +5526,7 @@ pub fn place_pick_marker(e: &mut Engine, args: ScriptArgs) -> bool {
         e.mem.set_u32(at(0x3c), 0x0802_2802);
         let layers = e.mem.u32(at(0x3c));
         engine_core::typed_call!(crate::havok::FAMILY, 0x00c8_2870, crate::havok::collision_filter::bhk_collision_filter_set_multi_layer_collision(e, 0x27u32, crate::word_as(layers), 0u32));
-        e.call(N045_PICK_DATA_CONSTRUCT, &args![at(0xf0)]);
+        engine_core::typed_call!(crate::cell_refs::FAMILY, 0x004a_3c20, crate::cell_refs::decal_picks::fn_004a3c20(e, crate::word_as(at(0xf0))));
         engine_core::typed_call!(crate::dispatch::FAMILY, 0x008c_71b0, crate::dispatch::refs::store_word(e, crate::word_as(at(0xf4)), 0u32));
         engine_core::typed_call!(crate::cell_refs::FAMILY, 0x004a_39f0, crate::cell_refs::methods::bgsdecalmanager_set_mask(e, crate::word_as(at(0xf4)), 0x27u32));
         let id = engine_core::typed_call!(crate::scripts::FAMILY, 0x005d_be10, crate::scripts::methods::tesscriptfunctions_initialize_globals_counter(e));
@@ -5405,8 +5545,8 @@ pub fn place_pick_marker(e: &mut Engine, args: ScriptArgs) -> bool {
             e.global::<f64>(N045_HEIGHT_DOWN),
         );
         e.mem.set_u32(at(0x104), x87_store32(down));
-        e.call(N045_PICK_SET_START, &args![at(0xf0), at(0x100)]);
-        e.call(N045_PICK_SET_END, &args![at(0xf0), at(0x10c)]);
+        engine_core::typed_call!(crate::cell_refs::FAMILY, 0x004a_3da0, crate::cell_refs::decal_picks::fn_004a3da0(e, crate::word_as(at(0xf0)), crate::word_as(at(0x100))));
+        engine_core::typed_call!(crate::cell_refs::FAMILY, 0x004a_3eb0, crate::cell_refs::decal_picks::fn_004a3eb0(e, crate::word_as(at(0xf0)), crate::word_as(at(0x10c))));
         let tes = e.global::<u32>(N045_TES);
         engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0045_8420, crate::cell_refs::tes_p2::tes_pick(e, crate::word_as(tes), crate::word_as(at(0xf0))));
         let result = e
@@ -5505,7 +5645,7 @@ pub fn place_picked_form(e: &mut Engine, args: ScriptArgs) -> bool {
         }
         let form = e.mem.u32(at(8));
         e.mem.set_u32(at(0x184), form);
-        let health = e.call(GET_FORM_AS_HEALTH_FORM, &args![form]).u32();
+        let health = engine_core::typed_call!(crate::forms::FAMILY,0x0048_72e0,crate::forms::record_loaders::health_component(e,crate::word_as(form)));
         e.mem.set_u32(at(0x188), health);
         let tes = e.global::<u32>(N045_TES);
         if !engine_core::typed_call!(

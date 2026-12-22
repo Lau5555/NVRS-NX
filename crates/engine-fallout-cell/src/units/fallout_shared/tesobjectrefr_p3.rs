@@ -37,6 +37,7 @@
 use super::tesobjectrefr::*;
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 /// `this + 0x44`: the reference's embedded `ExtraDataList` (`005d43c0`).
 const GET_EXTRA_LIST: u32 = 0x005d_43c0;
@@ -982,7 +983,8 @@ pub fn tes_object_refr_load_3d(e: &mut Engine, this: Ptr<TESObjectREFR>, flag: u
                 }
                 if e.vcall(me, 0x1d4, &args![]).bool() {
                     let value = e.call(0x0048_7f50, &args![]).u32();
-                    let scaled = ((value % 1000) as f64 / e.global::<f64>(0x0101_7a40)) as f32;
+                    let scaled =
+                        (x87_step((value % 1000) as f64) / e.global::<f64>(0x0101_7a40)).single();
                     let node = ni_pointer_get(e, slot);
                     let as_node = e.vcall(node, SLOT_IS_NODE, &args![]).u32();
                     e.call(0x0057_84f0, &args![as_node, scaled]);
@@ -2009,7 +2011,7 @@ pub fn bhk_shape_phantom_set_transform(e: &mut Engine, this: Ptr, transform: Ptr
 /// translated.
 pub fn ni2hk(e: &mut Engine, out: Ptr, source: Ptr) -> Ptr {
     let out = e.call(TRIVIAL_CONSTRUCTOR, &args![out]).u32();
-    fn_0056dff0(e, Ptr::new(out), source);
+    e.call(0x0056_dff0, &args![Ptr::<()>::new(out), source]);
     let vector = e.mem.alloc(16);
     e.call(TRIVIAL_CONSTRUCTOR, &args![vector]);
     let translation = e
@@ -2132,7 +2134,7 @@ pub fn tes_object_refr_init_havok_for_primitive_trigger(e: &mut Engine, this: Pt
     let mut locals = Locals::default();
     let mut shape = 0u32;
     let unused_transform = locals.alloc(e, 0x40);
-    fn_0056ded0(e, Ptr::new(unused_transform));
+    e.call(0x0056_ded0, &args![Ptr::<()>::new(unused_transform)]);
     let box_vector = locals.alloc(e, 16);
     e.call(TRIVIAL_CONSTRUCTOR, &args![box_vector]);
     e.call(0x0056_7490, &args![me, 1.0f32]);

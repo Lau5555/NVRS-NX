@@ -53,19 +53,6 @@ const CELL_DATA: u32 = 0x48;
 /// `TES`'s cell test bytes (+0x51, +0x52).
 const TES_CELL_TESTS: u32 = 0x51;
 const TES_CELL_TESTS_2: u32 = 0x52;
-
-/// The callees by address: the player's position request (`0093bea0`), its menu update
-/// (`009481d0`), its fly camera update (`009466d0`), the VATS multiplier (`009c8cc0`) (the AI
-/// family's area); `TES::UpdateCurrentGridCell` (`00452580`, JIP's mini map seam inside), the
-/// cell's world space (`0054ddd0`), the data handler's cell at a point (`00461bc0`), the cell's
-/// state tests (`00450fb0`), the area load (`00457d70`), the player's attach (`00548230`), the
-/// cell's acoustic space (`00547590`), the shader accumulator's refresh (`00b655b0`), the player's
-/// world space refresh (`00575d70`); the process lists' updates (`009746c0`, `00974420`), the
-/// current cell's steps (`00453550`, `004537c0`) and the particle systems' update (`0045a190`,
-/// `00c50610`).
-const PLAYER_POSITION_REQUEST: u32 = 0x0093_bea0;
-const PLAYER_MENU_UPDATE: u32 = 0x0094_81d0;
-const PLAYER_FLY_CAMERA: u32 = 0x0094_66d0;
 const DATA_HANDLER_CELL_AT: u32 = 0x0046_1bc0;
 const PROCESS_LISTS_UPDATE_THREADED: u32 = 0x0097_46c0;
 const PROCESS_LISTS_UPDATE: u32 = 0x0097_4420;
@@ -103,7 +90,17 @@ fn flag(e: &Engine, at: u32) -> bool {
 /// accumulator is refreshed.
 pub fn update_player(e: &mut Engine, this: u32) {
     let player = e.mem.u32(PLAYER);
-    if e.call(PLAYER_POSITION_REQUEST, &args![player]).u8() != 0 {
+    if engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0093_bea0,
+        crate::ai::player_character::player_character_handle_position_player_request(
+            e,
+            crate::word_as(player)
+        )
+    ))
+    .u8()
+        != 0
+    {
         return;
     }
     if flag(e, IN_MENU)
@@ -114,7 +111,11 @@ pub fn update_player(e: &mut Engine, this: u32) {
         )
     {
         let player = e.mem.u32(PLAYER);
-        e.call(PLAYER_MENU_UPDATE, &args![player]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0094_81d0,
+            crate::ai::player_character::fn_009481d0(e, crate::word_as(player))
+        );
         return;
     }
     if flag(e, this.wrapping_add(MAIN_FLY_CAMERA)) {
@@ -123,7 +124,16 @@ pub fn update_player(e: &mut Engine, this: u32) {
             let freeze = u32::from(e.mem.u8(this.wrapping_add(MAIN_FREEZE_TIME)));
             let seconds = timer_seconds(e);
             let player = e.mem.u32(PLAYER);
-            e.call(PLAYER_FLY_CAMERA, &args![player, seconds, freeze]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x0094_66d0,
+                crate::ai::player_character::fn_009466d0(
+                    e,
+                    crate::word_as(player),
+                    crate::word_as(seconds),
+                    crate::word_as(freeze)
+                )
+            );
         }
         return;
     }

@@ -61,6 +61,7 @@
 use crate::prelude::*;
 use crate::types::BSSimpleList;
 use crate::units::fallout_shared::tesobjectrefr::TESObjectREFR;
+use engine_core::x87::x87_step;
 
 /// A four-character chunk tag as the record reader compares it (the bytes
 /// in file order, read as a little-endian word).
@@ -1486,7 +1487,7 @@ pub(crate) fn initialize_references(e: &mut Engine, this: Ptr<TESObjectCELL>) {
             if form == e.global::<u32>(PLAYER_HELPER_FORM) {
                 let rotation = e.call(REFERENCE_ROTATION, &args![reference]).u32();
                 let factor: f64 = e.global(MINUS_ONE);
-                let north = (e.mem.f32(rotation + 8) as f64 * factor) as f32;
+                let north = (x87_step(e.mem.f32(rotation + 8) as f64) * factor).single();
                 let list = e.call(CELL_EXTRA_DATA_LIST, &args![cell]).ptr::<()>();
                 e.call(EXTRA_LIST_SET_NORTH_ROTATION, &args![list, north]);
             }
@@ -2595,8 +2596,10 @@ pub(crate) fn unpack_colour(e: &mut Engine, packed: u32, out: Ptr) {
     let scale: f64 = e.global(COLOUR_BYTE_SCALE);
     let channels = [packed & 0xff, (packed >> 8) & 0xff, (packed >> 16) & 0xff];
     for (i, channel) in channels.into_iter().enumerate() {
-        e.mem
-            .set_f32(out.addr() + 4 * i as u32, (channel as f64 / scale) as f32);
+        e.mem.set_f32(
+            out.addr() + 4 * i as u32,
+            (x87_step(channel as f64) / scale).single(),
+        );
     }
 }
 
@@ -2610,7 +2613,7 @@ pub fn fn_00544750(e: &mut Engine, this: Ptr<TESObjectCELL>) -> u32 {
 // Translated from 005447b0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// The ambient colour as three `float`s at `out`.
 pub fn fn_005447b0(e: &mut Engine, this: Ptr<TESObjectCELL>, out: Ptr) {
-    let packed = fn_00544750(e, this);
+    let packed = e.call(0x0054_4750, &args![this]).u32();
     unpack_colour(e, packed, out);
 }
 
@@ -2630,7 +2633,7 @@ pub fn fn_00544830(e: &mut Engine, this: Ptr<TESObjectCELL>) -> u32 {
 // Translated from 00544890 (decompiled, FalloutNV.exe 1.4.0.525)
 /// The directional colour as three `float`s at `out`.
 pub fn fn_00544890(e: &mut Engine, this: Ptr<TESObjectCELL>, out: Ptr) {
-    let packed = fn_00544830(e, this);
+    let packed = e.call(0x0054_4830, &args![this]).u32();
     unpack_colour(e, packed, out);
 }
 
@@ -2670,7 +2673,7 @@ pub fn fn_005449d0(e: &mut Engine, this: Ptr<TESObjectCELL>) -> u32 {
 // Translated from 00544a30 (decompiled, FalloutNV.exe 1.4.0.525)
 /// The fog colour as three `float`s at `out`.
 pub fn fn_00544a30(e: &mut Engine, this: Ptr<TESObjectCELL>, out: Ptr) {
-    let packed = fn_005449d0(e, this);
+    let packed = e.call(0x0054_49d0, &args![this]).u32();
     unpack_colour(e, packed, out);
 }
 

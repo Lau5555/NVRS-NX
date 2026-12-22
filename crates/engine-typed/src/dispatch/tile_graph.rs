@@ -374,10 +374,6 @@ const TILES_UPDATED_THIS_FRAME: u32 = 0x011f_32d4;
 
 const INTERFACE_MANAGER: u32 = 0x011d_8a80;
 
-const NI_ARRAY_COMPACT: u32 = 0x004a_fc80;
-
-const LIST_ADD_NODE_TAIL: u32 = 0x0055_9a70;
-
 const VTABLE_FLOAT_ACTION: u32 = 0x0109_4c2c;
 
 const VTABLE_REF_VALUE_ACTION: u32 = 0x0109_4c44;
@@ -538,10 +534,12 @@ const TEXT_TABLE_ENTRIES: &[(u32, i32)] = &[
     (0x0109_4778, 0x0),
     (0x0109_476c, -0x1),
     (0x0109_4758, 0x9),
-    (0x0109_474c, 0x9),
-    (0x0109_4740, 0xa),
-    (0x0109_4734, 0xb),
-    (0x0109_4728, 0xc),
+    // Switch (b209, bloque 82): A↔B y X↔Y, la letra que tiene la Switch en esa posición del mando.
+    // Igual que en la traducción (`units/bsmenu/tile.rs`): ésta es la que corre (familia `dispatch`).
+    (0x0109_474c, 0xa),
+    (0x0109_4740, 0x9),
+    (0x0109_4734, 0xc),
+    (0x0109_4728, 0xb),
     (0x0109_471c, 0xd),
     (0x0109_4710, 0xe),
     (0x0109_4704, 0xf),
@@ -2225,7 +2223,11 @@ fn update_tile_scissor(e: &mut Engine, this: Ptr<Tile>, flag: bool, result: &mut
         let (scale_x, scale_y, width, height) = scissor_scale(e, this);
         let (left, top, right, bottom) = scissor_rectangle(e, window, scale_x, scale_y);
         let model = e.get(this, Tile::spModel).addr();
-        e.call(NI_ARRAY_COMPACT, &args![model + 0x9c]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_fc80,
+            crate::cell_refs::biped_anim::fn_004afc80(e, crate::word_as(model + 0x9c))
+        );
         typed_call!(
             crate::cell_refs::FAMILY,
             0x004a_fe50,
@@ -4920,7 +4922,15 @@ pub fn hibernate(e: &mut Engine, tile: Ptr<Tile>) {
     )
     .addr();
     e.mem.set_u32(node + 8, tile.addr());
-    e.call(LIST_ADD_NODE_TAIL, &args![HIBERNATING_TILES_LIST, node]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0055_9a70,
+        crate::cell_refs::cell_queries::fn_00559a70(
+            e,
+            crate::word_as(HIBERNATING_TILES_LIST),
+            crate::word_as(node)
+        )
+    );
     let flags = e.get(tile, Tile::uiFlags) | FLAG_HIBERNATED;
     e.set(tile, Tile::uiFlags, flags & !FLAG_PROMOTED);
 }
@@ -4999,7 +5009,11 @@ pub fn re_clip_children(
         ) && !e.get(child, Tile::spModel).is_null()
         {
             let model = e.get(child, Tile::spModel).addr();
-            e.call(NI_ARRAY_COMPACT, &args![model + 0x9c]);
+            engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x004a_fc80,
+                crate::cell_refs::biped_anim::fn_004afc80(e, crate::word_as(model + 0x9c))
+            );
             typed_call!(
                 crate::cell_refs::FAMILY,
                 0x004a_fe50,

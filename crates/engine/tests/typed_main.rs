@@ -910,6 +910,7 @@ fn main_global_wrappers() {
             world(e);
             Vec::new()
         })
+        .goes_by_address(&[0x0043_8af0])
         .run()
         .assert_same();
     // 0086bdf0: object present and its method's answer.
@@ -990,6 +991,7 @@ fn main_global_wrappers() {
             world(e);
             vec![e.mem.alloc(0x10), c.word(1)]
         })
+        .goes_by_address(&[0x0045_0770])
         .run()
         .assert_same();
     Diff::new(entry!(0x0086bf10, unit::fn_0086bf10(Ptr, u32) -> Ptr))
@@ -1540,8 +1542,10 @@ fn main_entry() {
         .goes_by_address(&[0x004e_0800])
         .goes_by_address(&[0x004b_7920, 0x004b_8cf0])
         .goes_by_address(&[0x0095_ee80])
+        .goes_by_address(&[0x006f_f610, 0x006f_f620, 0x006f_f580, 0x006f_f880])
         .goes_by_address(&[0x00ec_1800, 0x0045_6520, 0x00aa_47c0])
         .goes_by_address(&[0x004b_4a30, 0x004d_eb30, 0x004d_ef20])
+        .goes_by_address(&[0x004e_0540, 0x0062_2bc0, 0x0062_6f10, 0x0071_7e50])
         .run()
         .assert_same();
     // The single-instance check ends it early.
@@ -1709,8 +1713,10 @@ fn main_entry() {
         .goes_by_address(&[0x0046_14e0, 0x0046_50a0])
         .goes_by_address(&[0x004e_0800])
         .goes_by_address(&[0x0095_ee80])
+        .goes_by_address(&[0x006f_f610, 0x006f_f620, 0x006f_f580, 0x006f_f880])
         .goes_by_address(&[0x00ec_1800, 0x0045_6520, 0x00aa_47c0])
         .goes_by_address(&[0x004b_4a30, 0x004d_eb30, 0x004d_ef20])
+        .goes_by_address(&[0x004e_0540, 0x0062_2bc0, 0x0062_6f10, 0x0071_7e50])
         .run()
         .assert_same();
     // The game is in the background: audio and the loading thread are suspended.
@@ -1822,6 +1828,7 @@ fn main_entry() {
         .goes_by_address(&[0x0046_14e0, 0x0046_50a0])
         .goes_by_address(&[0x004e_0800])
         .goes_by_address(&[0x0095_ee80])
+        .goes_by_address(&[0x006f_f610, 0x006f_f620, 0x006f_f580, 0x006f_f880])
         .goes_by_address(&[0x00ec_1800, 0x0045_6520, 0x00aa_47c0])
         .goes_by_address(&[0x004b_4a30, 0x004d_eb30, 0x0080_26b0, 0x004d_ef20])
         .run()
@@ -2631,6 +2638,7 @@ fn idle_init_tes() {
             })
             .goes_by_address(&[0x0045_0c50])
             .goes_by_address(&[0x0046_2f40, 0x0046_5040])
+            .goes_by_address(&[0x0044_fb20, 0x0046_3070, 0x0093_8180, 0x0099_0f20])
             .run()
             .assert_same();
     }
@@ -2802,6 +2810,7 @@ fn idle_init_scene_graph() {
         .goes_by_address(&[0x0060_aeb0])
         .goes_by_address(&[0x00a5_b950, 0x00a7_5650, 0x00a8_7810, 0x00a8_81e0])
         .goes_by_address(&[0x00c5_03d0])
+        .goes_by_address(&[0x004b_c1f0, 0x004b_c450])
         .run()
         .assert_same();
 }
@@ -3001,6 +3010,7 @@ fn idle_menu_list_walk() {
                 e.register(0x0048_3710, nothing);
                 vec![e.mem.alloc(0x20)]
             })
+            .goes_by_address(&[0x0071_7e50])
             .run()
             .assert_same();
     }
@@ -3121,6 +3131,7 @@ fn idle_menu_background() {
             unit::main_on_idle_handle_menu_background(Ptr)
         ))
         .family(&main_unit::MAIN)
+        .goes_by_address(&[0x0070_14a0])
         .goes_by_address(&[0x0070_edf0, 0x0055_9450])
         .goes_by_address(&[
             0x0040_4eb0,
@@ -3171,6 +3182,7 @@ fn idle_audio_update() {
             vec![e.mem.alloc(0x10)]
         })
         .goes_by_address(&[0x00ad_8930])
+        .goes_by_address(&[0x0083_9ab0, 0x0083_9d30])
         .run()
         .assert_same();
 }
@@ -3237,6 +3249,7 @@ fn idle_ai_tasks() {
             vec![e.mem.alloc(0x20)]
         })
         .goes_by_address(&[0x0054_ae30])
+        .goes_by_address(&[0x0099_1600])
         .run()
         .assert_same();
     }
@@ -3289,6 +3302,7 @@ fn idle_frame_update() {
         Diff::new(entry!(0x0086e650, unit::fn_0086e650(Ptr)))
             .family_with_doubles(&engine_typed::forms::FORMS)
             // The path manager's update (`006ebc50`), the pathing family's.
+            .goes_by_address(&[0x0070_1450, 0x0070_11d0])
             .goes_by_address(&[0x0070_edf0, 0x006e_bc50, 0x00b6_dd00])
             .goes_by_address(&[0x006f_f580, 0x006f_f860, 0x0070_ed10, 0x0070_ed20])
             .goes_by_address(&[
@@ -3544,6 +3558,7 @@ fn idle_frame_update() {
 fn idle_render_half() {
     for case in 0..2u32 {
         Diff::new(entry!(0x0086ff70, unit::fn_0086ff70(Ptr)))
+            .goes_by_address(&[0x0070_1400, 0x0070_1450, 0x0070_10e0])
             .goes_by_address(&[0x0070_edf0, 0x00c4_58f0, 0x00b6_da10])
             .goes_by_address(&[
                 0x0086_d4c0,
@@ -4125,6 +4140,7 @@ fn main_p2_arrays() {
         e.mem.set_u32(value, c.word(2));
         vec![arr, c.word(1), value]
     })
+    .goes_by_address(&[0x0096_ad30])
     .run()
     .assert_same();
     Diff::new(entry!(
@@ -4178,6 +4194,7 @@ fn main_p2_frame_helpers() {
             .goes_by_address(&[0x008c_94e0])
             .goes_by_address(&[0x0099_1dc0])
             .goes_by_address(&[0x00ad_8930])
+            .goes_by_address(&[0x0083_9ab0, 0x0083_9d30])
             .run()
             .assert_same();
     }
@@ -4405,6 +4422,7 @@ fn main_p2_teardown() {
             0x0043_d410,
             0x0045_0b80,
             0x004e_3270,
+            0x0063_a630,
             0x00a5_9c60,
             0x00a5_a040,
             0x00b5_7e30,
@@ -5821,6 +5839,7 @@ fn misc_018_screenshot() {
             m18_screen_world(e);
             vec![0]
         })
+        .goes_by_address(&[0x0071_7e50])
         .run()
         .assert_same();
     Diff::new(entry!(0x0087_8860, misc_018::fn_00878860(u32)))
@@ -6150,5 +6169,6 @@ fn misc_018_take_save_game_screenshot() {
 
 #[path = "typed_main/resource_management.rs"]
 mod resource_management;
+
 #[path = "typed_main/unplaced_a_012.rs"]
 mod unplaced_a_012;

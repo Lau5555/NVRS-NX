@@ -14,6 +14,7 @@
 #[allow(unused_imports)]
 use crate::prelude::*;
 use crate::units::havok_sdk::hkpgskmanifoldutil::{add, load_vec, mul, store_vec, sub, sum3};
+use engine_core::x87::x87_step;
 
 /// The memory router (`0x00c8_5750`): its field `+0x10` is the allocator.
 const MEMORY_ROUTER: u32 = 0x00c8_5750;
@@ -139,10 +140,10 @@ fn rate_body(
     }
     let (y, z) = (e.mem.f32(f + 0x44).abs(), e.mem.f32(f + 0x48).abs());
     let sum = (f64::from(z) + f64::from(y)) as f32;
-    let mut score = (f64::from(sum) / (f64::from(x) + e.mem.f64(ONE))) as f32;
+    let mut score = (x87_step(f64::from(sum)) / (x87_step(f64::from(x)) + e.mem.f64(ONE))).single();
     let mass = e.call(GET_MASS, &args![body + 0xe0]).f64() as f32;
     if e.mem.f32(gun + 0x30) < mass {
-        score = (f64::from(score) + e.mem.f64(TENTH)) as f32;
+        score = (x87_step(f64::from(score)) + e.mem.f64(TENTH)).single();
     }
     if best_score < score {
         return None;
@@ -205,7 +206,7 @@ pub fn fn_00e45c90(e: &mut Engine, this: Ptr, step: f32, transform: Ptr, body: P
     if e.mem.i32(gun + 0x24) <= 0 {
         return;
     }
-    let inverse = (e.mem.f64(FOUR_TENTHS) / f64::from(step)) as f32;
+    let inverse = (x87_step(e.mem.f64(FOUR_TENTHS)) / f64::from(step)).single();
     let tolerance = e.mem.f32(TOLERANCE);
     e.with_stack(0x80, |e, frame| {
         let f = frame.addr();
@@ -267,7 +268,7 @@ pub fn fn_00e45e60(e: &mut Engine, this: Ptr, index: i32) -> u32 {
             e.mem.set_u32(start.wrapping_add(4 * step), word);
         }
     }
-    let scaled = (f64::from(e.mem.f32(body + 0x1ac)) * e.mem.f64(HUNDREDTH)) as f32;
+    let scaled = (x87_step(f64::from(e.mem.f32(body + 0x1ac))) * e.mem.f64(HUNDREDTH)).single();
     e.call(SET_BODY_FLOAT, &args![body, x87_quiet(scaled).to_bits()]);
     e.call(RELEASE_REFERENCE, &args![body]);
     body
@@ -283,14 +284,15 @@ pub fn fn_00e45e60(e: &mut Engine, this: Ptr, index: i32) -> u32 {
 pub fn gravity_gun_push(e: &mut Engine, this: Ptr, transform: Ptr, body: Ptr, world: Ptr) {
     let gun = this.addr();
     if e.mem.u32(gun + 0x24) != 0 {
-        let held = fn_00e45e60(e, this, 0);
+        let held = e.call(0x00e4_5e60, &args![this, 0]).u32();
         let impulse = e.mem.f32(gun + 0x3c);
         let scaled = mul([impulse; 4], load_vec(e, transform.addr()));
         let velocity = load_vec(e, body.addr() + 0x1b0);
         e.with_stack(0x20, |e, frame| {
             let vector = frame.addr();
             store_vec(e, vector, scaled);
-            let lifted = (f64::from(e.mem.f32(vector + 4)) + e.mem.f64(HALF_DOUBLE)) as f32;
+            let lifted =
+                (x87_step(f64::from(e.mem.f32(vector + 4))) + e.mem.f64(HALF_DOUBLE)).single();
             e.mem.set_f32(vector + 4, lifted);
             let total = add(velocity, load_vec(e, vector));
             store_vec(e, vector, total);
@@ -299,7 +301,9 @@ pub fn gravity_gun_push(e: &mut Engine, this: Ptr, transform: Ptr, body: Ptr, wo
         e.mem.set_u8(held + 0x2a, 6);
         return;
     }
-    let picked = pick_body(e, this, transform, body.addr(), world);
+    let picked = e
+        .call(0x00e4_5a60, &args![this, transform, body.addr(), world])
+        .u32();
     if picked != 0 {
         let factor = e.mem.f32(gun + 0x38);
         apply_impulse(e, picked, mul([factor; 4], load_vec(e, transform.addr())));
@@ -357,7 +361,7 @@ pub fn take_object(e: &mut Engine, this: Ptr, body: u32) {
     e.mem.set_u32(data.wrapping_add(size.wrapping_mul(4)), body);
     let size = e.mem.u32(list + 4).wrapping_add(1);
     e.mem.set_u32(list + 4, size);
-    let scaled = (f64::from(e.mem.f32(body + 0x1ac)) * e.mem.f64(HUNDRED)) as f32;
+    let scaled = (x87_step(f64::from(e.mem.f32(body + 0x1ac))) * e.mem.f64(HUNDRED)).single();
     e.call(SET_BODY_FLOAT, &args![body, x87_quiet(scaled).to_bits()]);
 }
 
@@ -369,11 +373,14 @@ pub fn take_object(e: &mut Engine, this: Ptr, body: u32) {
 /// the pull impulse (`+0x38`) times the transform's first vector.
 pub fn gravity_gun_pull(e: &mut Engine, this: Ptr, transform: Ptr, body: Ptr, world: Ptr) {
     let gun = this.addr();
-    let picked = pick_body(e, this, transform, body.addr(), world);
+    let picked = e
+        .call(0x00e4_5a60, &args![this, transform, body.addr(), world])
+        .u32();
     if picked == 0 {
         return;
     }
-    let product = f64::from(e.mem.f32(gun + 0x30)) * f64::from(e.mem.f32(picked + 0x1ac));
+    let product =
+        (x87_step(f64::from(e.mem.f32(gun + 0x30))) * f64::from(e.mem.f32(picked + 0x1ac))).value();
     let light = product < e.mem.f64(ONE);
     if !light && e.mem.i32(gun + 0x24) < e.mem.i32(gun + 0x2c) {
         e.inline_helper().call(0x00e4_6000, &args![this, picked]);
@@ -405,7 +412,7 @@ pub fn step_gun(
     e.with_stack(0x40, |e, frame| {
         let f = frame.addr();
         if push != 0 {
-            gravity_gun_push(e, this, transform, body, world);
+            e.call(0x00e4_5ee0, &args![this, transform, body, world]);
             copy_words(e, body.addr() + 0x120, f + 0x10, 4);
             notify_listeners(e, gun, f + 0x10, 0);
         } else if pull != 0 {
@@ -417,14 +424,14 @@ pub fn step_gun(
                 copy_words(e, body.addr() + 0x120, f + 0x20, 4);
                 notify_listeners(e, gun, f + 0x20, 0);
             } else {
-                gravity_gun_pull(e, this, transform, body, world);
+                e.call(0x00e4_6080, &args![this, transform, body, world]);
                 copy_words(e, transform.addr() + 0x30, f + 0x20, 4);
                 copy_words(e, body.addr() + 0x120, f + 0x10, 4);
                 notify_listeners(e, gun, f + 0x20, f + 0x10);
             }
         }
     });
-    fn_00e45c90(e, this, step, transform, body);
+    e.call(0x00e4_5c90, &args![this, step, transform, body]);
 }
 
 /// Calls slot `0x14` of every listener with the two arguments.

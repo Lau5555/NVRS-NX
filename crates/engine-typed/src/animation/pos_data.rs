@@ -9,6 +9,7 @@
 //! by address. No float maths of its own: the times are only moved through the x87 (a signalling
 //! NaN quieted) into the calls that take them. Runs on both threads.
 
+use crate::animation::point3_interp::push_viewer_string as add_viewer_string;
 use engine_core::ptr::Ptr;
 use engine_core::x87::x87_quiet_bits;
 use engine_core::{args, Engine};
@@ -49,8 +50,6 @@ const STREAM_OUTPUT: u32 = 0x250;
 /// `NiGetViewerString` (`00a7d330`) and its count overload (`00a7d510`), the viewer-string
 /// array's `SetSize` (`0096ad30`) and `SetAt` (`0096ae90`), and `"m_uiNumKeys"`.
 const NI_GET_VIEWER_STRING_COUNT: u32 = 0x00a7_d510;
-const STRINGS_SET_SIZE: u32 = 0x0096_ad30;
-const STRINGS_SET_AT: u32 = 0x0096_ae90;
 const NUM_KEYS_NAME_TEXT: u32 = 0x0109_7164;
 
 /// The function of a per-key-type table for `key_type`.
@@ -108,19 +107,6 @@ fn release(e: &mut Engine, object: u32) {
     {
         e.vcall(object, 4, &args![]);
     }
-}
-
-/// Appends `text` to a viewer-string array as the exe's inlined `Add` does: the text into the
-/// stack word at `slot`; a full array (its 16-bit size at +0xA reached the capacity at +8) grown
-/// to the size plus the step (+0xE) first; then stored at the old size through that word.
-fn add_viewer_string(e: &mut Engine, strings: u32, slot: u32, text: u32) {
-    let size = u32::from(e.mem.u16(strings.wrapping_add(0xa)));
-    e.mem.set_u32(slot, text);
-    if size >= u32::from(e.mem.u16(strings.wrapping_add(8))) {
-        let step = u32::from(e.mem.u16(strings.wrapping_add(0xe)));
-        e.call(STRINGS_SET_SIZE, &args![strings, step.wrapping_add(size)]);
-    }
-    e.call(STRINGS_SET_AT, &args![strings, size, slot]);
 }
 
 // Typed from 00a49020

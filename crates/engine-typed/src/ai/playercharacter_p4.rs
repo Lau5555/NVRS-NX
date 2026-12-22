@@ -15,6 +15,7 @@ use crate::image;
 use crate::native::to_float;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::{args, typed_call, Engine};
 
 // ---------------------------------------------------------------------------
@@ -66,20 +67,16 @@ const FLOAT_TO_INT: u32 = 0x00ec_62c0;
 const EXTRA_GET_CAN_NOT_WEAR: u32 = 0x0041_8b10;
 
 const PROCESS_LISTS_ENTRIES: u32 = 0x0097_1fd0;
-const GROUP_ADD_MEMBER: u32 = 0x0098_67d0;
-const START_DIALOGUE: u32 = 0x0098_39b0;
 const PROCESS_LISTS_ACTOR_NODE: u32 = 0x0096_e290;
 
 const LIST_NODE_CONSTRUCT: u32 = 0x0096_a2d0;
 const EXTRA_DATA_LIST_CONSTRUCT: u32 = 0x0041_0360;
-const GET_FORM_WEIGHT: u32 = 0x0048_ebc0;
 
 const PACKAGE_LOCATION_CONSTRUCTOR: u32 = 0x0067_f030;
 const PACKAGE_TARGET_CONSTRUCTOR: u32 = 0x0067_ff70;
 const PROCESS_LISTS_QUEUE_TARGET: u32 = 0x0097_3710;
 
 const SHOW_MESSAGE: u32 = 0x0070_52f0;
-const HASH_TABLE_EMPTY: u32 = 0x0043_8af0;
 
 const SETTING_INT_POINTER: u32 = 0x0043_d4d0;
 
@@ -271,7 +268,11 @@ fn form_weight(e: &mut Engine, this: Ptr<PlayerCharacter>, form: u32) -> f64 {
         0x004d_1360,
         crate::game_update::readers::weight_mode_one(e, crate::word_as(this))
     ));
-    e.call(GET_FORM_WEIGHT, &args![form, u32::from(flag)]).f64()
+    engine_core::typed_call!(
+        crate::forms::FAMILY, 0x0048_ebc0,
+        crate::forms::record_values::form_weight(e, crate::word_as(form), crate::word_as(u32::from(flag)));
+        registers form, u32::from(flag)
+    ).f64()
 }
 
 /// `MiddleHighProcess::GetForceNextUpdate` of an actor.
@@ -691,7 +692,15 @@ pub fn fn_00967da0(e: &mut Engine, this: Ptr<PlayerCharacter>) -> u32 {
                             )
                         );
                     } else if created != 0 {
-                        e.call(GROUP_ADD_MEMBER, &args![created, member]);
+                        engine_core::typed_call!(
+                            super::FAMILY,
+                            0x0098_67d0,
+                            super::group::add_member(
+                                e,
+                                crate::word_as(created),
+                                crate::word_as(member)
+                            )
+                        );
                     }
                 }
             } else {
@@ -846,10 +855,7 @@ pub fn fn_00967da0(e: &mut Engine, this: Ptr<PlayerCharacter>) -> u32 {
         });
         if nearest != 0 {
             let dialogue: u32 = e.global(COMBAT_DIALOGUE_MANAGER);
-            e.call(
-                START_DIALOGUE,
-                &args![dialogue, nearest, this, 2u32, 0xbu32, 1u32, 0u32],
-            );
+            engine_core::typed_call!(super::FAMILY,0x0098_39b0,super::dialogue::start_line(e,crate::word_as(dialogue),crate::word_as(nearest),crate::word_as(this),crate::word_as(2u32),crate::word_as(0xbu32),crate::word_as(1u32),crate::word_as(0u32)); words dialogue, nearest, this, 2u32, 0xbu32, 1u32, 0u32);
         }
     }
     if group != 0 && handled != 0 {
@@ -1259,7 +1265,7 @@ pub fn player_character_add_rock_it_ammo(
     e.set(
         this,
         PlayerCharacter::fRockItLauncherAmmoWeight,
-        to_float(weight * f64::from(number) + f64::from(old)),
+        (x87_step(weight) * f64::from(number) + f64::from(old)).single(),
     );
 }
 
@@ -1382,7 +1388,7 @@ pub fn player_character_remove_rock_it_ammo(
     e.set(
         this,
         PlayerCharacter::fRockItLauncherAmmoWeight,
-        to_float(f64::from(old) - weight * f64::from(remaining)),
+        (x87_step(f64::from(old)) - x87_step(weight) * f64::from(remaining)).single(),
     );
     taken
 }
@@ -1478,7 +1484,7 @@ pub fn player_character_reset_rock_it_ammo_weight(
             e.set(
                 this,
                 PlayerCharacter::fRockItLauncherAmmoWeight,
-                to_float(f64::from(number) * weight + f64::from(old)),
+                (x87_step(f64::from(number)) * weight + f64::from(old)).single(),
             );
             index += 1;
         }
@@ -1872,7 +1878,8 @@ pub fn fn_00969930(e: &mut Engine, this: Ptr<PlayerCharacter>) -> u32 {
             );
             (distance, radius)
         });
-        let inside = f64::from(distance) < f64::from(radius) * f64::from(radius);
+        let inside =
+            f64::from(distance) < (x87_step(f64::from(radius)) * f64::from(radius)).value();
         if best_distance > distance {
             if !best_inside {
                 best_distance = distance;
@@ -1996,7 +2003,7 @@ pub fn fn_00969bc0(e: &mut Engine, this: Ptr<PlayerCharacter>, card: u32) -> boo
 /// divisor.
 fn hardcore_limit(e: &mut Engine, setting: u32, time_scale: f32, divisor: f64) -> f32 {
     let value = setting_float(e, setting);
-    to_float(f64::from(value) * f64::from(time_scale) / divisor)
+    (x87_step(f64::from(value)) * f64::from(time_scale) / divisor).single()
 }
 
 // Typed from 00969c30
@@ -2066,7 +2073,7 @@ pub fn player_character_update_hardcore_mode(e: &mut Engine, this: Ptr<PlayerCha
         let times = e
             .call(
                 FLOAT_TO_INT,
-                &args![f64::from(passed_49) / f64::from(limit_49)],
+                &args![(x87_step(f64::from(passed_49)) / f64::from(limit_49)).value()],
             )
             .i32();
         e.vcall(this.addr(), 0x3b0, &args![0x49u32, times, 0u32]);
@@ -2083,7 +2090,7 @@ pub fn player_character_update_hardcore_mode(e: &mut Engine, this: Ptr<PlayerCha
         let times = e
             .call(
                 FLOAT_TO_INT,
-                &args![f64::from(passed_4b) / f64::from(limit_4b)],
+                &args![(x87_step(f64::from(passed_4b)) / f64::from(limit_4b)).value()],
             )
             .i32();
         if !(typed_call!(
@@ -2107,7 +2114,7 @@ pub fn player_character_update_hardcore_mode(e: &mut Engine, this: Ptr<PlayerCha
         let times = e
             .call(
                 FLOAT_TO_INT,
-                &args![f64::from(passed_4a) / f64::from(limit_4a)],
+                &args![(x87_step(f64::from(passed_4a)) / f64::from(limit_4a)).value()],
             )
             .i32();
         e.vcall(this.addr(), 0x3b0, &args![0x4au32, times, 0u32]);
@@ -2454,7 +2461,11 @@ pub fn fn_0096a400(e: &mut Engine, this: Ptr, position: Ptr, key: Ptr, value: Pt
 /// Destructor of the map class whose vtable is `0108b474`.
 pub fn fn_0096a4b0(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), MAP_VTABLE);
-    e.call(HASH_TABLE_EMPTY, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     typed_call!(FAMILY, 0x0096_a510, fn_0096a510(e, this));
 }
 
@@ -2462,7 +2473,11 @@ pub fn fn_0096a4b0(e: &mut Engine, this: Ptr) {
 /// Destructor of the hash table base.
 pub fn fn_0096a510(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), HASH_TABLE_VTABLE);
-    e.call(HASH_TABLE_EMPTY, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     let buckets = e.mem.u32(this.addr() + 8);
     engine_core::typed_call!(
         crate::dispatch::FAMILY,

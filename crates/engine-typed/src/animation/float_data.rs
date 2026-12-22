@@ -15,6 +15,7 @@
 
 use super::animation_key;
 use super::FAMILY;
+use crate::animation::bspline_transform::add_viewer_string;
 use engine_core::ptr::Ptr;
 use engine_core::x87::x87_quiet_bits;
 use engine_core::{args, typed_call, Engine};
@@ -70,8 +71,6 @@ const BINARY_STREAM_WRITE: u32 = 0xc;
 /// address of the string).
 const NI_FLOAT_DATA_RTTI: u32 = 0x011f_3748;
 const NI_GET_VIEWER_STRING_VALUE: u32 = 0x00a7_d510;
-const STRINGS_GROW: u32 = 0x0096_ad30;
-const STRINGS_SET_AT: u32 = 0x0096_ae90;
 /// `"m_uiNumKeys"`.
 const LABEL_NUM_KEYS: u32 = 0x0109_7164;
 
@@ -433,21 +432,6 @@ pub fn ni_float_data_save_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
             .mem
             .u32(KEY_SAVE_TABLE.wrapping_add(key_type.wrapping_mul(4)));
         e.call(save, &args![stream, keys, num_keys]);
-    });
-}
-
-/// Appends `text` to the viewer-string array at `strings`: when the 16-bit size (+0xA) has
-/// reached the capacity (+0x8) the array grows to the size plus the step (+0xE) first; the string
-/// goes in at the old size through a stack word holding it.
-fn add_viewer_string(e: &mut Engine, strings: u32, text: u32) {
-    let size = u32::from(e.mem.u16(strings.wrapping_add(0xa)));
-    if size >= u32::from(e.mem.u16(strings.wrapping_add(8))) {
-        let step = u32::from(e.mem.u16(strings.wrapping_add(0xe)));
-        e.call(STRINGS_GROW, &args![strings, step + size]);
-    }
-    e.with_stack(4, |e, slot| {
-        e.mem.set_u32(slot.addr(), text);
-        e.call(STRINGS_SET_AT, &args![strings, size, slot]);
     });
 }
 

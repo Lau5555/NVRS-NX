@@ -11,12 +11,11 @@
 use engine_core::layout;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::x87::{
     fistp_chop64, x87_add, x87_div, x87_load32, x87_m32, x87_mul, x87_quiet, x87_quiet_bits,
     x87_store32, x87_sub,
 };
-
-use crate::native::to_float;
 
 use super::refs::word_108;
 use super::FAMILY;
@@ -119,7 +118,7 @@ fn days_passed_value(e: &mut Engine, this: Ptr<Calendar>) -> f32 {
 pub fn fn_00867e30(e: &mut Engine, this: Ptr<Calendar>) -> u32 {
     let days_passed = days_passed_value(e, this);
     let hours_per_day: f64 = e.global(HOURS_PER_DAY);
-    let hours = to_float(f64::from(days_passed) * hours_per_day);
+    let hours = (x87_step(f64::from(days_passed)) * hours_per_day).single();
     let floored = typed_call!(
         crate::crt::FAMILY,
         0x0040_6cc0,
@@ -134,7 +133,7 @@ pub fn fn_00867ea0(e: &mut Engine, this: Ptr<Calendar>) -> f32 {
     let days_passed = days_passed_value(e, this);
     let hours_per_day: f64 = e.global(HOURS_PER_DAY);
     let sixty: f64 = e.global(SIXTY);
-    to_float(f64::from(days_passed) * hours_per_day * sixty)
+    (x87_step(f64::from(days_passed)) * hours_per_day * sixty).single()
 }
 
 // Typed from 00867ef0
@@ -162,9 +161,6 @@ pub fn fn_00867f10(e: &mut Engine, this: Ptr<Calendar>) -> u32 {
     }
 }
 
-/// The array's set-size (thiscall, the new size).
-const ARRAY_SET_SIZE: u32 = 0x0096_ad30;
-
 // Typed from 00470000
 /// `NiTArray<char *, NiTMallocInterface<char *>>::SetAtGrow`: grows the array when the index is
 /// past its 16-bit size (to index plus the 16-bit growth step), then stores the element. Answers
@@ -173,7 +169,15 @@ pub fn ni_t_array_set_at_grow(e: &mut Engine, this: Ptr, index: u32, element: u3
     let size = u32::from(e.mem.u16(this.addr() + 8));
     if index >= size {
         let grow = u32::from(e.mem.u16(this.addr() + 0xe));
-        e.call(ARRAY_SET_SIZE, &args![this, grow.wrapping_add(index)]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(this),
+                crate::word_as(grow.wrapping_add(index))
+            )
+        );
     }
     typed_call!(
         crate::process::FAMILY,
@@ -469,9 +473,6 @@ const FLOAT_MAX: u32 = 0x0101_6970;
 const SEEN_DISTANCE_SETTING: u32 = 0x011c_a094;
 /// The setting whose value is the number of seen pieces that makes a section fully seen.
 const SEEN_COUNT_SETTING: u32 = 0x011d_f198;
-/// `MakeRectangle` (cdecl: size float, colour, 1).
-/// Places the rectangle (x, y, z).
-const PLACE_RECTANGLE: u32 = 0x004b_c1f0;
 /// The `double` the square size is halved with.
 const TWO_DOUBLE: u32 = 0x0101_1590;
 
@@ -816,10 +817,7 @@ pub fn seen_data_draw_seen_data(e: &mut Engine, this: Ptr, node: u32, origin: u3
                 let z = x87_quiet_bits(e.mem.u32(point + 8));
                 let y = x87_store32(x87_add(x87_load32(e.mem.u32(point + 4)), x87_m32(half)));
                 let x = x87_store32(x87_add(x87_load32(e.mem.u32(point)), x87_m32(half)));
-                e.call(
-                    PLACE_RECTANGLE,
-                    &args![rectangle, x87_quiet_bits(x), x87_quiet_bits(y), z],
-                );
+                engine_core::typed_call!(crate::forms::FAMILY, 0x004b_c1f0, crate::forms::run_004baf10::fn_004bc1f0(e, crate::word_as(rectangle), crate::word_as(x87_quiet_bits(x)), crate::word_as(x87_quiet_bits(y)), crate::word_as(z)));
             }
             bit = bit.wrapping_add(1);
         }

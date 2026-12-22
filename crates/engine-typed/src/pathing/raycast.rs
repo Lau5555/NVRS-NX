@@ -21,6 +21,7 @@ use crate::image;
 use crate::native::{float_precision, to_float, Real};
 use engine_core::ptr::{Inline, Ptr};
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::{args, typed_call, Engine};
 
 image! {
@@ -115,12 +116,6 @@ const EDGE_AT: u32 = 0x006c_ee10;
 const EDGE_COPY: u32 = 0x006c_b900;
 const RAY_CAST_STEP: u32 = 0x006e_6f90;
 const PLACEMENT: u32 = 0x006e_6da0;
-const PICK_DATA_CONSTRUCT: u32 = 0x004a_3c20;
-const COLLECTOR_CONSTRUCT: u32 = 0x0062_a220;
-const PICK_RESULT_RESET: u32 = 0x0062_a2b0;
-const COLLECTOR_RESET: u32 = 0x0062_a290;
-const PICK_DATA_SET_FROM: u32 = 0x004a_3da0;
-const PICK_DATA_SET_TO: u32 = 0x004a_3eb0;
 
 /// The local at `EBP - off` of a frame block of `size` bytes.
 fn local(frame: Ptr, size: u32, off: u32) -> u32 {
@@ -241,7 +236,7 @@ fn build_no_mesh_path(
     );
     let half_double = double_global(e, HALF_DOUBLE);
     let extent = e.mem.f32(l(0x24));
-    let half_extent = to_float(f64::from(extent) * half_double);
+    let half_extent = (x87_step(f64::from(extent)) * half_double).single();
     let offset = typed_call!(
         leaf::FAMILY,
         0x0041_6870,
@@ -819,7 +814,7 @@ pub fn init_ray_casts(e: &mut Engine, this: Ptr<PathingSearchRayCast>) -> bool {
         let block = engine_core::typed_call!(crate::cell_refs::FAMILY, 0x00553320, crate::cell_refs::cell_state::allocate_aligned(e, crate::word_as(0x10u32), crate::word_as(0xb0u32)); registers 0x10u32, 0xb0u32).u32();
         let place = e.call(PLACEMENT, &args![0xb0u32, block]).u32();
         let pick = if place != 0 {
-            e.call(PICK_DATA_CONSTRUCT, &args![place]).u32()
+            engine_core::typed_call!(crate::cell_refs::FAMILY, 0x004a_3c20, crate::cell_refs::decal_picks::fn_004a3c20(e, crate::word_as(place))).addr()
         } else {
             0
         };
@@ -850,7 +845,7 @@ pub fn init_ray_casts(e: &mut Engine, this: Ptr<PathingSearchRayCast>) -> bool {
         let block = engine_core::typed_call!(crate::cell_refs::FAMILY, 0x00553320, crate::cell_refs::cell_state::allocate_aligned(e, crate::word_as(0x10u32), crate::word_as(0x70u32)); registers 0x10u32, 0x70u32).u32();
         let place = e.call(PLACEMENT, &args![0x70u32, block]).u32();
         let collector = if place != 0 {
-            e.call(COLLECTOR_CONSTRUCT, &args![place]).u32()
+            typed_call!(crate::havok::FAMILY,0x0062_a220,crate::havok::ray_collector::construct_collector(e,crate::word_as(place))).addr()
         } else {
             0
         };
@@ -933,7 +928,7 @@ pub fn stepped_cast(e: &mut Engine, this: Ptr<PathingSearchRayCast>, start: Ptr,
         let quotient = if float_precision() {
             (real::<f32>(length) / real::<f32>(radius)).wide()
         } else {
-            (real::<f64>(length) / real::<f64>(radius)).wide()
+            ((x87_step(real::<f64>(length)) / real::<f64>(radius)).value()).wide()
         };
         let chopped = typed_call!(
             crate::crt::FAMILY,
@@ -995,7 +990,7 @@ pub fn stepped_cast(e: &mut Engine, this: Ptr<PathingSearchRayCast>, start: Ptr,
         let difference = if float_precision() {
             float(real::<f32>(a) - real::<f32>(b))
         } else {
-            float(real::<f64>(a) - real::<f64>(b))
+            float((x87_step(real::<f64>(a)) - real::<f64>(b)).value())
         };
         let height = f64::from(typed_call!(
             FAMILY,
@@ -1014,9 +1009,17 @@ pub fn stepped_cast(e: &mut Engine, this: Ptr<PathingSearchRayCast>, start: Ptr,
 /// no hit. `RET 8`.
 pub fn single_cast(e: &mut Engine, this: Ptr<PathingSearchRayCast>, start: Ptr, end: Ptr) -> bool {
     let pick = e.get(this, PathingSearchRayCast::pick_data);
-    e.call(PICK_RESULT_RESET, &args![pick.addr() + 0x30]);
+    typed_call!(
+        crate::havok::FAMILY,
+        0x0062_a2b0,
+        crate::havok::ray_collector::reset_pick(e, crate::word_as(pick.addr() + 0x30))
+    );
     let collector = e.get(this, PathingSearchRayCast::collector);
-    e.call(COLLECTOR_RESET, &args![collector]);
+    typed_call!(
+        crate::havok::FAMILY,
+        0x0062_a290,
+        crate::havok::ray_collector::reset_collector(e, crate::word_as(collector))
+    );
     let count = e.get(this, PathingSearchRayCast::ray_cast_count);
     e.set(
         this,
@@ -1024,9 +1027,17 @@ pub fn single_cast(e: &mut Engine, this: Ptr<PathingSearchRayCast>, start: Ptr, 
         count.wrapping_add(1),
     );
     let pick = e.get(this, PathingSearchRayCast::pick_data);
-    e.call(PICK_DATA_SET_FROM, &args![pick, start]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3da0,
+        crate::cell_refs::decal_picks::fn_004a3da0(e, crate::word_as(pick), crate::word_as(start))
+    );
     let pick = e.get(this, PathingSearchRayCast::pick_data);
-    e.call(PICK_DATA_SET_TO, &args![pick, end]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3eb0,
+        crate::cell_refs::decal_picks::fn_004a3eb0(e, crate::word_as(pick), crate::word_as(end))
+    );
     let pick = e.get(this, PathingSearchRayCast::pick_data);
     let world = e.get(this, PathingSearchRayCast::havok_world);
     !e.vcall(world.addr(), 0xc8, &args![pick]).bool()

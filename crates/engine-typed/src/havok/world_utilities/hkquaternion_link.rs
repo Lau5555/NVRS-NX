@@ -11,6 +11,7 @@ use crate::havok::strings_and_transforms::hkswepttransform_vector::store_vec;
 use crate::havok::FAMILY;
 use engine_core::prelude::*;
 use engine_core::typed_call;
+use engine_core::x87::x87_step;
 
 const DOUBLE_HALF: u32 = 0x0101_1588;
 
@@ -50,7 +51,7 @@ pub fn quaternion_from_rotation(e: &mut Engine, rotation: Ptr, dest: Ptr) {
     let one = double_at(e, DOUBLE_ONE);
     let half = double_at(e, DOUBLE_HALF);
     let trace = store_float(rounded(
-        rounded(x87_load32(m(e, 0)) + x87_m32(m(e, 5))) + x87_m32(m(e, 10)),
+        rounded((x87_step(x87_load32(m(e, 0))) + x87_m32(m(e, 5))).value()) + x87_m32(m(e, 10)),
     ));
     let result = if f32::from_bits(trace) > 0.0 {
         let s = store_float(rounded(x87_load32(trace) + one));
@@ -58,7 +59,7 @@ pub fn quaternion_from_rotation(e: &mut Engine, rotation: Ptr, dest: Ptr) {
         let inv = store_float(rounded(half / x87_load32(w)));
         let lane = |first: u32, second: u32| {
             store_float(rounded(
-                rounded(x87_load32(first) - x87_m32(second)) * x87_load32(inv),
+                rounded((x87_step(x87_load32(first)) - x87_m32(second)).value()) * x87_load32(inv),
             ))
         };
         [
@@ -84,7 +85,7 @@ pub fn quaternion_from_rotation(e: &mut Engine, rotation: Ptr, dest: Ptr) {
             u32::try_from(j).expect("index fits in a game word"),
             u32::try_from(k).expect("index fits in a game word"),
         );
-        let sum = rounded(x87_load32(m(e, 5 * k)) + x87_m32(m(e, 5 * j)));
+        let sum = rounded((x87_step(x87_load32(m(e, 5 * k))) + x87_m32(m(e, 5 * j))).value());
         let s = store_float(rounded(rounded(x87_load32(m(e, 5 * i)) - sum) + one));
         let w = store_float(engine_core::typed_call!(crate::crt::FAMILY, 0x00ec_6040, crate::crt::math::ci_sqrt(e, x87_load32(s)); registers x87_load32(s)).f64());
         let inv = store_float(rounded(half / x87_load32(w)));
@@ -92,13 +93,16 @@ pub fn quaternion_from_rotation(e: &mut Engine, rotation: Ptr, dest: Ptr) {
         lanes[usize::try_from(i).expect("axis fits in an index")] =
             store_float(rounded(half * x87_load32(w)));
         lanes[3] = store_float(rounded(
-            rounded(x87_load32(m(e, k + 4 * j)) - x87_m32(m(e, j + 4 * k))) * x87_load32(inv),
+            rounded((x87_step(x87_load32(m(e, k + 4 * j))) - x87_m32(m(e, j + 4 * k))).value())
+                * x87_load32(inv),
         ));
         lanes[usize::try_from(j).expect("axis fits in an index")] = store_float(rounded(
-            rounded(x87_load32(m(e, i + 4 * j)) + x87_m32(m(e, j + 4 * i))) * x87_load32(inv),
+            rounded((x87_step(x87_load32(m(e, i + 4 * j))) + x87_m32(m(e, j + 4 * i))).value())
+                * x87_load32(inv),
         ));
         lanes[usize::try_from(k).expect("axis fits in an index")] = store_float(rounded(
-            rounded(x87_load32(m(e, i + 4 * k)) + x87_m32(m(e, k + 4 * i))) * x87_load32(inv),
+            rounded((x87_step(x87_load32(m(e, i + 4 * k))) + x87_m32(m(e, k + 4 * i))).value())
+                * x87_load32(inv),
         ));
         lanes
     };
@@ -129,12 +133,12 @@ pub fn hk_quaternion_remove_axis_component(e: &mut Engine, this: Ptr, axis: Ptr)
     let rotated = add_ps(half_rotated, half_rotated);
     let dp = sum_three(mul_ps(a, rotated));
     let dp_value = x87_load32(dp.to_bits());
-    if rounded(dp_value - 1.0) > double_at(e, REMOVE_LOWER_LIMIT) {
+    if rounded((x87_step(dp_value) - 1.0).value()) > double_at(e, REMOVE_LOWER_LIMIT) {
         let identity = load_vec(e, VECTOR_IDENTITY);
         store_vec(e, this.addr(), identity);
         return;
     }
-    if rounded(1.0 + dp_value) < double_at(e, REMOVE_UPPER_LIMIT) {
+    if rounded((x87_step(1.0) + dp_value).value()) < double_at(e, REMOVE_UPPER_LIMIT) {
         let axis_bits = perpendicular(e, axis.addr());
         let angle = quiet_float_at(e, FLOAT_PI);
         e.with_stack(0x10, |e, buffer| {

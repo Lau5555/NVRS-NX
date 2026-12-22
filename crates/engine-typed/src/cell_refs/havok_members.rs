@@ -34,9 +34,6 @@ const SLOT_ALLOCATE: u32 = 4;
 const BLOCK_SIZE: u32 = 4;
 /// A world object's slot that adds it to a world (`thiscall(object, world)`, a byte answer).
 const SLOT_ADD_TO_WORLD: u32 = 0x9c;
-/// The 16-byte vector copy (`thiscall(to, from)`, an aligned `MOVAPS`) and the byte store
-/// (`thiscall(to, value)`).
-const COPY_VECTOR4: u32 = 0x004a_3f10;
 /// The rigid body's creation info: its position, its rotation and the byte the callers set to 5 or
 /// 2, and its size (`QCinfoSize`).
 const CINFO_POSITION: u32 = 0x30;
@@ -163,7 +160,11 @@ pub fn world_add(e: &mut Engine, this: Ptr, object: Ptr) -> u8 {
 /// (`thiscall(cinfo, source)`, `RET 4`).
 pub fn cinfo_set_position(e: &mut Engine, this: Ptr, source: Ptr) {
     let to = this.addr().wrapping_add(CINFO_POSITION);
-    e.call(COPY_VECTOR4, &args![to, source]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3f10,
+        crate::cell_refs::decal_picks::fn_004a3f10(e, crate::word_as(to), crate::word_as(source))
+    );
 }
 
 // Typed from 0056d320
@@ -177,7 +178,11 @@ pub fn cinfo_set_rotation(e: &mut Engine, this: Ptr, source: Ptr) {
 // Typed from 0056d340
 /// The 16-byte vector `source` copied to `this` (`thiscall(this, source)`, `RET 4`).
 pub fn copy_vector4(e: &mut Engine, this: Ptr, source: Ptr) {
-    e.call(COPY_VECTOR4, &args![this, source]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3f10,
+        crate::cell_refs::decal_picks::fn_004a3f10(e, crate::word_as(this), crate::word_as(source))
+    );
 }
 
 // Typed from 0056d360

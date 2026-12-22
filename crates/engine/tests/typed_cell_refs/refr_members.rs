@@ -597,7 +597,7 @@ trait MembersCase {
 
 impl MembersCase for Diff {
     fn members_case(self) -> Diff {
-        self.family(&CELL_REFS)
+        self.family_with_doubles(&CELL_REFS)
             .family(&leaf::LEAVES)
             .goes_by_address(BY_ADDRESS)
             .ignore_calls(IN_PLACE)
@@ -727,6 +727,7 @@ fn check_enable_parent_loop() {
         .on_reference()
         .goes_by_address(&[0x0084_d310, 0x0040_3d30])
         .goes_by_address(&[0x00aa_10f0])
+        .goes_by_address(&[0x0043_8af0])
         .run()
         .assert_same();
 }

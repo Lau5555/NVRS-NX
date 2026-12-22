@@ -13,6 +13,7 @@
 //! precision, and every float the exe moves through the x87 stack is quieted as its `FLD`/`FSTP`
 //! does ([`engine_core::x87::x87_quiet_bits`]).
 
+use crate::animation::bone_lod::push_viewer_string;
 use crate::native::{float_precision, Real};
 use engine_core::ptr::Ptr;
 use engine_core::x87::x87_quiet_bits;
@@ -37,8 +38,6 @@ const BASE_GET_VIEWER_STRINGS: u32 = 0x00a5_8200;
 /// `NiGetViewerString` (`00a7d330`) and its unsigned overload (`00a7d510`); the viewer-string
 /// array's grow (`0096ad30`) and store (`0096ae90`).
 const NI_GET_VIEWER_STRING_UNSIGNED: u32 = 0x00a7_d510;
-const STRINGS_GROW: u32 = 0x0096_ad30;
-const STRINGS_SET_AT: u32 = 0x0096_ae90;
 /// The class's `NiRTTI` record (`011f3ff4`: its first word is the name pointer) and the name
 /// `"m_kPoint3CPHandle"` (`010997dc`).
 const RTTI: u32 = 0x011f_3ff4;
@@ -278,21 +277,6 @@ pub fn load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
         .u32(reader.wrapping_add(STREAM_COUNT))
         .wrapping_add(read);
     e.mem.set_u32(reader.wrapping_add(STREAM_COUNT), position);
-}
-
-/// Appends `text` to a viewer-string array as the exe's inlined `Add` does: when the 16-bit size
-/// (+0xa) has reached the capacity (+0x8) the array grows to the step (+0xe) plus the size, then
-/// the string is stored at the old size (through a stack slot holding it).
-fn push_viewer_string(e: &mut Engine, strings: Ptr, text: u32) {
-    let size = u32::from(e.mem.u16(strings.addr().wrapping_add(0xa)));
-    if size >= u32::from(e.mem.u16(strings.addr().wrapping_add(8))) {
-        let step = u32::from(e.mem.u16(strings.addr().wrapping_add(0xe)));
-        e.call(STRINGS_GROW, &args![strings, step.wrapping_add(size)]);
-    }
-    e.with_stack(4, |e, slot| {
-        e.mem.set_u32(slot.addr(), text);
-        e.call(STRINGS_SET_AT, &args![strings, size, slot]);
-    });
 }
 
 // Typed from 00a50960

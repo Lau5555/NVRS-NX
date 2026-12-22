@@ -3,6 +3,7 @@ use super::components::{
     component_new_limits_data, component_release_semaphore,
 };
 use super::wheel_constraint::bump as component_count_up;
+use engine_core::x87::x87_step;
 use engine_core::{args, entry, AbiFn, Engine, Ptr};
 
 pub(super) fn component_havok_allocator(e: &mut Engine) -> u32 {
@@ -172,27 +173,37 @@ fn component_subtract_record(e: &mut Engine, outer: u32, hollow: u32, out: u32) 
             crate::word_as(outer + INERTIA)
         )
     );
-    e.call(0x00cd_5180, &args![out + INERTIA, hollow + INERTIA]);
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00cd_5180,
+        crate::havok::matrix_and_memory_ops::hkmatrix3_state::hk_matrix3_sub(
+            e,
+            crate::word_as(out + INERTIA),
+            crate::word_as(hollow + INERTIA)
+        )
+    );
     {
         let addr = out + MASS;
-        let value = ({
+        let value = (x87_step({
             let addr = outer + MASS;
             f64::from(e.mem.f32(addr))
-        }) - ({
+        }) - {
             let addr = hollow + MASS;
             f64::from(e.mem.f32(addr))
-        });
+        })
+        .value();
         e.mem.set_f32(addr, crate::native::to_float(value))
     };
     {
         let addr = out + VOLUME;
-        let value = ({
+        let value = (x87_step({
             let addr = outer + VOLUME;
             f64::from(e.mem.f32(addr))
-        }) - ({
+        }) - {
             let addr = hollow + VOLUME;
             f64::from(e.mem.f32(addr))
-        });
+        })
+        .value();
         e.mem.set_f32(addr, crate::native::to_float(value))
     };
 }
@@ -1413,7 +1424,15 @@ pub fn hkp_limited_hinge_constraint_data_atoms_construct(e: &mut Engine, this: P
     e.mem.set_u8(me + FIELD_C6, 0);
     e.with_stack(FRAME_BYTES, |e, one| {
         e.mem.set_f32(one.addr(), 1.0f32);
-        e.call(0x00ca_9360, &args![me + FIELD_C7, one]);
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x00ca_9360,
+            crate::havok::binary_serialization::hkbasetypes_geometry::hk_ufloat8_operator_assign(
+                e,
+                crate::word_as(me + FIELD_C7),
+                crate::word_as(one)
+            )
+        );
     });
     let large = engine_core::x87::x87_quiet_bits(e.mem.u32(LARGE_FLOAT));
     e.mem.set_u32(me + FIELD_C8, large);
@@ -1648,7 +1667,15 @@ pub fn hkp_hinge_constraint_data_atoms_construct(e: &mut Engine, this: Ptr) -> P
     e.mem.set_u8(me + FIELD_96, 0);
     e.with_stack(FRAME_BYTES, |e, one| {
         e.mem.set_f32(one.addr(), 1.0f32);
-        e.call(0x00ca_9360, &args![me + FIELD_97, one]);
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x00ca_9360,
+            crate::havok::binary_serialization::hkbasetypes_geometry::hk_ufloat8_operator_assign(
+                e,
+                crate::word_as(me + FIELD_97),
+                crate::word_as(one)
+            )
+        );
     });
     let large = engine_core::x87::x87_quiet_bits(e.mem.u32(LARGE_FLOAT));
     e.mem.set_u32(me + FIELD_98, large);
@@ -1725,7 +1752,7 @@ pub fn hkp_havok_snapshot_convert_listener_add_object_callback(
         {
             let object = e.mem.u32(object_slot);
             let block = super::constraint_context::component_havok_allocate(e, ARGUMENT);
-            let copy = e.call(0x00d4_bab0, &args![block, object]).u32();
+            let copy = engine_core::typed_call!(crate::havok::FAMILY, 0x00d4_bab0, crate::havok::group_index_helpers::support_93_copies_the_object_and_its_records_sdk::copies_the_object_and_its_records(e,crate::word_as(block),crate::word_as(object)); registers block, object).u32();
             component_push_back_pointer(e, list, copy);
             e.mem.set_u32(object_slot, copy);
             e.mem.set_u32(class_slot, REPLACED_A);
@@ -2049,7 +2076,9 @@ pub fn bhk_mopp_bv_tree_shape_copy_cinfo(e: &mut Engine, this: Ptr, info: u32) {
         let source = e.mem.u32(shape + FIELD_14);
         let numerator = engine_core::x87::x87_quiet_bits(e.mem.u32(source + FIELD_10));
         let denominator = engine_core::x87::x87_quiet_bits(e.mem.u32(code + FIELD_10));
-        let ratio = f64::from(f32::from_bits(numerator)) / f64::from(f32::from_bits(denominator));
+        let ratio = (x87_step(f64::from(f32::from_bits(numerator)))
+            / f64::from(f32::from_bits(denominator)))
+        .value();
         e.mem
             .set_u32(info + FIELD_C, (crate::native::to_float(ratio)).to_bits());
     }
@@ -2512,7 +2541,7 @@ pub fn hk_matrix3_update_build_matrix(e: &mut Engine, this: Ptr, out: Ptr) {
                     .set_u32((scale.addr() + VALUE_2 * row) + VALUE_3 * row, bits);
             }
             e.with_stack(FRAME_BYTES, |e, product| {
-                e.call(0x00cd_55b0, &args![product, rotation, scale]);
+                engine_core::typed_call!(crate::havok::FAMILY, 0x00cd_55b0, crate::havok::matrix_and_memory_ops::hkmatrix3_dispatch::hk_matrix3_set_mul_ov2(e,crate::word_as(product),crate::word_as(rotation),crate::word_as(scale)));
                 e.with_stack(FRAME_BYTES_2, |e, transform| {
                     for row in 0..COUNT_2 {
                         super::capsule_triangle_agent::copy_vec(
@@ -2537,7 +2566,7 @@ pub fn hk_math_util_initialize(e: &mut Engine, this: Ptr, out: Ptr, input: Ptr) 
     const FIELD_31: u32 = 0x31;
     let base = this.addr();
     e.with_stack(FRAME_BYTES, |e, result| {
-        e.call(0x00d7_2e90, &args![input, result]);
+        engine_core::typed_call!(crate::havok::FAMILY, 0x00d7_2e90, crate::havok::matrix_and_memory_ops::hkmathutil_callback::hk_math_util_decompose_4x4_col_transform(e,crate::word_as(input),crate::word_as(result)));
         for row in 0..COUNT {
             super::capsule_triangle_agent::copy_vec(
                 e,
@@ -2641,8 +2670,8 @@ pub fn hkp_inertia_tensor_computer_compute_sphere_volume_mass_properties(
     }
     let out = out.addr();
     let (r, m) = (f64::from(radius), f64::from(mass));
-    let moment = ((r * m) * r) * e.mem.f64(SPHERE_MOMENT_FACTOR);
-    let volume = ((r * e.mem.f64(SPHERE_VOLUME_FACTOR)) * r) * r;
+    let moment = (((x87_step(r) * m) * r) * e.mem.f64(SPHERE_MOMENT_FACTOR)).value();
+    let volume = (((x87_step(r) * e.mem.f64(SPHERE_VOLUME_FACTOR)) * r) * r).value();
     for row in 0..COUNT {
         component_zero_vector(e, (out + INERTIA) + VALUE * row);
     }
@@ -2702,8 +2731,8 @@ pub fn hkp_inertia_tensor_computer_compute_sphere_surface_mass_properties(
     let factor = e.mem.f64(SPHERE_VOLUME_FACTOR);
     let r = f64::from(radius);
     let t = f64::from(inner);
-    let outer_volume = crate::native::to_float(((r * factor) * r) * r);
-    let inner_volume = crate::native::to_float(((factor * t) * t) * t);
+    let outer_volume = (((x87_step(r) * factor) * r) * r).single();
+    let inner_volume = (((x87_step(factor) * t) * t) * t).single();
     e.with_stack(FRAME_BYTES, |e, frame| {
         let (outer, hollow) = (frame.addr(), frame.addr() + FIELD_50);
         engine_core::typed_call!(
@@ -2725,9 +2754,7 @@ pub fn hkp_inertia_tensor_computer_compute_sphere_surface_mass_properties(
                 crate::word_as(Ptr::<()>::new(hollow))
             ); inline);
         component_subtract_record(e, outer, hollow, out);
-        let scale = crate::native::to_float(
-            f64::from(mass) / (f64::from(outer_volume) - f64::from(inner_volume)),
-        );
+        let scale = (x87_step(f64::from(mass)) / (x87_step(f64::from(outer_volume)) - f64::from(inner_volume))).single();
         e.inline_helper().call(0x00ce_bfd0, &args![Ptr::<()>::new(out), scale]);
     });
     0
@@ -2897,9 +2924,9 @@ pub fn transform_pivots(e: &mut Engine, this: Ptr, first_out: Ptr, second_out: P
     const FIELD_18: u32 = 0x18;
     let data = e.mem.u32(this.addr() + FIELD_C);
     e.with_stack(FRAME_BYTES, |e, vectors| {
-        let first = e.call(0x00d8_4ca0, &args![data]).u32();
+        let first = engine_core::typed_call!(crate::havok::FAMILY, 0x00d8_4ca0, crate::havok::axis_selection_helpers::support_96_locators_follow_both_kinds_of_wrapper_sdk::locators_follow_both_kinds_of_wrapper(e,crate::word_as(data)); registers data).u32();
         super::capsule_triangle_agent::copy_vec(e, first, vectors.addr());
-        let second = e.call(0x00d8_4d30, &args![data]).u32();
+        let second = engine_core::typed_call!(crate::havok::FAMILY, 0x00d8_4d30, crate::havok::axis_selection_helpers::support_96_locators_follow_both_kinds_of_wrapper_state::locators_follow_both_kinds_of_wrapper(e,crate::word_as(data)); registers data).u32();
         super::capsule_triangle_agent::copy_vec(e, second, vectors.addr() + FIELD_10);
         let first_entity = e.mem.u32(this.addr() + FIELD_14);
         let second_entity = e.mem.u32(this.addr() + FIELD_18);
@@ -3847,10 +3874,7 @@ pub fn hk_default_builtin_type_registry_init(e: &mut Engine) {
         cursor += FIELD_4;
     }
     let vtable_classes = e.mem.u32(VTABLE_CLASS_REGISTRY);
-    e.call(
-        0x00db_78a0,
-        &args![vtable_classes, TYPE_INFO_LIST, VTABLE_LIST],
-    );
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00db_78a0, crate::havok::object_dispatch_helpers::support_98_every_object_with_a_word_is_told_its_value_object::every_object_with_a_word_is_told_its_value(e,crate::word_as(vtable_classes),crate::word_as(TYPE_INFO_LIST),crate::word_as(VTABLE_LIST)));
 }
 
 // Typed from 00d47a50

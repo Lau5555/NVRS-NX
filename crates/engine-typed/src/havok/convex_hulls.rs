@@ -13,6 +13,7 @@ use super::sdk::{
 use crate::native::to_float;
 use engine_core::estimate::rcp as rcp_estimate;
 use engine_core::prelude::*;
+use engine_core::x87::x87_step;
 layout! {
 
 
@@ -51,19 +52,17 @@ layout! {
         0x1b5 indices_valid: bool,
     }
 }
-struct GridLimits {
-    top_double: f64,
-    top_float: f32,
-    bottom_double: f64,
-    bottom_float: f32,
-    round_down: f32,
+pub(in crate::havok) struct GridLimits {
+    pub(in crate::havok) top_double: f64,
+    pub(in crate::havok) top_float: f32,
+    pub(in crate::havok) bottom_double: f64,
+    pub(in crate::havok) bottom_float: f32,
+    pub(in crate::havok) round_down: f32,
 }
 fn load_bits(e: &Engine, addr: u32) -> [u32; 4] {
     std::array::from_fn(|lane| e.mem.u32(addr + 4 * crate::crt::small(lane)))
 }
-fn sum3(v: Vec4) -> f32 {
-    v[2] + (v[1] + v[0])
-}
+use crate::havok::maths::sum3;
 fn unpckhps(a: Vec4, b: Vec4) -> Vec4 {
     [a[2], b[2], a[3], b[3]]
 }
@@ -88,15 +87,7 @@ const GRID_MIN_FLOAT: u32 = 0x010d_3694;
 const GRID_ROUND_DOWN: u32 = 0x0102_295c;
 const HALF_DOUBLE: u32 = 0x0101_1588;
 const HALF_FLOAT: u32 = 0x0101_6248;
-const MAP_GET_WITH_DEFAULT: u32 = 0x00cb_1930;
-const MAP_INSERT: u32 = 0x00cb_1870;
-const MAP_RESERVE: u32 = 0x00cb_1fe0;
-const MATRIX3_ADD_SCALED: u32 = 0x00cd_4d90;
-const MATRIX3_DIAGONALIZE: u32 = 0x00cd_56c0;
 const MATRIX3_GET_DETERMINANT: u32 = 0x00cd_51c0;
-const MATRIX3_INVERT: u32 = 0x00cd_4f10;
-const MATRIX3_SET_MUL: u32 = 0x00cd_55b0;
-const MATRIX3_SUB: u32 = 0x00cd_5180;
 const MESSAGE_DIAGONALIZE: u32 = 0x010d_36a0;
 const MESSAGE_DOMAIN_OUT_OF_RANGE: u32 = 0x010d_3718;
 const MESSAGE_INTERNAL_ERROR: u32 = 0x010d_36ec;
@@ -135,8 +126,6 @@ const SEARCH_START_NEAREST: u32 = 0x0104_da48;
 const SEGMENT_ONES: u32 = 0x010e_c7f0;
 const SIGN_MASK: u32 = 0x010c_44d0;
 const SPLIT_TOLERANCE: u32 = 0x0106_c288;
-const SUPPORT_BUILD: u32 = 0x00de_dcf0;
-const SUPPORT_QUERY: u32 = 0x00de_a810;
 const THIRD_DOUBLE: u32 = 0x0109_9ee0;
 const TOLERANCE_FLOAT: u32 = 0x0101_41cc;
 const VOLUME_DIVISOR: u32 = 0x0103_4208;
@@ -248,7 +237,7 @@ fn array_push_vector(e: &mut Engine, array: u32, vector: Vec4, allocator_offset:
     e.mem.set_u32(array + 4, size.wrapping_add(1));
 }
 
-fn array_push_word(e: &mut Engine, array: u32, value: u32) {
+pub(in crate::havok) fn array_push_word(e: &mut Engine, array: u32, value: u32) {
     array_prepare_word(e, array);
     let size = e.mem.u32(array + 4);
     let data = e.mem.u32(array);
@@ -342,7 +331,11 @@ fn array_take_slot(e: &mut Engine, array: u32, element_size: u32, allocator_offs
     slot
 }
 
-fn assert_indices(e: &mut Engine, implementation: Ptr<HkgpConvexHullImpl>, break_address: u32) {
+pub(in crate::havok) fn assert_indices(
+    e: &mut Engine,
+    implementation: Ptr<HkgpConvexHullImpl>,
+    break_address: u32,
+) {
     if !e.get(implementation, HkgpConvexHullImpl::indices_valid) {
         report_with_number(
             e,
@@ -379,10 +372,10 @@ fn build_domain_grid(e: &mut Engine, implementation: u32, points: u32, count: i3
                 Some(0x00d8_17a8),
             );
         }
-        if fld(high[lane]) - fld(low[lane]) < minimum_width {
-            let middle = to_float((fld(high[lane]) + fld(low[lane])) * half);
+        if (x87_step(fld(high[lane])) - fld(low[lane])).value() < minimum_width {
+            let middle = ((x87_step(fld(high[lane])) + fld(low[lane])) * half).single();
             let lowest = x87_quiet(low[lane]);
-            let below = to_float(fld(middle) - minimum_width);
+            let below = (x87_step(fld(middle)) - minimum_width).single();
             let new_low = if fld(below) > fld(lowest) {
                 lowest
             } else {
@@ -390,7 +383,7 @@ fn build_domain_grid(e: &mut Engine, implementation: u32, points: u32, count: i3
             };
             low[lane] = x87_quiet(new_low);
             let highest = x87_quiet(high[lane]);
-            let above = to_float(fld(middle) + minimum_width);
+            let above = (x87_step(fld(middle)) + minimum_width).single();
             let new_high = if fld(above) < fld(highest) {
                 highest
             } else {
@@ -641,7 +634,7 @@ fn build_support_if_missing(e: &mut Engine, implementation: u32) {
             destination = destination.wrapping_add(0x10);
             node = e.mem.u32(node);
         }
-        e.call(SUPPORT_BUILD, &args![array, implementation + 0x60]);
+        engine_core::typed_call!(crate::havok::FAMILY, 0x00de_dcf0, crate::havok::geometry_and_allocators::hkgeometryprocessing_link::vectors_are_transposed_four_to_a_block(e,crate::word_as(array),crate::word_as(implementation + 0x60)));
         let router = engine_core::typed_call!(
             crate::havok::FAMILY,
             0x00c8_5750,
@@ -812,7 +805,7 @@ fn grid_coordinate(e: &mut Engine, limits: &GridLimits, value: f32) -> i32 {
     } else {
         (x87_quiet(e.mem.f32(HALF_FLOAT)), m)
     };
-    let sum = fld(rounding) + fld(base);
+    let sum = (x87_step(fld(rounding)) + fld(base)).value();
     engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::crt::FAMILY,
         0x00ec_62c0,
@@ -836,7 +829,7 @@ fn grid_from_integers(e: &Engine, implementation: u32, p: [i32; 3]) -> Vec4 {
     add(mul(coordinates, scale), offset)
 }
 
-fn grid_limits(e: &Engine) -> GridLimits {
+pub(in crate::havok) fn grid_limits(e: &Engine) -> GridLimits {
     GridLimits {
         top_double: e.global(GRID_MAX_DOUBLE),
         top_float: e.global(GRID_MAX_FLOAT),
@@ -868,7 +861,7 @@ fn guard_indices(
     e.get(this, HkgpConvexHull::implementation)
 }
 
-fn guard_mass_properties(
+pub(in crate::havok) fn guard_mass_properties(
     e: &mut Engine,
     this: Ptr<HkgpConvexHull>,
     break_address: u32,
@@ -1029,7 +1022,16 @@ fn map_reserve(e: &mut Engine, map: u32, count: u32) {
         crate::havok::agents::memory_router(e)
     );
     let allocator = e.mem.u32(router + 0x10);
-    e.call(MAP_RESERVE, &args![map, allocator, count]);
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00cb_1fe0,
+        crate::havok::matrix_and_memory_ops::hkmap_group::hk_map_base_u32_reserve(
+            e,
+            crate::word_as(map),
+            crate::word_as(allocator),
+            crate::word_as(count)
+        )
+    );
 }
 
 fn map_start(e: &mut Engine, map: u32) {
@@ -1042,7 +1044,16 @@ fn map_start(e: &mut Engine, map: u32) {
         crate::havok::agents::memory_router(e)
     );
     let allocator = e.mem.u32(router + 0x10);
-    e.call(MAP_RESERVE, &args![map, allocator, 0u32]);
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00cb_1fe0,
+        crate::havok::matrix_and_memory_ops::hkmap_group::hk_map_base_u32_reserve(
+            e,
+            crate::word_as(map),
+            crate::word_as(allocator),
+            crate::word_as(0u32)
+        )
+    );
 }
 
 fn mark_fan(e: &mut Engine, start: u32, start_corner: u32) -> bool {
@@ -1144,12 +1155,12 @@ fn mass_properties_polygon(e: &mut Engine, implementation: u32) {
                 let area = to_float(fld(sum3(mul(cross, normal))).abs());
                 let both = add(second, first);
                 total = x87_quiet(to_float(fld(area) + fld(total)));
-                let weight = to_float(fld(area) * third);
+                let weight = (x87_step(fld(area)) * third).single();
                 sum = add(mul(splat(weight), both), sum);
             }
         }
         e.mem.set_u8(implementation + 0x1b4, 1);
-        let half = fld(total) * e.global::<f64>(HALF_DOUBLE);
+        let half = (x87_step(fld(total)) * e.global::<f64>(HALF_DOUBLE)).value();
         e.mem.set_f32(implementation + 0x1a4, to_float(half));
         e.mem.set_u32(implementation + 0x170, 0x3f80_0000);
         let reciprocal = to_float(1.0 / fld(total));
@@ -1221,67 +1232,68 @@ fn mass_properties_solid(e: &mut Engine, implementation: u32, frame: u32) {
         let (bx, by, bz) = (fld(b[0]), fld(b[1]), fld(b[2]));
         let (cx, cy, cz) = (fld(c[0]), fld(c[1]), fld(c[2]));
         let d = fld(determinant);
-        let twice = |value: f64| value + value;
+        let twice = |value: f64| (x87_step(value) + value).value();
 
         let t = cx * bx + bx * ax;
-        let t = t + cx * ax;
-        let t = ax * ax + t;
-        let t = t + bx * bx;
-        let t = t + cx * cx;
-        first_moments[0] = to_float(d * t + fld(first_moments[0]));
+        let t = (x87_step(t) + x87_step(cx) * ax).value();
+        let t = (x87_step(ax) * ax + t).value();
+        let t = (x87_step(t) + x87_step(bx) * bx).value();
+        let t = (x87_step(t) + x87_step(cx) * cx).value();
+        first_moments[0] = (x87_step(d) * t + fld(first_moments[0])).single();
 
         let t = cz * by + bz * ay;
-        let t = t + az * cy;
-        let t = t + cz * ay;
-        let t = t + az * by;
-        let t = t + cy * bz;
-        let t = t + twice(az * ay);
-        let t = t + twice(by * bz);
-        let t = t + twice(cy * cz);
-        second_moments[0] = to_float(t * d + fld(second_moments[0]));
+        let t = (x87_step(t) + x87_step(az) * cy).value();
+        let t = (x87_step(t) + x87_step(cz) * ay).value();
+        let t = (x87_step(t) + x87_step(az) * by).value();
+        let t = (x87_step(t) + x87_step(cy) * bz).value();
+        let t = (x87_step(t) + twice(az * ay)).value();
+        let t = (x87_step(t) + twice(by * bz)).value();
+        let t = (x87_step(t) + twice(cy * cz)).value();
+        second_moments[0] = (x87_step(t) * d + fld(second_moments[0])).single();
 
         let t = ay * by + cy * by;
-        let t = t + cy * ay;
-        let t = t + ay * ay;
-        let t = t + by * by;
-        let t = t + cy * cy;
-        first_moments[1] = to_float(t * d + fld(first_moments[1]));
+        let t = (x87_step(t) + x87_step(cy) * ay).value();
+        let t = (x87_step(t) + x87_step(ay) * ay).value();
+        let t = (x87_step(t) + x87_step(by) * by).value();
+        let t = (x87_step(t) + x87_step(cy) * cy).value();
+        first_moments[1] = (x87_step(t) * d + fld(first_moments[1])).single();
 
         let t = az * bx + bz * cx;
-        let t = t + cz * ax;
-        let t = t + az * cx;
-        let t = t + bz * ax;
-        let t = t + cz * bx;
-        let t = t + twice(az * ax);
-        let t = t + twice(bz * bx);
-        let t = t + twice(cz * cx);
-        second_moments[1] = to_float(t * d + fld(second_moments[1]));
+        let t = (x87_step(t) + x87_step(cz) * ax).value();
+        let t = (x87_step(t) + x87_step(az) * cx).value();
+        let t = (x87_step(t) + x87_step(bz) * ax).value();
+        let t = (x87_step(t) + x87_step(cz) * bx).value();
+        let t = (x87_step(t) + twice(az * ax)).value();
+        let t = (x87_step(t) + twice(bz * bx)).value();
+        let t = (x87_step(t) + twice(cz * cx)).value();
+        second_moments[1] = (x87_step(t) * d + fld(second_moments[1])).single();
 
         let t = bz * cz + az * bz;
-        let t = t + cz * az;
-        let t = t + az * az;
-        let t = t + bz * bz;
-        let t = t + cz * cz;
-        first_moments[2] = to_float(t * d + fld(first_moments[2]));
+        let t = (x87_step(t) + x87_step(cz) * az).value();
+        let t = (x87_step(t) + x87_step(az) * az).value();
+        let t = (x87_step(t) + x87_step(bz) * bz).value();
+        let t = (x87_step(t) + x87_step(cz) * cz).value();
+        first_moments[2] = (x87_step(t) * d + fld(first_moments[2])).single();
 
         let t = cy * bx + by * ax;
-        let t = t + ay * cx;
-        let t = t + cy * ax;
-        let t = t + ay * bx;
-        let t = t + by * cx;
-        let t = two * (ax * ay) + t;
-        let t = two * (bx * by) + t;
-        let t = t + two * (cx * cy);
-        second_moments[2] = to_float(t * d + fld(second_moments[2]));
+        let t = (x87_step(t) + x87_step(ay) * cx).value();
+        let t = (x87_step(t) + x87_step(cy) * ax).value();
+        let t = (x87_step(t) + x87_step(ay) * bx).value();
+        let t = (x87_step(t) + x87_step(by) * cx).value();
+        let t = (x87_step(two) * (x87_step(ax) * ay) + t).value();
+        let t = (x87_step(two) * (x87_step(bx) * by) + t).value();
+        let t = (x87_step(t) + x87_step(two) * (x87_step(cx) * cy)).value();
+        second_moments[2] = (x87_step(t) * d + fld(second_moments[2])).single();
         triangle = e.mem.u32(triangle);
     }
     let volume_sum = fld(total_volume);
-    let reciprocal = to_float(1.0 / (e.global::<f64>(REFERENCE_SCALE_DOUBLE) * volume_sum));
-    let half_area = fld(total_area) * e.global::<f64>(HALF_DOUBLE);
+    let reciprocal =
+        (x87_step(1.0) / (x87_step(e.global::<f64>(REFERENCE_SCALE_DOUBLE)) * volume_sum)).single();
+    let half_area = (x87_step(fld(total_area)) * e.global::<f64>(HALF_DOUBLE)).value();
     let new_centre = add(mul(splat(reciprocal), centre_sum), centroid);
     e.mem.set_f32(implementation + 0x1a4, to_float(half_area));
     store_vec(e, implementation + 0x150, new_centre);
-    let volume = to_float(volume_sum / e.global::<f64>(VOLUME_DIVISOR));
+    let volume = (x87_step(volume_sum) / e.global::<f64>(VOLUME_DIVISOR)).single();
     e.mem.set_f32(implementation + 0x1a0, volume);
     if !(fld(volume) > f64::from(e.mem.f32(PLANE_EPSILON))) {
         engine_core::typed_call!(
@@ -1302,8 +1314,9 @@ fn mass_properties_solid(e: &mut Engine, implementation: u32, frame: u32) {
         return;
     }
     let delta = sub(new_centre, centroid);
-    let tenth = to_float(1.0 / (volume_sum * e.global::<f64>(MOMENT_TEN)));
-    let twentieth = to_float(1.0 / (volume_sum * e.global::<f64>(MOMENT_TWENTY)));
+    let tenth = (x87_step(1.0) / (x87_step(volume_sum) * e.global::<f64>(MOMENT_TEN))).single();
+    let twentieth =
+        (x87_step(1.0) / (x87_step(volume_sum) * e.global::<f64>(MOMENT_TWENTY))).single();
     let first = mul(splat(tenth), first_moments);
     let (m88, m84, m80) = (fld(first[2]), fld(first[1]), fld(first[0]));
     let second = mul(splat(twentieth), second_moments);
@@ -1337,32 +1350,54 @@ fn mass_properties_solid(e: &mut Engine, implementation: u32, frame: u32) {
             crate::word_as(ZERO_VECTOR_GLOBAL)
         )
     );
-    e.call(
-        MATRIX3_SET_MUL,
-        &args![frame + 0x1b0, frame + 0x180, frame + 0x180],
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00cd_55b0,
+        crate::havok::matrix_and_memory_ops::hkmatrix3_dispatch::hk_matrix3_set_mul_ov2(
+            e,
+            crate::word_as(frame + 0x1b0),
+            crate::word_as(frame + 0x180),
+            crate::word_as(frame + 0x180)
+        )
     );
-    e.call(
-        MATRIX3_SET_MUL,
-        &args![frame + 0x150, frame + 0x120, frame + 0x120],
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00cd_55b0,
+        crate::havok::matrix_and_memory_ops::hkmatrix3_dispatch::hk_matrix3_set_mul_ov2(
+            e,
+            crate::word_as(frame + 0x150),
+            crate::word_as(frame + 0x120),
+            crate::word_as(frame + 0x120)
+        )
     );
     engine_core::typed_call!(
         crate::havok::FAMILY,
         0x00cd_4b60,
         crate::havok::constraint_context::hk_matrix3_transpose(e, crate::word_as(frame + 0x150))
     );
-    e.call(MATRIX3_SUB, &args![frame + 0x1b0, frame + 0x150]);
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00cd_5180,
+        crate::havok::matrix_and_memory_ops::hkmatrix3_state::hk_matrix3_sub(
+            e,
+            crate::word_as(frame + 0x1b0),
+            crate::word_as(frame + 0x150)
+        )
+    );
     let one = e.mem.f32(ONE_FLOAT);
     store_vec(e, frame + 0xa0, [one, 0.0, 0.0, 0.0]);
-    e.call(
-        MATRIX3_ADD_SCALED,
-        &args![frame + 0x40, frame + 0xa0, frame + 0x1b0],
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00cd_4d90,
+        crate::havok::matrix_and_memory_ops::hkmatrix3_sdk::add_mul_adds_the_scaled_columns(
+            e,
+            crate::word_as(frame + 0x40),
+            crate::word_as(frame + 0xa0),
+            crate::word_as(frame + 0x1b0)
+        )
     );
     let epsilon = x87_quiet_bits(e.mem.u32(TOLERANCE_FLOAT));
-    let status = e
-        .call(
-            MATRIX3_DIAGONALIZE,
-            &args![frame + 0x40, frame + 0xf0, frame + 0xd0, 0x80u32, epsilon],
-        )
+    let status = engine_core::typed_call!(crate::havok::FAMILY, 0x00cd_56c0, crate::havok::matrix_and_memory_ops::hkmatrix3_link::diagonalising_a_symmetric_matrix(e,crate::word_as(frame + 0x40),crate::word_as(frame + 0xf0),crate::word_as(frame + 0xd0),crate::word_as(0x80u32),crate::word_as(epsilon)); registers frame + 0x40, frame + 0xf0, frame + 0xd0, 0x80u32, epsilon)
         .u32();
     if status == 1 {
         report_with_number(
@@ -1756,7 +1791,7 @@ fn report_with_number(
     });
 }
 
-pub(crate) fn reset_array_header(e: &mut Engine, array: u32) {
+pub(in crate::havok) fn reset_array_header(e: &mut Engine, array: u32) {
     e.mem.set_u32(array, 0);
     e.mem.set_u32(array + 4, 0);
     e.mem.set_u32(array + 8, 0x8000_0000);
@@ -1925,10 +1960,10 @@ fn split_polygon(
                 let current = load_vec(e, vertex + 0x10);
                 let current_distance = e.mem.f32(vertex + 0x2c);
                 let previous_distance = e.mem.f32(previous + 0x2c);
-                if fld(current_distance) * fld(previous_distance) < 0.0 {
-                    let t = to_float(
-                        fld(previous_distance) / (fld(previous_distance) - fld(current_distance)),
-                    );
+                if (x87_step(fld(current_distance)) * fld(previous_distance)).value() < 0.0 {
+                    let t = (x87_step(fld(previous_distance))
+                        / (x87_step(fld(previous_distance)) - fld(current_distance)))
+                    .single();
                     let before = load_vec(e, previous + 0x10);
                     let point = add(mul(sub(ones, splat(t)), before), mul(current, splat(t)));
                     array_push_vector(e, first, point, 0x10);
@@ -2020,7 +2055,7 @@ fn split_solid(
                     e.mem.set_u32(positive_side + 8, 0x8000_0000);
                 };
                 if !split {
-                    let middle = (fld(low) + fld(high)) * e.global::<f64>(HALF_DOUBLE);
+                    let middle = ((x87_step(fld(low)) + fld(high)) * e.global::<f64>(HALF_DOUBLE)).value();
                     release_both(e);
                     return if middle >= 0.0 { 1 } else { 2 };
                 }
@@ -2054,9 +2089,8 @@ fn split_solid(
                         let next = (9u32 >> ((corner * 2) & 0x1f)) & 3;
                         let end = e.mem.u32(triangle + 8 + 4 * next);
                         let end_distance = e.mem.f32(end + 0x2c);
-                        if fld(end_distance) * fld(start_distance) < 0.0 {
-                            let t = to_float(fld(start_distance)
-                                / (fld(start_distance) - fld(end_distance)));
+                        if (x87_step(fld(end_distance)) * fld(start_distance)).value() < 0.0 {
+                            let t = (x87_step(fld(start_distance)) / (x87_step(fld(start_distance)) - fld(end_distance))).single();
                             let from = load_vec(e, start + 0x10);
                             let to = load_vec(e, end + 0x10);
                             let point = add(mul(sub(ones, splat(t)), from), mul(to, splat(t)));
@@ -2146,7 +2180,7 @@ fn three_plane_vertex(e: &mut Engine, planes: [u32; 3], offsets: [f32; 3]) -> Op
         for (index, vector) in columns.iter().enumerate() {
             store_vec(e, matrix.addr() + 0x10 * crate::crt::small(index), *vector);
         }
-        if e.call(MATRIX3_INVERT, &args![matrix, epsilon]).u32() != 0 {
+        if engine_core::typed_call!(crate::havok::FAMILY, 0x00cd_4f10, crate::havok::matrix_and_memory_ops::hkmatrix3_service::hk_matrix3_invert(e,crate::word_as(matrix),crate::word_as(epsilon)); registers matrix, epsilon).u32() != 0 {
             return None;
         }
         let first = load_vec(e, matrix.addr());
@@ -2535,13 +2569,13 @@ pub fn cached_bounding_box(
         let extent = sub(high, low);
         let squares = mul(extent, extent);
         let length = sum3(squares).sqrt();
-        let step = to_float((fld(margin) * half_double) * fld(length));
+        let step = ((x87_step(fld(margin)) * half_double) * fld(length)).single();
         let spread = [step, step, step, e.mem.f32(ZERO_F32)];
         low = sub(low, spread);
         high = add(spread, high);
     }
     if scale != 1.0 {
-        let half_scale = to_float(half_double * fld(scale));
+        let half_scale = (x87_step(half_double) * fld(scale)).single();
         let extent = sub(high, low);
         let reach = mul(splat(half_scale), extent);
         let centre = mul(splat(e.mem.f32(HALF_FLOAT)), add(high, low));
@@ -2669,7 +2703,7 @@ pub fn fetch_planes(e: &mut Engine, this: Ptr<HkgpConvexHull>, array: Ptr) {
 pub fn support_point(e: &mut Engine, this: Ptr<HkgpConvexHull>, input: Ptr, out: Ptr) {
     let implementation = e.get(this, HkgpConvexHull::implementation).addr();
     build_support_if_missing(e, implementation);
-    e.call(SUPPORT_QUERY, &args![implementation + 0x60, input, out]);
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00de_a810, crate::havok::geometry_and_allocators::hkgeometryprocessing_link::the_support_search_finds_the_vertex_with_the_largest_dot_product(e,crate::word_as(implementation + 0x60),crate::word_as(input),crate::word_as(out)));
 }
 
 // Typed from 00d76410
@@ -2782,7 +2816,7 @@ pub fn generate_geometry(e: &mut Engine, this: Ptr<HkgpConvexHull>, mode: u32, g
             e.mem.set_u32(map + 8, 0xffff_ffff);
             let router = engine_core::typed_call!(crate::havok::FAMILY, 0x00c8_5750, crate::havok::agents::memory_router(e));
             let allocator = e.mem.u32(router + 0x10);
-            e.call(MAP_RESERVE, &args![map, allocator, 0u32]);
+            engine_core::typed_call!(crate::havok::FAMILY, 0x00cb_1fe0, crate::havok::matrix_and_memory_ops::hkmap_group::hk_map_base_u32_reserve(e,crate::word_as(map),crate::word_as(allocator),crate::word_as(0u32)));
             let count = e.mem.i32(implementation + 0x28);
             let old_vertices = array_append(e, geometry, count, 0x10);
             let mut vertex_out = (old_vertices as u32)
@@ -2796,13 +2830,13 @@ pub fn generate_geometry(e: &mut Engine, this: Ptr<HkgpConvexHull>, mode: u32, g
             let count = e.mem.u32(implementation + 0x28);
             let router = engine_core::typed_call!(crate::havok::FAMILY, 0x00c8_5750, crate::havok::agents::memory_router(e));
             let allocator = e.mem.u32(router + 0x10);
-            e.call(MAP_RESERVE, &args![map, allocator, count]);
+            engine_core::typed_call!(crate::havok::FAMILY, 0x00cb_1fe0, crate::havok::matrix_and_memory_ops::hkmap_group::hk_map_base_u32_reserve(e,crate::word_as(map),crate::word_as(allocator),crate::word_as(count)));
             let mut node = e.mem.u32(implementation + 0x24);
             while node != 0 {
                 let value = (e.mem.u32(map + 4) & 0x7fff_ffff).wrapping_add(base);
                 let router = engine_core::typed_call!(crate::havok::FAMILY, 0x00c8_5750, crate::havok::agents::memory_router(e));
                 let allocator = e.mem.u32(router + 0x10);
-                e.call(MAP_INSERT, &args![map, allocator, node, value]);
+                engine_core::typed_call!(crate::havok::FAMILY, 0x00cb_1870, crate::havok::matrix_and_memory_ops::hkmap_map_storage::hk_map_base_u32_insert(e,crate::word_as(map),crate::word_as(allocator),crate::word_as(node),crate::word_as(value)));
                 write_position(e, node, vertex_out);
                 vertex_out = vertex_out.wrapping_add(0x10);
                 node = e.mem.u32(node);
@@ -2811,8 +2845,7 @@ pub fn generate_geometry(e: &mut Engine, this: Ptr<HkgpConvexHull>, mode: u32, g
             while triangle != 0 {
                 for corner in 0..3u32 {
                     let vertex = e.mem.u32(triangle + 8 + 4 * corner);
-                    let mapped = e
-                        .call(MAP_GET_WITH_DEFAULT, &args![map, vertex, 0xffff_ffffu32])
+                    let mapped = engine_core::typed_call!(crate::havok::FAMILY, 0x00cb_1930, crate::havok::matrix_and_memory_ops::hkmap_group::hk_map_base_u32_get_with_default(e,crate::word_as(map),crate::word_as(vertex),crate::word_as(0xffff_ffffu32)); registers map, vertex, 0xffff_ffffu32)
                         .u32();
                     e.mem.set_u32(triangle_out + 4 * corner, mapped);
                 }
@@ -3283,7 +3316,7 @@ pub fn build_from_plane_slice(
 // Typed from 00d77be0
 pub fn expand_by_planar_margin(e: &mut Engine, this: Ptr<HkgpConvexHull>, margin: f32) -> bool {
     let implementation = e.get(this, HkgpConvexHull::implementation).addr();
-    let half = to_float(fld(margin) * e.global::<f64>(HALF_DOUBLE));
+    let half = (x87_step(fld(margin)) * e.global::<f64>(HALF_DOUBLE)).single();
     let mass_valid = e.mem.u8(implementation + 0x1b4);
     let indices_valid = e.mem.u8(implementation + 0x1b5);
     let dimensions = engine_core::typed_call!(
@@ -3322,7 +3355,7 @@ pub fn expand_by_planar_margin(e: &mut Engine, this: Ptr<HkgpConvexHull>, margin
                 let adjust = |e: &mut Engine, offset: u32, plus: bool| {
                     let at = e.mem.u32(array) + offset;
                     let value = fld(e.mem.f32(at));
-                    let value = if plus { value + half } else { value - half };
+                    let value = if plus { (x87_step(value) + half).value() } else { (x87_step(value) - half).value() };
                     e.mem.set_f32(at, to_float(value));
                 };
                 adjust(e, 0, true);
@@ -3692,7 +3725,7 @@ pub fn simplified_hull(
             return best;
         }
         let volume = typed_call!(crate::havok::FAMILY, 0x00d7_52e0, crate::havok::convex_hulls::get_volume(e, candidate); inline);
-        let change = to_float((fld(volume) - fld(reference)) / fld(reference));
+        let change = ((x87_step(fld(volume)) - fld(reference)) / fld(reference)).single();
         let magnitude = f32::from_bits(change.to_bits() & 0x7fff_ffff);
         let discarded;
         if fld(tolerance) > fld(magnitude) {
@@ -4226,7 +4259,7 @@ pub fn cluster_cells(
     radius: f32,
 ) {
     let margin: f64 = e.global(WIDTH_MARGIN_DOUBLE);
-    let sum = to_float(fld(radius) + fld(radius) + margin);
+    let sum = (x87_step(fld(radius)) + fld(radius) + margin).single();
     let width = if fld(sum) < margin {
         x87_quiet(e.global::<f32>(WIDTH_MINIMUM_FLOAT))
     } else {
@@ -4234,7 +4267,7 @@ pub fn cluster_cells(
     };
     let squared = to_float(fld(width) * fld(width));
     let half_double: f64 = e.global(HALF_DOUBLE);
-    let extent = to_float((-fld(width)) * half_double);
+    let extent = ((-x87_step(fld(width))) * half_double).single();
     let half_float = e.mem.f32(HALF_FLOAT);
     e.with_stack(0x20, |e, block| {
         let centres = block.addr();
@@ -4357,8 +4390,7 @@ pub fn cluster_cells(
                                                     centre_block); inline);
                                                 reference = x87_quiet(e.mem.f32(found.addr()));
                                             }
-                                            let scaled = fld(reference)
-                                                * e.global::<f64>(REFERENCE_SCALE_DOUBLE);
+                                            let scaled = (x87_step(fld(reference)) * e.global::<f64>(REFERENCE_SCALE_DOUBLE)).value();
                                             if scaled < fld(distance) {
                                                 walk = e.mem.i32(candidates + 4);
                                             }
@@ -4624,8 +4656,10 @@ pub fn clip_segment(
         if mask == 3 {
             return false;
         }
-        if fld(distances[1]) * fld(distances[0]) < 0.0 {
-            let parameter = to_float(fld(distances[0]) / (fld(distances[0]) - fld(distances[1])));
+        if (x87_step(fld(distances[1])) * fld(distances[0])).value() < 0.0 {
+            let parameter = (x87_step(fld(distances[0]))
+                / (x87_step(fld(distances[0])) - fld(distances[1])))
+            .single();
             if fld(distances[0]) < 0.0 {
                 e.mem.set_f32(t_in.addr(), parameter);
             } else {
@@ -4923,15 +4957,9 @@ pub fn directional_width(
             e.with_stack(0x10, |e, second| {
                 store_vec(e, opposite.addr(), negated);
                 build_support_if_missing(e, implementation);
-                e.call(
-                    SUPPORT_QUERY,
-                    &args![implementation + 0x60, direction, first],
-                );
+                engine_core::typed_call!(crate::havok::FAMILY, 0x00de_a810, crate::havok::geometry_and_allocators::hkgeometryprocessing_link::the_support_search_finds_the_vertex_with_the_largest_dot_product(e,crate::word_as(implementation + 0x60),crate::word_as(direction),crate::word_as(first)));
                 build_support_if_missing(e, implementation);
-                e.call(
-                    SUPPORT_QUERY,
-                    &args![implementation + 0x60, opposite, second],
-                );
+                engine_core::typed_call!(crate::havok::FAMILY, 0x00de_a810, crate::havok::geometry_and_allocators::hkgeometryprocessing_link::the_support_search_finds_the_vertex_with_the_largest_dot_product(e,crate::word_as(implementation + 0x60),crate::word_as(opposite),crate::word_as(second)));
                 let high = sum3(mul(
                     load_vec(e, direction.addr()),
                     load_vec(e, first.addr()),
@@ -5213,7 +5241,7 @@ pub fn impl_build_indices(e: &mut Engine, this: Ptr<HkgpConvexHullImpl>) {
         e.mem.set_u32(map + 8, 0xffff_ffff);
         let router = engine_core::typed_call!(crate::havok::FAMILY, 0x00c8_5750, crate::havok::agents::memory_router(e));
         let allocator = e.mem.u32(router + 0x10);
-        e.call(MAP_RESERVE, &args![map, allocator, 0u32]);
+        engine_core::typed_call!(crate::havok::FAMILY, 0x00cb_1fe0, crate::havok::matrix_and_memory_ops::hkmap_group::hk_map_base_u32_reserve(e,crate::word_as(map),crate::word_as(allocator),crate::word_as(0u32)));
         let triangle_count = e.mem.i32(implementation + 0x40);
         e.mem.set_u32(planes, 0);
         e.mem.set_u32(planes + 4, 0);
@@ -5252,7 +5280,7 @@ pub fn impl_build_indices(e: &mut Engine, this: Ptr<HkgpConvexHullImpl>) {
             let count = e.mem.i32(implementation + 0x40);
             let router = engine_core::typed_call!(crate::havok::FAMILY, 0x00c8_5750, crate::havok::agents::memory_router(e));
             let allocator = e.mem.u32(router + 0x10);
-            e.call(MAP_RESERVE, &args![map, allocator, count]);
+            engine_core::typed_call!(crate::havok::FAMILY, 0x00cb_1fe0, crate::havok::matrix_and_memory_ops::hkmap_group::hk_map_base_u32_reserve(e,crate::word_as(map),crate::word_as(allocator),crate::word_as(count)));
             let count = e.mem.i32(implementation + 0x40);
             array_reserve_with(e, planes, count, 0x10, 0xc);
             e.mem.set_i32(planes + 4, count);
@@ -5262,7 +5290,7 @@ pub fn impl_build_indices(e: &mut Engine, this: Ptr<HkgpConvexHullImpl>) {
             while triangle != 0 {
                 let router = engine_core::typed_call!(crate::havok::FAMILY, 0x00c8_5750, crate::havok::agents::memory_router(e));
                 let allocator = e.mem.u32(router + 0x10);
-                e.call(MAP_INSERT, &args![map, allocator, triangle, index]);
+                engine_core::typed_call!(crate::havok::FAMILY, 0x00cb_1870, crate::havok::matrix_and_memory_ops::hkmap_map_storage::hk_map_base_u32_insert(e,crate::word_as(map),crate::word_as(allocator),crate::word_as(triangle),crate::word_as(index)));
                 let vertices = [
                     e.mem.u32(triangle + 8),
                     e.mem.u32(triangle + 0xc),
@@ -5298,8 +5326,7 @@ pub fn impl_build_indices(e: &mut Engine, this: Ptr<HkgpConvexHullImpl>) {
                         .mem
                         .u32(e.mem.u32(triangles).wrapping_add(8 * index as u32));
                     if e.mem.u32(seed + 0x38) == 0xffff_ffff {
-                        let found = e
-                            .call(MAP_GET_WITH_DEFAULT, &args![map, seed, 0xffff_ffffu32])
+                        let found = engine_core::typed_call!(crate::havok::FAMILY, 0x00cb_1930, crate::havok::matrix_and_memory_ops::hkmap_group::hk_map_base_u32_get_with_default(e,crate::word_as(map),crate::word_as(seed),crate::word_as(0xffff_ffffu32)); registers map, seed, 0xffff_ffffu32)
                             .u32();
                         let seed_plane = found.wrapping_shl(4).wrapping_add(e.mem.u32(planes));
                         let plane_number = e.mem.u32(implementation + 0x58);
@@ -5320,8 +5347,7 @@ pub fn impl_build_indices(e: &mut Engine, this: Ptr<HkgpConvexHullImpl>) {
                             if e.mem.u32(triangle + 0x38) != 0xffff_ffff {
                                 continue;
                             }
-                            let found = e
-                                .call(MAP_GET_WITH_DEFAULT, &args![map, triangle, 0xffff_ffffu32])
+                            let found = engine_core::typed_call!(crate::havok::FAMILY, 0x00cb_1930, crate::havok::matrix_and_memory_ops::hkmap_group::hk_map_base_u32_get_with_default(e,crate::word_as(map),crate::word_as(triangle),crate::word_as(0xffff_ffffu32)); registers map, triangle, 0xffff_ffffu32)
                                 .u32();
                             let plane = found.wrapping_shl(4).wrapping_add(e.mem.u32(planes));
                             let tolerance = x87_quiet_bits(e.mem.u32(TOLERANCE_FLOAT));
@@ -5784,10 +5810,10 @@ pub fn smallest_rectangle(
                                     extent_one = width_one;
                                     axis_two = load_vec(e, second_axis);
                                     extent_two = width_two;
-                                    let sum = fld(e.mem.f32(high_one)) + fld(e.mem.f32(low_one));
-                                    centre_one = to_float(half * sum);
-                                    let sum = fld(e.mem.f32(high_two)) + fld(e.mem.f32(low_two));
-                                    centre_two = to_float(half * sum);
+                                    let sum = (x87_step(fld(e.mem.f32(high_one))) + fld(e.mem.f32(low_one))).value();
+                                    centre_one = (x87_step(half) * sum).single();
+                                    let sum = (x87_step(fld(e.mem.f32(high_two))) + fld(e.mem.f32(low_two))).value();
+                                    centre_two = (x87_step(half) * sum).single();
                                 }
                             }
                         }
@@ -5827,10 +5853,10 @@ pub fn smallest_rectangle(
                         extent_one = width_plane;
                         axis_two = load_vec(e, first_axis);
                         extent_two = width_across;
-                        let sum = fld(e.mem.f32(high_two)) + fld(e.mem.f32(low_two));
-                        centre_one = to_float(half * sum);
-                        let sum = fld(e.mem.f32(high_one)) + fld(e.mem.f32(low_one));
-                        centre_two = to_float(half * sum);
+                        let sum = (x87_step(fld(e.mem.f32(high_two))) + fld(e.mem.f32(low_two))).value();
+                        centre_one = (x87_step(half) * sum).single();
+                        let sum = (x87_step(fld(e.mem.f32(high_one))) + fld(e.mem.f32(low_one))).value();
+                        centre_two = (x87_step(half) * sum).single();
                     }
                 }
                 index += 1;
@@ -5838,8 +5864,8 @@ pub fn smallest_rectangle(
         }
     });
     let half: f64 = e.global(HALF_DOUBLE);
-    let half_one = to_float(half * fld(extent_one));
-    let half_two = to_float(half * fld(extent_two));
+    let half_one = (x87_step(half) * fld(extent_one)).single();
+    let half_two = (x87_step(half) * fld(extent_two)).single();
     let direction_vector = load_vec(e, direction.addr());
     let frame = frame_out.addr();
     let offset = add(
@@ -5947,10 +5973,7 @@ pub fn impl_clone(e: &mut Engine, this: Ptr<HkgpConvexHullImpl>) -> Ptr<HkgpConv
                 let new_vertex = typed_call!(crate::havok::FAMILY, 0x00d7_ef20, crate::havok::convex_hulls::allocate_vertex_copy(e, Ptr::new(copy + 0x18), Ptr::new(vertex)); inline);
                 let router = engine_core::typed_call!(crate::havok::FAMILY, 0x00c8_5750, crate::havok::agents::memory_router(e));
                 let allocator = e.mem.u32(router + 0x10);
-                e.call(
-                    MAP_INSERT,
-                    &args![vertex_map, allocator, vertex, new_vertex],
-                );
+                engine_core::typed_call!(crate::havok::FAMILY, 0x00cb_1870, crate::havok::matrix_and_memory_ops::hkmap_map_storage::hk_map_base_u32_insert(e,crate::word_as(vertex_map),crate::word_as(allocator),crate::word_as(vertex),crate::word_as(new_vertex)));
                 vertex = e.mem.u32(vertex + 4);
             }
         }
@@ -5965,8 +5988,7 @@ pub fn impl_clone(e: &mut Engine, this: Ptr<HkgpConvexHullImpl>) -> Ptr<HkgpConv
                     let new_triangle = typed_call!(crate::havok::FAMILY, 0x00d7_efc0, crate::havok::convex_hulls::allocate_triangle_copy(e, Ptr::new(copy + 0x30), Ptr::new(triangle)); inline);
                     for corner in 0..3u32 {
                         let old_vertex = e.mem.u32(new_triangle + 8 + 4 * corner);
-                        let mapped = e
-                            .call(MAP_GET_WITH_DEFAULT, &args![vertex_map, old_vertex, 0u32])
+                        let mapped = engine_core::typed_call!(crate::havok::FAMILY, 0x00cb_1930, crate::havok::matrix_and_memory_ops::hkmap_group::hk_map_base_u32_get_with_default(e,crate::word_as(vertex_map),crate::word_as(old_vertex),crate::word_as(0u32)); registers vertex_map, old_vertex, 0u32)
                             .u32();
                         e.mem.set_u32(new_triangle + 8 + 4 * corner, mapped);
                     }
@@ -5975,8 +5997,7 @@ pub fn impl_clone(e: &mut Engine, this: Ptr<HkgpConvexHullImpl>) -> Ptr<HkgpConv
                         let link_at = new_triangle + 0x14 + 4 * corner;
                         let link = e.mem.u32(link_at);
                         let key = (link & 3).wrapping_add(link & 0xffff_fffc);
-                        let found = e
-                            .call(MAP_GET_WITH_DEFAULT, &args![edge_map, key, 0u32])
+                        let found = engine_core::typed_call!(crate::havok::FAMILY, 0x00cb_1930, crate::havok::matrix_and_memory_ops::hkmap_group::hk_map_base_u32_get_with_default(e,crate::word_as(edge_map),crate::word_as(key),crate::word_as(0u32)); registers edge_map, key, 0u32)
                             .u32();
                         let tag = found & 3;
                         let neighbour = found & 0xffff_fffc;
@@ -5991,7 +6012,7 @@ pub fn impl_clone(e: &mut Engine, this: Ptr<HkgpConvexHullImpl>) -> Ptr<HkgpConv
                             let router = engine_core::typed_call!(crate::havok::FAMILY, 0x00c8_5750, crate::havok::agents::memory_router(e));
                             let allocator = e.mem.u32(router + 0x10);
                             let key = source_offset.wrapping_add(new_edge);
-                            e.call(MAP_INSERT, &args![edge_map, allocator, key, new_edge]);
+                            engine_core::typed_call!(crate::havok::FAMILY, 0x00cb_1870, crate::havok::matrix_and_memory_ops::hkmap_map_storage::hk_map_base_u32_insert(e,crate::word_as(edge_map),crate::word_as(allocator),crate::word_as(key),crate::word_as(new_edge)));
                         }
                     }
                     triangle = e.mem.u32(triangle + 4);
@@ -6247,7 +6268,7 @@ pub fn impl_get_oriented_rectangle(
                 let plane = e.mem.u32(implementation + 0x54).wrapping_add(index << 4);
                 let product =
                     typed_call!(crate::havok::FAMILY, 0x00d7_f090, crate::havok::convex_hulls::smallest_rectangle(e, this, Ptr::new(plane), Ptr::new(sizes), Ptr::new(frame)); inline);
-                let volume = to_float((fld(e.mem.f32(high)) - fld(e.mem.f32(low))) * fld(product));
+                let volume = ((x87_step(fld(e.mem.f32(high))) - fld(e.mem.f32(low))) * fld(product)).single();
                 if fld(volume) < fld(best_volume) {
                     best_width = width;
                     copy_vec(e, sizes, size_out.addr());
@@ -6262,7 +6283,7 @@ pub fn impl_get_oriented_rectangle(
         }
     });
     let half: f64 = e.global(HALF_DOUBLE);
-    let third = to_float(fld(e.mem.f32(size_out.addr() + 8)) * half);
+    let third = (x87_step(fld(e.mem.f32(size_out.addr() + 8))) * half).single();
     e.mem.set_f32(size_out.addr() + 8, third);
     let negated = -x87_quiet(e.mem.f32(size_out.addr() + 8));
     let axis = load_vec(e, frame_out.addr() + 0x20);
@@ -6472,7 +6493,7 @@ pub fn impl_ensure_containment(e: &mut Engine, this: Ptr<HkgpConvexHullImpl>, po
             let plane_w = fld(e.mem.f32(plane + 0xc));
             let dot = sum3(mul(load_vec(e, zero_vector), load_vec(e, plane)));
             let offset = to_float(-(plane_w + fld(dot)));
-            let squared = fld(offset) * fld(offset);
+            let squared = (x87_step(fld(offset)) * fld(offset)).value();
             if !(squared > e.global::<f64>(CONTAINMENT_OFFSET_LIMIT)) {
                 break;
             }
@@ -6481,7 +6502,7 @@ pub fn impl_ensure_containment(e: &mut Engine, this: Ptr<HkgpConvexHullImpl>, po
                 let value = e.mem.u32(matrix + 4 * word);
                 e.mem.set_u32(saved + 4 * word, value);
             }
-            let scale = to_float((fld(offset) + fld(distance)) / fld(offset));
+            let scale = ((x87_step(fld(offset)) + fld(distance)) / fld(offset)).single();
             typed_call!(crate::havok::FAMILY, 0x00d7_4c70, crate::havok::convex_hulls::direction_scale_matrix(e, Ptr::new(plane), scale, Ptr::new(matrix)); inline);
             engine_core::typed_call!(crate::havok::FAMILY, 0x00de_8e50, crate::havok::geometry_vectors::update(e, crate::word_as(matrix), crate::word_as(saved)));
             round += 1;

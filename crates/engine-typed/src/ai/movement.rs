@@ -27,6 +27,7 @@ use super::{actor_ammo, actor_frame, actor_mover, actor_packages, mobile_object,
 use crate::{dispatch, extra_data, forms, slot_target};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::x87::{x87_add, x87_m32, x87_quiet_bits, x87_store32};
 use engine_core::{args, typed_call, Engine};
 
@@ -67,10 +68,26 @@ fn quiet(value: f32) -> f32 {
 /// controller's position, its state and its world's sync; then the location of the loaded 3D's
 /// node (the loaded data's +0x14) when there is one.
 pub fn set_location(e: &mut Engine, this: Ptr, location: u32) {
-    e.call(0x0057_5830, &args![this, location]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0057_5830,
+        crate::cell_refs::object_refr_p4::tes_object_refr_set_location_on_reference(
+            e,
+            crate::word_as(this),
+            crate::word_as(location)
+        )
+    );
     let controller = typed_call!(FAMILY, 0x0093_06d0, mobile_object::char_controller(e, this));
     if controller != 0 {
-        e.call(0x0056_20e0, &args![controller, location]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0056_20e0,
+            crate::cell_refs::object_refr::bhk_character_controller_set_position(
+                e,
+                crate::word_as(controller),
+                crate::word_as(location)
+            )
+        );
         let status = e.call(0x0045_8b20, &[]).u32();
         typed_call!(
             crate::magic::FAMILY,
@@ -134,7 +151,7 @@ pub fn set_looking(e: &mut Engine, this: Ptr, angle: f32) {
             // `FMUL qword` stored as a float (the translation's double step).
             #[allow(clippy::cast_possible_truncation)]
             {
-                upper = (f64::from(limit) * e.mem.f64(0x0102_3128)) as f32;
+                upper = (x87_step(f64::from(limit)) * e.mem.f64(0x0102_3128)).single();
             }
         }
     }
@@ -207,10 +224,10 @@ pub fn set_heading(e: &mut Engine, this: Ptr, angle: f32) {
         {
             heading = (f64::from(heading) - f64::from(e.mem.f32(object.wrapping_add(0x2c)))) as f32;
             while f64::from(heading) < e.mem.f64(0x0101_ff58) {
-                heading = (f64::from(heading) + e.mem.f64(0x0101_ff48)) as f32;
+                heading = (x87_step(f64::from(heading)) + e.mem.f64(0x0101_ff48)).single();
             }
             while f64::from(heading) >= e.mem.f64(0x0101_ff40) {
-                heading = (f64::from(heading) - e.mem.f64(0x0101_ff48)) as f32;
+                heading = (x87_step(f64::from(heading)) - e.mem.f64(0x0101_ff48)).single();
             }
         }
         typed_call!(

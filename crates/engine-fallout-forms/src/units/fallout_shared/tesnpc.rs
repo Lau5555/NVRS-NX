@@ -47,6 +47,7 @@
 #[allow(unused_imports)]
 use crate::prelude::*;
 use crate::types::*;
+use engine_core::x87::x87_step;
 
 // ---------------------------------------------------------------------------
 // Layout
@@ -938,15 +939,15 @@ pub fn tesnpc_init_values(e: &mut Engine, this: Ptr<TESNPC>, extra_divisor: bool
         let class = e.get(this, TESNPC::pCl);
         if use_class && class != Ptr::NULL && e.call(0x005a_5f40, &args![class, actor_value]).bool()
         {
-            let spent = class_share as f64 + carry as f64;
+            let spent = (x87_step(class_share as f64) + carry as f64).value();
             let bonus_setting = e
                 .call(GET_FLOAT_SETTING_VALUE, &args![0x011c_cf5cu32])
                 .u32();
             let bonus = e.mem.f32(bonus_setting) as f64;
-            value = (bonus + spent + value as f64) as f32;
+            value = (x87_step(bonus) + spent + value as f64).single();
             carry = 0.0;
             if value as f64 > hundred_double {
-                carry = (value as f64 - hundred_double) as f32;
+                carry = (x87_step(value as f64) - hundred_double).single();
                 if divisor != 0 {
                     carry = (carry as f64 / divisor as f64) as f32;
                 }
@@ -1012,11 +1013,11 @@ pub fn fn_00603fc0(e: &mut Engine, this: Ptr<TESNPC>, use_base: bool) -> i32 {
         let attribute = e
             .call(ATTRIBUTES_GET_SEVENTH, &args![base + COMPONENT_ATTRIBUTES])
             .u8() as f64;
-        let first = float_setting(e, 0x011c_d27c) as f64 + attribute;
+        let first = (x87_step(float_setting(e, 0x011c_d27c) as f64) + attribute).value();
         let second = float_setting(e, 0x011c_d544) as f64;
-        let sum = second * first + start;
+        let sum = (x87_step(second) * first + start).value();
         let per_level = float_setting(e, 0x011c_d908) as f64;
-        let total = per_level * (level - 1) as f64 + sum;
+        let total = (x87_step(per_level) * (level - 1) as f64 + sum).value();
         e.call(FTOL, &args![total]).i32()
     } else {
         0
@@ -1061,9 +1062,9 @@ pub fn fn_006040d0(e: &mut Engine, this: Ptr<TESNPC>, use_fatigue: bool) -> i32 
             .call(ATTRIBUTES_GET_SEVENTH, &args![base + COMPONENT_ATTRIBUTES])
             .u8() as f64;
         let per_attribute = float_setting(e, 0x011c_e018) as f64;
-        let sum = per_attribute * attribute + start as f64;
+        let sum = (x87_step(per_attribute) * attribute + start as f64).value();
         let per_level = float_setting(e, 0x011c_db54) as f64;
-        let total = per_level * level as f64 + sum;
+        let total = (x87_step(per_level) * level as f64 + sum).value();
         e.call(FTOL, &args![total]).i32()
     } else {
         0
@@ -1197,7 +1198,7 @@ pub fn tesnpc_get_head_part_mod_texture_file_name(
             }
             npc = next;
         }
-        return tesnpc_get_head_part_mod_texture_file_name(e, npc, index, buffer, size);
+        return e.call(0x0060_4310, &args![npc, index, buffer, size]).bool();
     }
     let file = e.call(GET_OWNER_MASTER, &args![this]).u32();
     if file == 0 {
@@ -1265,7 +1266,10 @@ pub fn fn_006044e0(e: &mut Engine, this: Ptr<TESNPC>, index: i32, slot: Ptr) {
         return;
     }
     e.with_stack(0x104, |e, buffer| {
-        if !tesnpc_get_head_part_mod_texture_file_name(e, this, index, buffer, 0x104) {
+        if !e
+            .call(0x0060_4310, &args![this, index, buffer, 0x104u32])
+            .bool()
+        {
             e.call(NI_POINTER_ASSIGN, &args![slot, 0u32]);
             return;
         }
@@ -2829,7 +2833,7 @@ pub fn tesnpc_replace_ref_model(e: &mut Engine, this: Ptr<TESNPC>, actor: Ptr) {
             biped = e.call(0x0095_0b00, &args![player, first_person]).u32();
             node = e.call(0x0095_0bb0, &args![player, 1u32]).u32();
         }
-        fn_00606540(e, this, actor, Ptr::new(biped), 0);
+        e.call(0x0060_6540, &args![this, actor, Ptr::<()>::new(biped), 0u8]);
         e.call(0x004a_c1e0, &args![biped, 0u32]);
         if node != 0 {
             refresh_node(e, node);
@@ -3203,7 +3207,10 @@ pub fn fn_00606540(e: &mut Engine, this: Ptr<TESNPC>, actor: Ptr, biped: Ptr, fo
             } else {
                 None
             };
-            fn_006047c0(e, this, actor, 1, weapon_out, 0, false);
+            e.call(
+                0x0060_47c0,
+                &args![this, actor, 1u32, weapon_out, 0u32, false],
+            );
             drop(mark);
         }
     }
@@ -5053,7 +5060,7 @@ impl Activation {
             if e.vcall(t, 0x304, &args![]).bool() && e.call(0x008a_61b0, &args![t]).bool() {
                 let hour = e.call(0x0086_7da0, &args![CALENDAR]).f32();
                 let one = e.global::<f64>(ONE_DOUBLE);
-                let earlier = (f64::from(hour) - one) as f32;
+                let earlier = (x87_step(f64::from(hour)) - one).single();
                 e.call(0x0069_3d50, &args![self.target_process, earlier]);
             }
             return false;
@@ -6201,14 +6208,16 @@ pub fn fn_0060bba0(e: &mut Engine, first: u32, last: u32, destination_end: u32) 
         let local_tag = u32::from(e.mem.u8(local));
         let last_unwrapped = unwrap_iterator(e, words + 4);
         let first_unwrapped = unwrap_iterator(e, words);
-        fn_0060be80(
-            e,
-            first_unwrapped,
-            last_unwrapped,
-            destination_end,
-            local_tag,
-            tag,
-            0,
+        e.call(
+            0x0060_be80,
+            &args![
+                first_unwrapped,
+                last_unwrapped,
+                destination_end,
+                local_tag,
+                tag,
+                0u32
+            ],
         );
     });
 }

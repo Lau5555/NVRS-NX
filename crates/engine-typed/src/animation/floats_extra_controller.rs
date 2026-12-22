@@ -13,6 +13,7 @@
 //! through the x87 are quieted as its loads do.
 
 use super::{controllers, FAMILY};
+use crate::animation::bspline_transform::add_viewer_string;
 use engine_core::ptr::Ptr;
 use engine_core::x87::{x87_quiet_bits, x87_store32};
 use engine_core::{args, typed_call, Engine};
@@ -70,9 +71,6 @@ const BINARY_STREAM_WRITE: u32 = 0xc;
 const NI_GET_VIEWER_STRING_INT: u32 = 0x00a7_d4d0;
 /// `"m_iFloatsExtraDataIndex"`.
 const LABEL_FLOATS_INDEX: u32 = 0x0109_9270;
-/// The viewer-string array's grow (`0096ad30`) and store (`0096ae90`).
-const STRINGS_GROW: u32 = 0x0096_ad30;
-const STRINGS_SET_AT: u32 = 0x0096_ae90;
 /// The pooled empty `NiFixedString` handle (`0109b220`), never counted.
 const FIXED_STRING_EMPTY: u32 = 0x0109_b220;
 /// `InterlockedIncrement` and `InterlockedDecrement` (import slots, one word: the address).
@@ -101,20 +99,6 @@ fn transfer_word(
         binary.wrapping_add(BINARY_STREAM_POSITION),
         position.wrapping_add(bytes),
     );
-}
-
-/// Appends `text` to the viewer-string array at `strings` (grown by its step when full), through
-/// a stack word holding it.
-fn add_viewer_string(e: &mut Engine, strings: u32, text: u32) {
-    let size = u32::from(e.mem.u16(strings.wrapping_add(0xa)));
-    if size >= u32::from(e.mem.u16(strings.wrapping_add(8))) {
-        let step = u32::from(e.mem.u16(strings.wrapping_add(0xe)));
-        e.call(STRINGS_GROW, &args![strings, step + size]);
-    }
-    e.with_stack(4, |e, slot| {
-        e.mem.set_u32(slot.addr(), text);
-        e.call(STRINGS_SET_AT, &args![strings, size, slot]);
-    });
 }
 
 /// The constructor `CreateObject` and `CreateClone` inline: `NiExtraDataController`'s

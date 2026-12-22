@@ -39,9 +39,6 @@ const SLOT_DELETE_THIS: u32 = 0x04;
 /// The interpolator's slots `0xd4` (always update) and `0x9c` (float update).
 const SLOT_ALWAYS_UPDATE: u32 = 0xd4;
 const SLOT_UPDATE_FLOAT: u32 = 0x9c;
-/// `NiGetViewerString` (`00a7d330`, cdecl) and the viewer-string array's resize
-/// (`0096ad30`) and `SetAt` (`0096ae90`).
-const VIEWER_STRINGS_GROW: u32 = 0x0096_ad30;
 const VIEWER_STRINGS_SET_AT: u32 = 0x0096_ae90;
 /// The class's `NiRTTI` record (`011f3fa0`), its vtable and the size its destructor frees.
 const NI_LIGHT_DIMMER_CONTROLLER_RTTI: u32 = 0x011f_3fa0;
@@ -235,9 +232,14 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     let size = u32::from(e.mem.u16(strings.wrapping_add(0xa)));
     if size >= u32::from(e.mem.u16(strings.wrapping_add(8))) {
         let step = u32::from(e.mem.u16(strings.wrapping_add(0xe)));
-        e.call(
-            VIEWER_STRINGS_GROW,
-            &args![strings, step.wrapping_add(size)],
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step.wrapping_add(size))
+            )
         );
     }
     e.with_stack(4, |e, slot| {

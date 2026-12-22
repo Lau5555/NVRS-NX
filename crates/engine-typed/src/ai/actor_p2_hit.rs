@@ -79,7 +79,6 @@ const HIT_RAY_REACH: u32 = 0x0102_31a0;
 const HIT_RECORD_FLOAT: u32 = 0x0101_e574;
 
 const SOUND_SET_ENTRY: u32 = 0x0058_e9d0;
-const PICK_CREATURE_SOUND: u32 = 0x005f_92d0;
 const AUDIO_GET_SOUND_HANDLE_BY_FILENAME: u32 = 0x00ad_7480;
 const SOUND_HANDLE_SET_POSITION: u32 = 0x00ad_8b60;
 /// Callees by address of the hit effects: the player's statistic, the combatant count, the
@@ -91,18 +90,6 @@ const RANDOM_ANGLE: u32 = 0x004a_4240;
 const RANDOM_FLOAT: u32 = 0x0047_6b70;
 const DECAL_SCALE_MIN: u32 = 0x004a_40a0;
 const DECAL_SCALE_MAX: u32 = 0x004a_40c0;
-const DECAL_CREATE: u32 = 0x0062_2a70;
-const DECAL_SET_FLAG: u32 = 0x0062_33c0;
-const COLLECTOR_CONSTRUCT: u32 = 0x0062_d350;
-const COLLECTOR_DESTROY: u32 = 0x0062_d4b0;
-const LIST_ENTRY: u32 = 0x0062_e150;
-const HIT_RECORD_CONSTRUCT: u32 = 0x004a_37b0;
-
-const PICK_CONSTRUCT: u32 = 0x004a_3c20;
-const PICK_SET_START: u32 = 0x004a_3da0;
-const PICK_SET_END: u32 = 0x004a_3eb0;
-const TES_CELL_AT_POINT: u32 = 0x0045_19d0;
-const REFERENCE_FORM_TEST: u32 = 0x004a_1060;
 const DECAL_FIELD_FLOAT_A: u32 = 0x004a_41c0;
 const DECAL_FIELD_FLOAT_B: u32 = 0x004a_40e0;
 const DECAL_FIELD_FLOAT_D: u32 = 0x0059_8040;
@@ -430,9 +417,7 @@ pub fn impact_sounds(e: &mut Engine, this: Ptr, impact: Ptr) {
             let target = e.mem.u32(hit);
             let form = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, target));
             if form != 0 {
-                third = e
-                    .call(PICK_CREATURE_SOUND, &args![form, CREATURE_IMPACT_SOUND])
-                    .u32();
+                third = typed_call!(crate::forms::FAMILY, 0x005f_92d0, crate::forms::creature::pick_sound(e, crate::word_as(form), CREATURE_IMPACT_SOUND));
                 sound_set = engine_core::typed_call!(crate::forms::FAMILY, 0x005f_9b30, crate::forms::unplaced_a_006::creature_word_14c(e, crate::word_as(form)); registers form).u32();
             }
             if sound_set != 0 {
@@ -703,8 +688,16 @@ fn run_hit_effects(e: &mut Engine, frame_pointer: u32, this: Ptr, damage: f32, h
     {
         decal_made = true;
         let scale = random_decal_scale(e, entry);
-        let decal = e.call(DECAL_CREATE, &args![scale, 1u32]).u32();
-        e.call(DECAL_SET_FLAG, &args![decal, 1u32]);
+        let decal = engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x0062_2a70,
+            crate::havok::decal_caster::cached_caster(e, scale, 1u8)
+        );
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x0062_33c0,
+            crate::havok::decal_caster::choose_layers(e, crate::word_as(decal), 1)
+        );
         let cell = parent_cell(e, actor);
         let cell_object = cell_object(e, cell);
         if cell_object != 0 {
@@ -718,7 +711,11 @@ fn run_hit_effects(e: &mut Engine, frame_pointer: u32, this: Ptr, damage: f32, h
                 )
             );
             let collector = f.at(0x208);
-            e.call(COLLECTOR_CONSTRUCT, &args![collector]);
+            engine_core::typed_call!(
+                crate::env::FAMILY,
+                0x0062_d350,
+                crate::env::trap::construct_all_pairs(e, crate::word_as(collector))
+            );
             typed_call!(
                 crate::havok::FAMILY,
                 0x0062_3090,
@@ -733,7 +730,11 @@ fn run_hit_effects(e: &mut Engine, frame_pointer: u32, this: Ptr, damage: f32, h
             let count = list_count(e, list);
             if count != 0 {
                 let record = f.at(0x290);
-                e.call(HIT_RECORD_CONSTRUCT, &args![record]);
+                engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x004a_37b0,
+                    crate::cell_refs::bgsdecalmanager::fn_004a37b0(e, crate::word_as(record))
+                );
                 set_vector_words(e, record, vector_words(e, point));
                 set_vector_words(e, record + 0xc, vector_words(e, direction_a));
                 e.mem.set_f32(record + 0x38, scale);
@@ -745,7 +746,15 @@ fn run_hit_effects(e: &mut Engine, frame_pointer: u32, this: Ptr, damage: f32, h
                 e.mem.set_u32(record + 0x30, hit_sound);
                 for index in 0..count {
                     let list = collector_list(e, collector);
-                    let list_entry = e.call(LIST_ENTRY, &args![list, index]).u32();
+                    let list_entry = engine_core::typed_call!(
+                        crate::env::FAMILY,
+                        0x0062_e150,
+                        crate::env::trap::element_address(
+                            e,
+                            crate::word_as(list),
+                            crate::word_as(index)
+                        )
+                    );
                     let collidable = e.mem.u32(list_entry.wrapping_add(8));
                     if collidable == 0 {
                         continue;
@@ -769,7 +778,11 @@ fn run_hit_effects(e: &mut Engine, frame_pointer: u32, this: Ptr, damage: f32, h
                 let cell = parent_cell(e, actor);
                 typed_call!(crate::cell_refs::FAMILY, 0x004a_3fe0, crate::cell_refs::methods::bgs_decal_emitter_update_decal_manager_instance(e, crate::word_as(cell), crate::word_as(record), crate::word_as(FIRST_DECAL_HIT_KIND), crate::word_as(u32::from(creature))); words cell, record, FIRST_DECAL_HIT_KIND, u32::from(creature));
             }
-            e.call(COLLECTOR_DESTROY, &args![collector]);
+            engine_core::typed_call!(
+                crate::env::FAMILY,
+                0x0062_d4b0,
+                crate::env::trap::destroy_all_pairs(e, crate::word_as(collector))
+            );
         }
     }
     let spurt = entry != 0 && blood_spurt(e, &f, this, hit, entry, direction_a, point);
@@ -989,8 +1002,16 @@ fn second_hit_decal(
         return;
     }
     let decal_scale: f32 = e.global(HIT_SECOND_DECAL_SCALE);
-    let second_decal = e.call(DECAL_CREATE, &args![decal_scale, 1u32]).u32();
-    e.call(DECAL_SET_FLAG, &args![second_decal, 0u32]);
+    let second_decal = engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x0062_2a70,
+        crate::havok::decal_caster::cached_caster(e, decal_scale, 1u8)
+    );
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x0062_33c0,
+        crate::havok::decal_caster::choose_layers(e, crate::word_as(second_decal), 0)
+    );
     let cell = parent_cell(e, actor);
     let cell_object = cell_object(e, cell);
     if cell_object == 0 {
@@ -1014,7 +1035,11 @@ fn second_hit_decal(
     add(e, point, ray_end, ray_vector);
     let pick = f.at(0x3d0);
     let filter = f.at(0x3d4);
-    e.call(PICK_CONSTRUCT, &args![pick]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3c20,
+        crate::cell_refs::decal_picks::fn_004a3c20(e, crate::word_as(pick))
+    );
     typed_call!(
         dispatch::FAMILY,
         0x008c_71b0,
@@ -1039,8 +1064,20 @@ fn second_hit_decal(
             crate::word_as(filter_word)
         )
     );
-    e.call(PICK_SET_START, &args![pick, point]);
-    e.call(PICK_SET_END, &args![pick, ray_end]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3da0,
+        crate::cell_refs::decal_picks::fn_004a3da0(e, crate::word_as(pick), crate::word_as(point))
+    );
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3eb0,
+        crate::cell_refs::decal_picks::fn_004a3eb0(
+            e,
+            crate::word_as(pick),
+            crate::word_as(ray_end)
+        )
+    );
     let collector = f.at(0x700);
     typed_call!(
         crate::cell_refs::FAMILY,
@@ -1123,7 +1160,16 @@ fn second_hit_decal(
             };
             let reference = reference_for_3d(e, found);
             if actor_node
-                || (reference != 0 && e.call(REFERENCE_FORM_TEST, &args![reference, 1u32]).bool())
+                || (reference != 0
+                    && engine_core::typed_call!(
+                        crate::cell_refs::FAMILY,
+                        0x004a_1060,
+                        crate::cell_refs::bgsdecalmanager::fn_004a1060(
+                            e,
+                            crate::word_as(reference),
+                            crate::word_as(1u32)
+                        )
+                    ))
             {
                 put_second_decal(e, f, entry, hit_sound, found, armor_hit, angle, random_byte);
                 break;
@@ -1163,10 +1209,24 @@ fn put_second_decal(
     let normal = f.at(0x744);
     let [x, y, z] = vector_words(e, hit_point);
     let tes = e.mem.u32(TES);
-    let decal_cell = e.call(TES_CELL_AT_POINT, &args![tes, x, y, z]).u32();
+    let decal_cell = engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0045_19d0,
+        crate::cell_refs::tes_rest::fn_004519d0(
+            e,
+            crate::word_as(tes),
+            crate::word_as(x),
+            crate::word_as(y),
+            crate::word_as(z)
+        )
+    );
     let scale = random_decal_scale(e, entry);
     let record = f.at(0x7e0);
-    e.call(HIT_RECORD_CONSTRUCT, &args![record]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_37b0,
+        crate::cell_refs::bgsdecalmanager::fn_004a37b0(e, crate::word_as(record))
+    );
     set_vector_words(e, record, vector_words(e, hit_point));
     set_vector_words(e, record + 0xc, vector_words(e, normal));
     e.mem.set_f32(record + 0x38, scale);

@@ -1,11 +1,13 @@
 //! Impact sets, destructible stages, weather and race records.
+
 use super::inventory_stacks::float_to_int;
 use crate::native::to_float;
 use engine_core::prelude::*;
 use engine_core::types::{NiPoint3, NiTMap};
+use engine_core::x87::x87_step;
 use engine_core::x87::{fistp_chop, fistp_chop64};
 
-fn truncate_low_word(value: f64) -> u32 {
+pub(super) fn truncate_low_word(value: f64) -> u32 {
     let [lo, mid_low, mid_high, hi, ..] = fistp_chop64(value).to_le_bytes();
     u32::from_le_bytes([lo, mid_low, mid_high, hi])
 }
@@ -38,48 +40,46 @@ layout! {
     }
 }
 layout! {
-
-
+    /// `BGSDestructibleObjectForm` (Xbox PDB), 8 bytes: the component's
+    /// vtable and its data.
     pub struct BGSDestructibleObjectForm: 0x08 {
-
+        /// `pData` (Xbox PDB).
         0x04 pData: Ptr<DestructibleObjectData>,
     }
-
-
+    /// `DestructibleObjectData` (Xbox PDB), 0x14 bytes on the PC as well.
     pub struct DestructibleObjectData: 0x14 {
-
+        /// `iHealth` (Xbox PDB): the object's total health.
         0x00 iHealth: u32,
-
+        /// `cNumStages` (Xbox PDB).
         0x04 cNumStages: u8,
-
+        /// `cFlags` (Xbox PDB).
         0x05 cFlags: u8,
-
+        /// `pStagesArray` (Xbox PDB): `DestructibleObjectStage**`.
         0x08 pStagesArray: Ptr,
-
+        /// `iReplacementModelRefCount` (Xbox PDB).
         0x0C iReplacementModelRefCount: i32,
-
+        /// `spPreloadedReplacementModels` (Xbox PDB): `NiPointer<QueuedFile>`.
         0x10 spPreloadedReplacementModels: Ptr,
     }
-
-
+    /// `DestructibleObjectStage` (Xbox PDB), 0x18 bytes on the PC as well.
     pub struct DestructibleObjectStage: 0x18 {
-
+        /// `cModelDamageStage` (Xbox PDB).
         0x00 cModelDamageStage: u8,
-
-
+        /// `cHealthPercentage` (Xbox PDB): the stage applies once the
+        /// object's health has fallen to this percentage.
         0x01 cHealthPercentage: u8,
-
-
+        /// `cFlags` (Xbox PDB): see [`STAGE_FLAG_CAP_DAMAGE`] and the two
+        /// after it.
         0x02 cFlags: u8,
-
+        /// `iSelfDamagePerSecond` (Xbox PDB).
         0x04 iSelfDamagePerSecond: u32,
-
+        /// `pExplosion` (Xbox PDB): `BGSExplosion*`.
         0x08 pExplosion: Ptr,
-
+        /// `pDebris` (Xbox PDB): `BGSDebris*`.
         0x0C pDebris: Ptr,
-
+        /// `iDebrisCount` (Xbox PDB).
         0x10 iDebrisCount: u32,
-
+        /// `pReplacementModel` (Xbox PDB): `TESModelTextureSwap*`.
         0x14 pReplacementModel: Ptr,
     }
 }
@@ -117,128 +117,125 @@ layout! {
     }
 }
 layout! {
-
-
-
+    /// `OBJ_WEAP` (Xbox PDB): the weapon's DATA block, 0xCC bytes, embedded at
+    /// +0xF4 of `TESObjectWEAP` on PC. Only the fields the translated code
+    /// reads (offsets as the PDB, confirmed against the PC code).
     pub struct ObjWeap: 0xCC {
-
+        /// `eType` (Xbox PDB): the weapon type, a signed `char`.
         0x00 eType: i8,
-
+        /// `fSpeed` (Xbox PDB).
         0x04 fSpeed: f32,
-
+        /// `cFlags` (Xbox PDB).
         0x0C cFlags: u8,
-
+        /// `cHandGripAnim` (Xbox PDB).
         0x0D cHandGripAnim: u8,
-
+        /// `cAmmoPerShot` (Xbox PDB).
         0x0E cAmmoPerShot: u8,
-
+        /// `cReloadAnim` (Xbox PDB).
         0x0F cReloadAnim: u8,
-
+        /// `fMinSpread` (Xbox PDB).
         0x10 fMinSpread: f32,
-
+        /// `fSpread` (Xbox PDB).
         0x14 fSpread: f32,
-
+        /// `pProjectile` (Xbox PDB): a form id until `InitItem` resolves it.
         0x24 pProjectile: Ptr,
-
+        /// `cAttackAnim` (Xbox PDB).
         0x29 cAttackAnim: u8,
-
+        /// `cNumProjectiles` (Xbox PDB).
         0x2A cNumProjectiles: u8,
-
+        /// `iFlagsEx` (Xbox PDB); bit 1 (value 2) is set by `0051f590`.
         0x38 iFlagsEx: u32,
-
+        /// `fAttackMult` (Xbox PDB).
         0x3C fAttackMult: f32,
-
+        /// `eSkill` (Xbox PDB): an `ActorValue::Index`.
         0x68 eSkill: u32,
-
+        /// `fLimbDamageMult` (Xbox PDB).
         0x74 fLimbDamageMult: f32,
-
+        /// `eResistance` (Xbox PDB): an `ActorValue::Index`.
         0x78 eResistance: u32,
-
+        /// `fSemiAutomaticFireDelayMin` (Xbox PDB).
         0x80 fSemiAutomaticFireDelayMin: f32,
-
+        /// `fSemiAutomaticFireDelayMax` (Xbox PDB).
         0x84 fSemiAutomaticFireDelayMax: f32,
     }
-
-
+    /// `OBJ_WEAP_CRITICAL` (Xbox PDB): 0x10 bytes, embedded at +0x1C0.
     pub struct ObjWeapCritical: 0x10 {
-
+        /// `pEffect` (Xbox PDB): a form id until `InitItem` resolves it.
         0x0C pEffect: Ptr,
     }
-
-
+    /// `OBJ_WEAP_VATS_SPECIAL` (Xbox PDB): 0x14 bytes, embedded at +0x370.
     pub struct ObjWeapVatsSpecial: 0x14 {
-
-
+        /// `pVATSSpecialEffect` (Xbox PDB): a form id until `InitItem`
+        /// resolves it.
         0x00 pVATSSpecialEffect: Ptr,
     }
-
-
+    /// `TESObjectWEAP` (Xbox PDB) on PC: 0x388 bytes (0x398 on the Xbox).
     pub struct TesObjectWeap: 0x388 {
-
+        /// `TESForm::iFormFlags` (Xbox PDB).
         0x08 iFormFlags: u32,
-
+        /// `TESForm::iFormID` (Xbox PDB).
         0x0C iFormID: u32,
-
+        /// `BGSAmmoForm::pFormAmmo` (Xbox PDB).
         0xA8 pFormAmmo: Ptr,
-
+        /// `data` (Xbox PDB).
         0xF4 data: Inline<ObjWeap>,
-
+        /// `criticalData` (Xbox PDB).
         0x1C0 criticalData: Inline<ObjWeapCritical>,
-
+        /// `pScopeEffect` (Xbox PDB): a `TESEffectShader`.
         0x218 pScopeEffect: Ptr,
-
+        /// `pAttackSound` (Xbox PDB): a `TESSound`.
         0x21C pAttackSound: Ptr,
-
+        /// `pAttackSound2` (Xbox PDB).
         0x220 pAttackSound2: Ptr,
-
+        /// `pAttackSound2D` (Xbox PDB).
         0x224 pAttackSound2D: Ptr,
-
+        /// `pAttackLoop` (Xbox PDB).
         0x228 pAttackLoop: Ptr,
-
+        /// `pAttackFailSound` (Xbox PDB).
         0x22C pAttackFailSound: Ptr,
-
+        /// `pMeleeBlockSound` (Xbox PDB).
         0x230 pMeleeBlockSound: Ptr,
-
+        /// `pIdleSound` (Xbox PDB).
         0x234 pIdleSound: Ptr,
-
+        /// `pEquipSound` (Xbox PDB).
         0x238 pEquipSound: Ptr,
-
+        /// `pUnEquipSound` (Xbox PDB).
         0x23C pUnEquipSound: Ptr,
-
+        /// `pModSilencedSound` (Xbox PDB).
         0x240 pModSilencedSound: Ptr,
-
+        /// `pModSilencedSound2` (Xbox PDB).
         0x244 pModSilencedSound2: Ptr,
-
+        /// `pModSilencedSound2D` (Xbox PDB).
         0x248 pModSilencedSound2D: Ptr,
-
+        /// `pImpactDataSet` (Xbox PDB): a `BGSImpactDataSet`.
         0x24C pImpactDataSet: Ptr,
-
+        /// `p1stPersonObject` (Xbox PDB): a `TESObjectSTAT`.
         0x250 p1stPersonObject: Ptr,
-
+        /// `p1stPersonMod1Object` (Xbox PDB).
         0x254 p1stPersonMod1Object: Ptr,
-
+        /// `p1stPersonMod2Object` (Xbox PDB).
         0x258 p1stPersonMod2Object: Ptr,
-
+        /// `p1stPersonMod3Object` (Xbox PDB).
         0x25C p1stPersonMod3Object: Ptr,
-
+        /// `p1stPersonMod12Object` (Xbox PDB).
         0x260 p1stPersonMod12Object: Ptr,
-
+        /// `p1stPersonMod23Object` (Xbox PDB).
         0x264 p1stPersonMod23Object: Ptr,
-
+        /// `p1stPersonMod13Object` (Xbox PDB).
         0x268 p1stPersonMod13Object: Ptr,
-
+        /// `p1stPersonMod123Object` (Xbox PDB).
         0x26C p1stPersonMod123Object: Ptr,
-
+        /// `pModObjectOne` (Xbox PDB): a `TESObjectIMOD`.
         0x350 pModObjectOne: Ptr,
-
+        /// `pModObjectTwo` (Xbox PDB).
         0x354 pModObjectTwo: Ptr,
-
+        /// `pModObjectThree` (Xbox PDB).
         0x358 pModObjectThree: Ptr,
-
+        /// `eSoundLevel` (Xbox PDB).
         0x364 eSoundLevel: u32,
-
+        /// `specialVATSData` (Xbox PDB).
         0x370 specialVATSData: Inline<ObjWeapVatsSpecial>,
-
+        /// `bIsLoopingReload` (Xbox PDB).
         0x384 bIsLoopingReload: u8,
     }
 }
@@ -278,7 +275,6 @@ const CLOUD_LOWER_NAME: u32 = 0x0103_17cc;
 const CLOUD_UPPER_NAME: u32 = 0x0103_1810;
 const COLOR_ELEMENT_CONSTRUCTOR: u32 = 0x004a_7800;
 const COLOUR_CONSTRUCT: u32 = 0x0041_4430;
-const CREATE_EXPLOSION: u32 = 0x009a_c9c0;
 const CRITICAL_DATA: u32 = 0x1C0;
 const DATA: u32 = 0xF4;
 const DATA_HANDLER: u32 = 0x011c_3f2c;
@@ -366,7 +362,6 @@ const FIXED_STRINGS: [(u32, u32); 54] = [
 ];
 const FIXED_STRING_SPINE: u32 = 0x011c_61b4;
 const FIXED_STRING_SPINE1: u32 = 0x011c_61b8;
-const FLOATS_NEAR: u32 = 0x0040_eb10;
 const FLOAT_MAX: u32 = 0x0101_6970;
 const FOG_FAR_DEFAULT: u32 = 0x0103_17c8;
 const FOG_POWER_DEFAULT: u32 = 0x0103_17c4;
@@ -425,7 +420,6 @@ const HUNDRED: u32 = 0x0101_7a40;
 const HUNDRED_DOUBLE: u32 = 0x0101_7a40;
 const HUNDRED_FLOAT: u32 = 0x0101_6410;
 const ICON: u32 = 0x5C;
-const IMPACT_MAP_REMOVE_ALL: u32 = 0x0043_8af0;
 const INIT_ITEM_REFERENCES: [(u32, u32, u32); 6] = [
     // Male and female voice types (`.?AVBGSVoiceType@@`).
     (0x4fc, 0x0118_6318, 0x0104_b818),
@@ -448,7 +442,6 @@ const ITEM_CHANGE_HAS_MOD_EFFECT_ACTIVE_OV2: u32 = 0x004b_da70;
 const JAM_SETTING_TABLE: u32 = 0x0119_b26c;
 const LANGUAGE_NAMES: u32 = 0x0118_8f84;
 const LAST_SNAPPED_OBJECT: u32 = 0x011c_6320;
-const LIST_COUNT: u32 = 0x005a_e380;
 const LOCAL_BLOCK_SIZE: u32 = 0xC0;
 const LOCAL_CONTROLLER_ANGLES: u32 = 0x70;
 const LOCAL_DELTA: u32 = 0x00;
@@ -492,7 +485,6 @@ const MINUS_ONE: u32 = 0x0101_2054;
 const MODEL: u32 = 0x3C;
 const MODEL_GET_MODEL_SLOT: u32 = 0x14;
 const MODEL_LOADER: u32 = 0x011c_3b3c;
-const MODEL_TEXTURE_SWAP_INIT_ITEM: u32 = 0x0048aa80;
 const MORPHER_CONTROLLER_CLASS: u32 = 0x011f_3728;
 const NAME_LENGTH: u32 = 0x0047_4cb0;
 const NOTIFIED_OBJECT: u32 = 0x011e_0e80;
@@ -502,7 +494,6 @@ const NODE_FILTER: u32 = 0x011f_2250;
 const ONE_DOUBLE: u32 = 0x0101_2070;
 const ONE_HUNDREDTH_DOUBLE: u32 = 0x0101_6408;
 const PICKUP_PUTDOWN_SOUNDS: u32 = 0xE8;
-const PICKUP_PUTDOWN_SOUNDS_INIT_ITEM: u32 = 0x0047b6a0;
 const PLATFORM_NAMES: u32 = 0x0118_9038;
 const PLAYER: u32 = 0x011d_ea3c;
 const PLAYER_CHARACTER: u32 = 0x011d_ea3c;
@@ -510,8 +501,6 @@ const PLAYER_GET_ANIMATIONS: u32 = 0x0095_0a60;
 const PLAYER_REFERENCE: u32 = 0x011d_ea3c;
 const POINT3_EMPTY_CONSTRUCTOR: u32 = 0x0068_15c0;
 const POINT3_SCALED: u32 = 0x004a_3760;
-const POINT_MAP_NEXT: u32 = 0x004b_9bf0;
-const POINT_MAP_SET_AT: u32 = 0x004b_9a20;
 const PRINT_ERROR: u32 = 0x005b_5e40;
 const PROCESS_GET_WEAPON_NODE_SLOT: u32 = 0x190;
 const QUAD_BOX_INDICES: [u16; 72] = [
@@ -588,7 +577,6 @@ const SAVED_MOD_MODELS: [(u32, [u8; 4], [u8; 4]); 7] = [
 const SCABBARD_NAME: u32 = 0x0101_fa04;
 const SCOPE_MODEL: u32 = 0x1E8;
 const SCRIPTABLE_FORM: u32 = 0x68;
-const SCRIPTABLE_FORM_SAVE: u32 = 0x0048_cca0;
 const SETTING_ARROW_GRAVITY_BASE: u32 = 0x011c_f044;
 const SETTING_ARROW_GRAVITY_MULT: u32 = 0x011c_ec88;
 const SETTING_ARROW_WEAK_GRAVITY: u32 = 0x011c_fdf0;
@@ -622,12 +610,10 @@ const SETTING_UNAIMED_SPREAD_PENALTY: u32 = 0x011c_edd0;
 const SETTING_WALKING_SPREAD_PENALTY: u32 = 0x011c_f654;
 const SETTING_WEAP_STRENGTH_REQ_PENALTY: u32 = 0x011c_e534;
 const SETTING_WOBBLE_TO_SKILL_CONVERSION: u32 = 0x011c_f7f8;
-const SET_FLOAT_AT_0X10: u32 = 0x0062_1b20;
 const SHELL_CASING_MODEL: u32 = 0x1D0;
 const SHELL_CASING_NODE_NAME: u32 = 0x0102_cb00;
 const SLOTS: u32 = 0x1c;
 const SNAP_TOLERANCE: u32 = 0x0101_7d00;
-const SPAWN_DEBRIS: u32 = 0x004f_a6f0;
 const SQUARE_ROOT_OF_TWO: u32 = 0x0101_ff98;
 const STRING_COMPARE: u32 = 0x0040_4dc0;
 const SWAP_MAPS: u32 = 12;
@@ -666,7 +652,6 @@ const VATS_ATTACK_NAME: u32 = 0x368;
 const VATS_SPECIAL_DATA: u32 = 0x370;
 const WEAPON_FIELD_11C: u32 = 0x11c;
 const WEAPON_GET_ATTACK_ANIM_GROUP: u32 = 0x0051_e2a0;
-const WEAPON_GET_CLIP_ROUNDS: u32 = 0x004f_e160;
 const WEAPON_GET_MOD_EFFECT_VALUE: u32 = 0x004b_cf60;
 const WEAPON_GET_NUM_PROJECTILES: u32 = 0x0052_5b20;
 const WEAPON_TYPE_ANIMATION_TABLE: u32 = 0x0118_a838;
@@ -684,9 +669,6 @@ const WEATHER_CHUNK_OBND: u32 = 0x444e_424f;
 const WEATHER_CHUNK_ONAM: u32 = 0x4d41_4e4f;
 const WEATHER_CHUNK_PNAM: u32 = 0x4d41_4e50;
 const WEATHER_CHUNK_SNAM: u32 = 0x4d41_4e53;
-const WEATHER_LIST_COUNT: u32 = 0x005a_e380;
-const WEATHER_LOAD_MODEL_CHUNK: u32 = 0x0048_92d0;
-const WEATHER_LOAD_TEXTURE_CHUNK: u32 = 0x0048_e3d0;
 const WEATHER_LOG: u32 = 0x005b_5e40;
 const WEATHER_TYPE_TES_FORM: u32 = 0x0118_3028;
 const WORLD_MODEL: u32 = 0x200;
@@ -855,7 +837,15 @@ fn carry_over_transform(e: &mut Engine, reference: Ptr, old_transform: u32, new_
         0x0063_c8a0,
         crate::pathing::point::add_to(e, crate::word_as(difference), crate::word_as(position))
     );
-    e.call(0x0057_5830, &args![reference, difference]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0057_5830,
+        crate::cell_refs::object_refr_p4::tes_object_refr_set_location_on_reference(
+            e,
+            crate::word_as(reference),
+            crate::word_as(difference)
+        )
+    );
     {
         let arg0 = reference;
         engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0056_2020, crate::cell_refs::reference_lifecycle::tes_object_refr_update_3d_position(e, crate::word_as(arg0)); registers arg0)
@@ -973,7 +963,30 @@ fn create_explosion_near_bound(e: &mut Engine, reference: Ptr, holder: u32, expl
     for i in 0..9 {
         words.push(e.mem.u32(orientation + 4 * i));
     }
-    let created = e.call(CREATE_EXPLOSION, &words).u32();
+    let created = engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x009a_c9c0,
+        crate::ai::explosion::fn_009ac9c0(
+            e,
+            crate::word_as(words[0]),
+            crate::word_as(words[1]),
+            crate::word_as(words[2]),
+            crate::word_as(words[3]),
+            crate::word_as(words[4]),
+            crate::word_as(words[5]),
+            crate::word_as(words[6]),
+            crate::word_as(words[7]),
+            crate::word_as(words[8]),
+            crate::word_as(words[9]),
+            crate::word_as(words[10]),
+            crate::word_as(words[11]),
+            crate::word_as(words[12]),
+            crate::word_as(words[13]),
+            crate::word_as(words[14]),
+            crate::word_as(words[15])
+        )
+    )
+    .addr();
     if is_projectile_like
         && created != 0
         && engine_core::typed_call!(
@@ -1391,7 +1404,7 @@ fn forget_marker_root(e: &mut Engine, node: Ptr) {
 
 pub(crate) fn health_percentage(e: &mut Engine, health: f32, max: u32) -> u8 {
     let hundred: f64 = e.global(HUNDRED);
-    let ratio = to_float(health as f64 * hundred / max as f64);
+    let ratio = (x87_step(health as f64) * hundred / max as f64).single();
     let rounded = typed_call!(crate::forms::FAMILY, 0x0047_6b20, crate::forms::impact_records::round_health_up(e, ratio); inline);
     crate::word_as::<u8>(fistp_chop(rounded as f64))
 }
@@ -1646,7 +1659,17 @@ fn load_stage_chunk(e: &mut Engine, file: Ptr, data: Ptr<DestructibleObjectData>
                     let version = engine_core::typed_call!(crate::magic::FAMILY, 0x0040_3570, crate::magic::alchemy_item::form_version(e, crate::word_as(file)); registers file).u32() & 0xffff;
                     let stage = stage_at(e, data, index as u32);
                     let model = e.get(stage, DestructibleObjectStage::pReplacementModel);
-                    e.call(0x0048_a7b0, &args![model, buffer, size, version]);
+                    engine_core::typed_call!(
+                        crate::forms::FAMILY,
+                        0x0048_a7b0,
+                        crate::forms::texture_swaps::unpack(
+                            e,
+                            crate::word_as(model),
+                            crate::word_as(buffer),
+                            crate::word_as(size),
+                            crate::word_as(version)
+                        )
+                    );
                 }
                 _ => {}
             }
@@ -1780,7 +1803,7 @@ fn player_casing_path_skipped(e: &mut Engine) -> bool {
         && e.site(0x0052_51a3, &[]).is_some()
 }
 
-fn random(e: &mut Engine) -> u32 {
+pub(crate) fn random(e: &mut Engine) -> u32 {
     engine_core::typed_call!(
         crate::forms::FAMILY,
         0x0048_7f50,
@@ -2227,12 +2250,16 @@ fn snap_geometry(
             )
         ) {
             let kept_distance = e.mem.f32(found + 8);
-            if e.call(
-                FLOATS_NEAR,
-                &args![nearest_distance, kept_distance, tolerance],
-            )
-            .bool()
-            {
+            if engine_core::typed_call!(
+                engine_core::typed::shared::FAMILY,
+                0x0040_eb10,
+                engine_core::typed::shared::approx_equal(
+                    e,
+                    nearest_distance,
+                    kept_distance,
+                    tolerance
+                )
+            ) {
                 partner = e.mem.u32(found);
                 true
             } else {
@@ -2242,9 +2269,17 @@ fn snap_geometry(
             true
         };
         if record {
-            e.call(
-                POINT_MAP_SET_AT,
-                &args![map, nearest, second_index, partner, distance_bits],
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x004b_9a20,
+                crate::forms::global_functions::fn_004b9a20(
+                    e,
+                    crate::word_as(map),
+                    crate::word_as(nearest),
+                    crate::word_as(second_index),
+                    crate::word_as(partner),
+                    crate::word_as(distance_bits)
+                )
             );
         }
     }
@@ -2257,7 +2292,17 @@ fn snap_geometry(
     );
     e.mem.set_u32(iterator, position);
     while position != 0 {
-        e.call(POINT_MAP_NEXT, &args![map, iterator, key, value]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004b_9bf0,
+            crate::forms::global_functions::fn_004b9bf0(
+                e,
+                crate::word_as(map),
+                crate::word_as(iterator),
+                crate::word_as(key),
+                crate::word_as(value)
+            )
+        );
         position = e.mem.u32(iterator);
         let first_index = e.mem.u32(key);
         let second_index = e.mem.u32(value);
@@ -2365,7 +2410,7 @@ fn snap_geometry(
     changed
 }
 
-fn stage_at(
+pub(crate) fn stage_at(
     e: &Engine,
     data: Ptr<DestructibleObjectData>,
     index: u32,
@@ -2988,7 +3033,7 @@ pub fn apply_stage_damage(
                 crate::forms::records::stage_cap_damage_set(e, crate::word_as(stage))
             ) {
                 let product = stage_percentage as u32 * max_health;
-                new_health = to_float(product as f64 / hundred);
+                new_health = (x87_step(product as f64) / hundred).single();
                 new_percentage = stage_percentage;
                 break;
             }
@@ -3117,7 +3162,18 @@ pub fn apply_stage_damage(
                     0x008d_6f30,
                     crate::ai_queries::queries::word_at_40(e, crate::word_as(reference))
                 );
-                e.call(SPAWN_DEBRIS, &args![debris, word, copy, count, scale]);
+                engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x004f_a6f0,
+                    crate::forms::run_004fa1a0::fn_004fa6f0(
+                        e,
+                        crate::word_as(debris),
+                        crate::word_as(word),
+                        crate::word_as(copy),
+                        crate::word_as(count),
+                        crate::word_as(scale)
+                    )
+                );
                 e.mem.free(copy);
             }
         }
@@ -3185,7 +3241,7 @@ pub fn apply_stage_damage(
             )
             .f32();
         if candidate as f64 != no_health {
-            let difference = new_health as f64 - candidate as f64;
+            let difference = (x87_step(new_health as f64) - candidate as f64).value();
             let margin = setting_float(e, 0x011c_e1b8);
             if margin as f64 > difference {
                 result = setting_float(e, 0x011c_ef20);
@@ -3237,10 +3293,10 @@ pub fn round_health_up(e: &mut Engine, value: f32) -> f32 {
     let zero: f64 = e.global(ZERO);
 
     #[allow(clippy::neg_cmp_op_on_partial_ord)]
-    let below_or_unordered = !(truncated as f64 - value as f64 >= zero);
+    let below_or_unordered = !((x87_step(truncated as f64) - value as f64).value() >= zero);
     let result = if below_or_unordered {
         let one: f64 = e.global(DESTRUCTIBLE_ONE);
-        truncated as f64 + one
+        (x87_step(truncated as f64) + one).value()
     } else {
         truncated as f64
     };
@@ -3297,7 +3353,29 @@ pub fn create_stage_explosions(
         for i in 0..9 {
             words.push(e.mem.u32(transform + 4 * i));
         }
-        e.call(CREATE_EXPLOSION, &words);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x009a_c9c0,
+            crate::ai::explosion::fn_009ac9c0(
+                e,
+                crate::word_as(words[0]),
+                crate::word_as(words[1]),
+                crate::word_as(words[2]),
+                crate::word_as(words[3]),
+                crate::word_as(words[4]),
+                crate::word_as(words[5]),
+                crate::word_as(words[6]),
+                crate::word_as(words[7]),
+                crate::word_as(words[8]),
+                crate::word_as(words[9]),
+                crate::word_as(words[10]),
+                crate::word_as(words[11]),
+                crate::word_as(words[12]),
+                crate::word_as(words[13]),
+                crate::word_as(words[14]),
+                crate::word_as(words[15])
+            )
+        );
         created += 1;
     }
     let children = e.vcall(node.addr(), 0xc, &args![]).u32();
@@ -3357,9 +3435,17 @@ pub fn bgs_destructible_object_form_spawn_debris_at_debris_nodes(
             0x008d_6f30,
             crate::ai_queries::queries::word_at_40(e, crate::word_as(reference))
         );
-        e.call(
-            SPAWN_DEBRIS,
-            &args![debris, word, translation, count, scale],
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004f_a6f0,
+            crate::forms::run_004fa1a0::fn_004fa6f0(
+                e,
+                crate::word_as(debris),
+                crate::word_as(word),
+                crate::word_as(translation),
+                crate::word_as(count),
+                crate::word_as(scale)
+            )
         );
         spawned += 1;
     }
@@ -3454,7 +3540,7 @@ pub fn repair_stage_health(e: &mut Engine, this: Ptr<BGSDestructibleObjectForm>,
     }
     if previous_percentage < percentage {
         let hundred: f64 = e.global(HUNDRED);
-        let new_health = to_float(previous_percentage as f64 / hundred * max as f64);
+        let new_health = (x87_step(previous_percentage as f64) / hundred * max as f64).single();
         let list = engine_core::typed_call!(
             crate::scripts::FAMILY,
             0x005d_43c0,
@@ -3708,7 +3794,7 @@ pub fn time_to_matching_stage(
     let data = e.get(this, BGSDestructibleObjectForm::pData);
     let total_health = e.get(data, DestructibleObjectData::iHealth);
     let mut total = 0.0f32;
-    let mut threshold = to_float((total_health as f64 * percentage as f64) / hundred);
+    let mut threshold = ((x87_step(total_health as f64) * percentage as f64) / hundred).single();
     let mut previous_rate = 0u32;
     let mut index = 0u32;
     loop {
@@ -3723,9 +3809,10 @@ pub fn time_to_matching_stage(
                 break;
             }
             let health = e.get(data, DestructibleObjectData::iHealth);
-            let here = to_float((health as f64 * stage_percentage as f64) / hundred);
-            total =
-                to_float(((threshold as f64 - here as f64) / previous_rate as f64) + total as f64);
+            let here = ((x87_step(health as f64) * stage_percentage as f64) / hundred).single();
+            total = (((x87_step(threshold as f64) - here as f64) / previous_rate as f64)
+                + total as f64)
+                .single();
             threshold = here;
             let explosion = e.get(stage, DestructibleObjectStage::pExplosion);
             if !explosion.is_null() {
@@ -4243,7 +4330,15 @@ pub fn bgs_destructible_object_form_init_item(
         let stage = stage_at(e, data, index);
         let model = e.get(stage, DestructibleObjectStage::pReplacementModel);
         if !model.is_null() {
-            e.call(0x0048_aa80, &args![model, owner]);
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x0048_aa80,
+                crate::forms::texture_swaps::resolve(
+                    e,
+                    crate::word_as(model),
+                    crate::word_as(owner)
+                )
+            );
         }
         index += 1;
     }
@@ -4514,7 +4609,7 @@ pub fn pick_children(
         crate::scripts::run::float_at_c(e, crate::word_as(locals))
     );
     e.mem.free(locals);
-    if radius + distance as f64 > length {
+    if (x87_step(radius) + distance as f64).value() > length {
         let children = e.vcall(node.addr(), 0xc, &[]).u32();
         if children != 0 {
             let count = engine_core::typed_call!(crate::dispatch::FAMILY, 0x0043_b480, crate::dispatch::scene::child_count(e, crate::word_as(children)); registers children).i32();
@@ -4564,13 +4659,13 @@ pub fn make_tri_point(e: &mut Engine, radius: f32, color: Ptr, add_property: boo
     let vertices = super::file_records::component_new_array(e, 12, 6, POINT3_EMPTY_CONSTRUCTOR);
     let scratch = e.mem.alloc(12);
     let square_root_of_two: f64 = e.global(SQUARE_ROOT_OF_TWO);
-    let apex = to_float(radius as f64 * square_root_of_two);
+    let apex = (x87_step(radius as f64) * square_root_of_two).single();
     store_point(e, scratch, vertices, 0.0, 0.0, apex);
     store_point(e, scratch, vertices + 12, -radius, radius, 0.0);
     store_point(e, scratch, vertices + 24, radius, radius, 0.0);
     store_point(e, scratch, vertices + 36, radius, -radius, 0.0);
     store_point(e, scratch, vertices + 48, -radius, -radius, 0.0);
-    let apex_below = to_float(-(radius as f64) * square_root_of_two);
+    let apex_below = (-x87_step(radius as f64) * square_root_of_two).single();
     store_point(e, scratch, vertices + 60, 0.0, 0.0, apex_below);
     e.mem.free(scratch);
     let colors = super::file_records::component_new_array(e, 16, 6, COLOR_ELEMENT_CONSTRUCTOR);
@@ -5326,7 +5421,15 @@ pub fn set_item_values(e: &mut Engine, object: Ptr, value: f32) {
     )
     .addr();
     while item != 0 {
-        e.call(SET_FLOAT_AT_0X10, &args![item, value]);
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x0062_1b20,
+            crate::havok::decal_caster::set_float_at_10(
+                e,
+                crate::word_as(item),
+                crate::word_as(value)
+            )
+        );
         item = engine_core::typed_call!(
             crate::dispatch::FAMILY,
             0x004a_8a90,
@@ -5598,15 +5701,24 @@ pub fn tes_object_weap_init_item(e: &mut Engine, this: Ptr<TesObjectWeap>) {
             Ptr::new(weapon)
         )
     );
-    e.call(MODEL_TEXTURE_SWAP_INIT_ITEM, &args![weapon + MODEL, weapon]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0048_aa80,
+        super::texture_swaps::resolve(e, Ptr::new(weapon + MODEL), Ptr::new(weapon))
+    );
     {
         let arg0 = weapon + REPAIR_ITEM_LIST;
         let arg1 = weapon;
         engine_core::typed_call!(crate::forms::FAMILY, 0x0047_b8e0, crate::forms::file_records::bgs_repair_item_list_init_item(e, crate::word_as(arg0), crate::word_as(arg1)); registers arg0, arg1)
     };
-    e.call(
-        PICKUP_PUTDOWN_SOUNDS_INIT_ITEM,
-        &args![weapon + PICKUP_PUTDOWN_SOUNDS, weapon],
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0047_b6a0,
+        crate::forms::bgspickupputdownsounds::bgs_pickup_putdown_sounds_init_item(
+            e,
+            crate::word_as(weapon + PICKUP_PUTDOWN_SOUNDS),
+            crate::word_as(weapon)
+        )
     );
 
     let id = e.call(GET_PROJECTILE, &args![this, 0u32]).u32();
@@ -5804,7 +5916,11 @@ pub fn tes_object_weap_save(e: &mut Engine, this: Ptr<TesObjectWeap>) {
             crate::word_as(tag(b"MICO"))
         )
     );
-    e.call(SCRIPTABLE_FORM_SAVE, &args![weapon + SCRIPTABLE_FORM]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0048_cca0,
+        crate::forms::record_loaders::save_script(e, crate::word_as(weapon + SCRIPTABLE_FORM))
+    );
     engine_core::typed_call!(
         crate::forms::FAMILY,
         0x0047_bd70,
@@ -6128,7 +6244,10 @@ pub fn normalize_direction(e: &mut Engine, vector: Ptr) {
     let base = vector.addr();
     let (x, y, z) = (e.mem.f32(base), e.mem.f32(base + 4), e.mem.f32(base + 8));
 
-    let squared = to_float(x as f64 * x as f64 + y as f64 * y as f64 + z as f64 * z as f64);
+    let squared = (x87_step(x as f64) * x as f64
+        + x87_step(y as f64) * y as f64
+        + x87_step(z as f64) * z as f64)
+        .single();
     let scale = if squared.to_bits() == 0 {
         0.0f32
     } else {
@@ -6303,7 +6422,7 @@ pub fn tes_weather_load(e: &mut Engine, this: Ptr<TESWeather>, file: Ptr) -> boo
             }
             match chunk {
                 CHUNK_ANAM => {
-                    e.call(WEATHER_LOAD_TEXTURE_CHUNK, &args![base + 0x4c, file]);
+                    engine_core::typed_call!(crate::forms::FAMILY,0x0048_e3d0,crate::forms::record_loaders::load_texture(e,crate::word_as(base + 0x4c),crate::word_as(file)));
                 }
                 CHUNK_IAD_0..=0x4441_4906 => {
                     load_modifier(e, base, file, chunk - CHUNK_IAD_0, word);
@@ -6363,19 +6482,19 @@ pub fn tes_weather_load(e: &mut Engine, this: Ptr<TESWeather>, file: Ptr) -> boo
                     e.vcall(base, 0xe0, &args![file]);
                 }
                 WEATHER_CHUNK_MODL => {
-                    e.call(WEATHER_LOAD_MODEL_CHUNK, &args![base + 0xc8, file]);
+                    engine_core::typed_call!(crate::forms::FAMILY,0x0048_92d0,crate::forms::models::load_model(e,crate::word_as(base + 0xc8),crate::word_as(file)));
                 }
                 CHUNK_BNAM => {
-                    e.call(WEATHER_LOAD_TEXTURE_CHUNK, &args![base + 0x58, file]);
+                    engine_core::typed_call!(crate::forms::FAMILY,0x0048_e3d0,crate::forms::record_loaders::load_texture(e,crate::word_as(base + 0x58),crate::word_as(file)));
                 }
                 WEATHER_CHUNK_CNAM => {
-                    e.call(WEATHER_LOAD_TEXTURE_CHUNK, &args![base + 0x40, file]);
+                    engine_core::typed_call!(crate::forms::FAMILY,0x0048_e3d0,crate::forms::record_loaders::load_texture(e,crate::word_as(base + 0x40),crate::word_as(file)));
                 }
                 WEATHER_CHUNK_DNAM => {
-                    e.call(WEATHER_LOAD_TEXTURE_CHUNK, &args![base + 0x34, file]);
+                    engine_core::typed_call!(crate::forms::FAMILY,0x0048_e3d0,crate::forms::record_loaders::load_texture(e,crate::word_as(base + 0x34),crate::word_as(file)));
                 }
                 WEATHER_CHUNK_ENAM => {
-                    e.call(WEATHER_LOAD_TEXTURE_CHUNK, &args![base + 0x64, file]);
+                    engine_core::typed_call!(crate::forms::FAMILY,0x0048_e3d0,crate::forms::record_loaders::load_texture(e,crate::word_as(base + 0x64),crate::word_as(file)));
                 }
                 WEATHER_CHUNK_FNAM => {
                     let mut count = 6u32;
@@ -6537,10 +6656,11 @@ pub fn tes_weather_save(e: &mut Engine, this: Ptr<TESWeather>) {
         0x0048_55a0,
         crate::forms::tesform::start_form(e, crate::word_as(this))
     );
-    {
-        let parameters = args![Ptr::<()>::new(base.wrapping_add(0x18))];
-        e.inline_helper().call(0x0058_2040, &parameters);
-    };
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0058_2040,
+        crate::forms::image_modifier::save_weather_modifiers(e, Ptr::new(base.wrapping_add(0x18)))
+    );
     let tags = [
         WEATHER_CHUNK_DNAM,
         WEATHER_CHUNK_CNAM,
@@ -6818,8 +6938,20 @@ pub fn compare_weather(e: &mut Engine, this: Ptr<TESWeather>, form: u32) -> bool
     }
     let mut theirs = source.wrapping_add(0x1f8);
     let mut mine = base.wrapping_add(0x1f8);
-    let their_count = e.call(WEATHER_LIST_COUNT, &args![theirs]).u32();
-    if their_count != e.call(WEATHER_LIST_COUNT, &args![mine]).u32() {
+    let their_count = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x005a_e380,
+        crate::ai::vats::vats_get_count(e, crate::word_as(theirs))
+    ))
+    .u32();
+    if their_count
+        != engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x005a_e380,
+            crate::ai::vats::vats_get_count(e, crate::word_as(mine))
+        ))
+        .u32()
+    {
         return true;
     }
     while theirs != 0 && mine != 0 {
@@ -7601,7 +7733,11 @@ pub fn impact_swap_init_item(e: &mut Engine, this: Ptr, form: u32) {
                 index = index.wrapping_add(1);
             }
         });
-        e.call(IMPACT_MAP_REMOVE_ALL, &args![map]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0043_8af0,
+            crate::forms::shared_queries::clear_buckets(e, crate::word_as(map))
+        );
         for index in 0..count {
             let entry = block.wrapping_add(index.wrapping_mul(12));
             let old = resolve_impact_data(e, form, entry + 4, MESSAGE_NO_OLD_DATA);
@@ -7813,8 +7949,16 @@ pub fn tes_race_init_item(e: &mut Engine, this: Ptr) {
             }
         });
     }
-    e.call(0x0048_d400, &args![base + 0x2c, this]);
-    e.call(0x0048_bc30, &args![base + 0x40, this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0048_d400,
+        crate::forms::spell_lists::resolve(e, crate::word_as(base + 0x2c), crate::word_as(this))
+    );
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0048_bc30,
+        crate::forms::reactions::resolve(e, Ptr::new(base + 0x40), this)
+    );
     engine_core::typed_call!(crate::forms::FAMILY, 0x0048_4ab0, crate::forms::tesform::set_flag_8(e, crate::word_as(this), true); words this, 1u32);
 }
 
@@ -8222,8 +8366,20 @@ pub fn compare_races(e: &mut Engine, this: Ptr, other: u32) -> bool {
     for hair in [true, false] {
         let mut node = race_feature_list(e, source, hair);
         let list = race_feature_list(e, this.addr(), hair);
-        let mine = e.call(LIST_COUNT, &args![list]).u32();
-        if mine != e.call(LIST_COUNT, &args![node]).u32() {
+        let mine = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x005a_e380,
+            crate::ai::vats::vats_get_count(e, crate::word_as(list))
+        ))
+        .u32();
+        if mine
+            != engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x005a_e380,
+                crate::ai::vats::vats_get_count(e, crate::word_as(node))
+            ))
+            .u32()
+        {
             return true;
         }
         while node != 0 {
@@ -8837,21 +8993,21 @@ pub fn tes_race_get_body_mod_texture_name(e: &mut Engine, this: Ptr, npc: u32, n
 pub fn dodge_score(e: &mut Engine, style: Ptr, skill: i32, fatigue: f32, attacking: bool) -> f32 {
     let skill_double = skill as f64;
     let speed_mult = engine_core::typed_call!(crate::pathing::FAMILY, 0x006d_6d90, crate::pathing::pathfind_request_fields::crouch_height(e, crate::word_as(style)); registers style).f64();
-    let speed_term = speed_mult * skill_double;
+    let speed_term = (x87_step(speed_mult) * skill_double).value();
     let speed_base = engine_core::typed_call!(crate::ai::FAMILY, 0x0099_e040, crate::ai::fields::combatstate_read_f32_at_bc(e, crate::word_as(style)); registers style).f64();
-    let speed = to_float(speed_base + speed_term);
-    let one_minus_fatigue = 1.0 - fatigue as f64;
+    let speed = (x87_step(speed_base) + speed_term).single();
+    let one_minus_fatigue = (x87_step(1.0) - fatigue as f64).value();
     let fatigue_mult = engine_core::typed_call!(crate::pathing::FAMILY, 0x006d_2c40, crate::pathing::pathfind_accessors::max_distance(e, crate::word_as(style)); registers style).f64();
-    let fatigue_term = fatigue_mult * one_minus_fatigue;
+    let fatigue_term = (x87_step(fatigue_mult) * one_minus_fatigue).value();
     let fatigue_base = engine_core::typed_call!(crate::forms::FAMILY, 0x0048_ee50, crate::forms::component_parts::float_at_b8(e, crate::word_as(style)); registers style).f64();
-    let fatigue_part = to_float(fatigue_base + fatigue_term);
+    let fatigue_part = (x87_step(fatigue_base) + fatigue_term).single();
     let dodge_chance = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::forms::FAMILY,
         0x0064_4a30,
         crate::forms::fields::combatformulas_read_i8_at_58(e, crate::word_as(style))
     ))
     .u8() as i8;
-    let mut score = to_float((dodge_chance as f64 + speed as f64) + fatigue_part as f64);
+    let mut score = ((x87_step(dodge_chance as f64) + speed as f64) + fatigue_part as f64).single();
     let situation_mult = if attacking {
         engine_core::typed_call!(
             crate::forms::FAMILY,
@@ -8865,7 +9021,7 @@ pub fn dodge_score(e: &mut Engine, style: Ptr, skill: i32, fatigue: f32, attacki
             crate::ai::fields::combatstate_read_f32_at_c8(e, crate::word_as(style))
         )
     };
-    score = to_float(score as f64 * x87_quiet(situation_mult) as f64);
+    score = (x87_step(score as f64) * x87_quiet(situation_mult) as f64).single();
     score
 }
 
@@ -8895,7 +9051,7 @@ pub fn combat_formulas_calc_weapon_damage(
         (skill, quality as f32)
     };
     let damage_mult = setting(e, SETTING_DAMAGE_WEAPON_MULT);
-    let weapon_damage = to_float(damage_mult as f64 * quality as f64);
+    let weapon_damage = (x87_step(damage_mult as f64) * quality as f64).single();
 
     let mut attack_bonus = 0.0f32;
     if !item_change.is_null() {
@@ -8926,7 +9082,7 @@ pub fn combat_formulas_calc_weapon_damage(
     if let Some(index) = bonus_index {
         if !owner.is_null() {
             let value = e.vcall(owner.addr(), 0xc, &args![index]).f64();
-            attack_bonus = to_float(value + attack_bonus as f64);
+            attack_bonus = (x87_step(value) + attack_bonus as f64).single();
         }
     }
 
@@ -8950,7 +9106,7 @@ pub fn combat_formulas_calc_weapon_damage(
         };
         let mult = setting(e, SETTING_DAMAGE_ARM_CONDITION_MULT);
         let base = setting(e, SETTING_DAMAGE_ARM_CONDITION_BASE);
-        arm_factor = to_float(base as f64 + mult as f64 * arms as f64);
+        arm_factor = (x87_step(base as f64) + x87_step(mult as f64) * arms as f64).single();
     }
 
     let skill_value = if owner.is_null() {
@@ -8976,12 +9132,12 @@ pub fn combat_formulas_calc_weapon_damage(
         let hundredth: f64 = e.global(ONE_HUNDREDTH_DOUBLE);
         let skill_mult = e.mem.f32(skill_mult_pointer);
         let skill_base = e.mem.f32(skill_base_pointer);
-        skill_factor = to_float(
-            skill_value as f64 * hundredth * skill_mult as f64 * arm_factor as f64
-                + skill_base as f64,
-        );
+        skill_factor =
+            (x87_step(skill_value as f64) * hundredth * skill_mult as f64 * arm_factor as f64
+                + skill_base as f64)
+                .single();
     }
-    let scaled = to_float(skill_factor as f64 * scale as f64);
+    let scaled = (x87_step(skill_factor as f64) * scale as f64).single();
 
     let mut ammo_bonus = 0.0f32;
     if !flag_1c && !weapon.is_null() {
@@ -9033,7 +9189,7 @@ pub fn combat_formulas_calc_weapon_damage(
                         &args![weapon, mod_active as u32, 0u32, actor],
                     )
                     .u8();
-                ammo_bonus = to_float(projectiles as f64 * factor);
+                ammo_bonus = (x87_step(projectiles as f64) * factor).single();
             }
         }
     }
@@ -9060,7 +9216,7 @@ pub fn combat_formulas_calc_weapon_damage(
         ))
         .f32();
         let five_hundredths: f64 = e.global(FIVE_HUNDREDTHS_DOUBLE);
-        perk_mult = to_float(value as f64 * five_hundredths + 1.0);
+        perk_mult = (x87_step(value as f64) * five_hundredths + 1.0).single();
     }
     let mut weapon_mult = 1.0f32;
     if !weapon.is_null()
@@ -9090,12 +9246,11 @@ pub fn combat_formulas_calc_weapon_damage(
         }
     }
 
-    to_float(
-        (((weapon_damage as f64 + ammo_bonus as f64) * scaled as f64 + attack_bonus as f64)
-            * condition_mult as f64)
-            * weapon_mult as f64
-            * perk_mult as f64,
-    )
+    ((((x87_step(weapon_damage as f64) + ammo_bonus as f64) * scaled as f64 + attack_bonus as f64)
+        * condition_mult as f64)
+        * weapon_mult as f64
+        * perk_mult as f64)
+        .single()
 }
 
 // Typed from 00645d00
@@ -9142,7 +9297,7 @@ pub fn combat_formulas_get_weapon_rate_of_fire(
             &args![weapon, mod_active as u32, 0u32, holder],
         )
         .u8();
-    to_float(projectiles as f64 * rate as f64)
+    (x87_step(projectiles as f64) * rate as f64).single()
 }
 
 // Typed from 00645dc0
@@ -9206,7 +9361,7 @@ pub fn combat_formulas_get_weapon_shots_per_second(
             if !sequence.is_null() {
                 let action_time = engine_core::typed_call!(crate::animation::FAMILY, 0x005f_3780, crate::animation::anim_group::time_at(e, crate::word_as(sequence), 1u32); registers sequence, 1u32).f64();
                 let speed = engine_core::typed_call!(crate::cell_refs::FAMILY, 0x004e_4620, crate::cell_refs::records::get_tes_water_form_f_noise_wind_speed1(e, crate::word_as(weapon)); registers weapon).f64();
-                reload_time = to_float(speed * action_time);
+                reload_time = (x87_step(speed) * action_time).single();
             }
         }
     }
@@ -9221,7 +9376,7 @@ pub fn combat_formulas_get_weapon_shots_per_second(
             let parameters = args![weapon, mod_flag_8 != 0];
             e.inline_helper().call(0x0064_6020, &parameters).f32()
         };
-        shots_per_second = to_float(attack_speed as f64 * rate);
+        shots_per_second = (x87_step(attack_speed as f64) * rate).single();
     } else if !animations.is_null() {
         let mut group = engine_core::typed_call!(
             crate::forms::FAMILY,
@@ -9250,7 +9405,7 @@ pub fn combat_formulas_get_weapon_shots_per_second(
                 .call(ANIMATIONS_GET_SEQUENCE, &args![animations, found as u32])
                 .ptr();
             let action_time = engine_core::typed_call!(crate::animation::FAMILY, 0x005f_3780, crate::animation::anim_group::time_at(e, crate::word_as(sequence), 3u32); registers sequence, 3u32).f64();
-            shots_per_second = to_float(1.0 / action_time);
+            shots_per_second = (x87_step(1.0) / action_time).single();
         }
     }
     if use_animations {
@@ -9265,21 +9420,28 @@ pub fn combat_formulas_get_weapon_shots_per_second(
             ) {
                 1
             } else {
-                e.call(WEAPON_GET_CLIP_ROUNDS, &args![weapon, mod_flag_2 as u32])
-                    .i32()
+                engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x004f_e160,
+                    crate::forms::bgsprojectile::tes_object_weap_get_form_clip_rounds(
+                        e,
+                        crate::word_as(weapon),
+                        crate::word_as(mod_flag_2 as u32)
+                    )
+                )
             };
-            let per_clip = to_float(reload_time as f64 / clip as f64);
-            let combined = to_float((1.0 / shots_per_second as f64) + per_clip as f64);
-            shots_per_second = to_float(1.0 / combined as f64);
+            let per_clip = (x87_step(reload_time as f64) / clip as f64).single();
+            let combined = ((x87_step(1.0) / shots_per_second as f64) + per_clip as f64).single();
+            shots_per_second = (x87_step(1.0) / combined as f64).single();
         }
     }
     let speed = engine_core::typed_call!(crate::cell_refs::FAMILY, 0x004e_4620, crate::cell_refs::records::get_tes_water_form_f_noise_wind_speed1(e, crate::word_as(weapon)); registers weapon).f64();
-    let scaled = speed * shots_per_second as f64;
+    let scaled = (x87_step(speed) * shots_per_second as f64).value();
     let attack_speed = {
         let parameters = args![weapon, mod_flag_8 != 0];
         e.inline_helper().call(0x0064_6020, &parameters).f32()
     };
-    to_float(attack_speed as f64 * scaled)
+    (x87_step(attack_speed as f64) * scaled).single()
 }
 
 // Typed from 00646060
@@ -9362,7 +9524,7 @@ pub fn combat_rating(
     };
     let ten: f64 = e.global(TEN_DOUBLE);
     if weapon_class == 3 {
-        figure = to_float(figure as f64 / ten);
+        figure = (x87_step(figure as f64) / ten).single();
     } else if weapon_class == 4 {
         figure = 0.0;
     }
@@ -9396,7 +9558,7 @@ pub fn combat_rating(
                     ))
                     .bool()))
         {
-            figure = to_float(figure as f64 / ten_thousand);
+            figure = (x87_step(figure as f64) / ten_thousand).single();
         }
     }
     figure
@@ -9410,20 +9572,20 @@ pub fn knockdown_test(e: &mut Engine, target: Ptr, amount: i32) -> bool {
     if x87_compare(health as f64, zero) & 0x41 != 0 {
         return false;
     }
-    let remaining = to_float(health as f64 - amount as f64);
+    let remaining = (x87_step(health as f64) - amount as f64).single();
     if x87_compare(remaining as f64, zero) & 0x41 != 0 {
         return false;
     }
     let amount_double = amount as f64;
     let maximum = e.vcall(target.addr(), 0x4, &args![0x10u32]).f64();
-    let fraction = to_float(amount_double / maximum);
-    let percent_of_maximum = to_float(fraction as f64 * hundred);
+    let fraction = (x87_step(amount_double) / maximum).single();
+    let percent_of_maximum = (x87_step(fraction as f64) * hundred).single();
     let base_threshold = setting(e, SETTING_KNOCKDOWN_BASE_HEALTH_THRESHOLD);
     if !parity_even(x87_compare(base_threshold as f64, percent_of_maximum as f64) & 0x05) {
         return true;
     }
-    let fraction = to_float(amount_double / health as f64);
-    let percent_of_health = to_float(fraction as f64 * hundred);
+    let fraction = (x87_step(amount_double) / health as f64).single();
+    let percent_of_health = (x87_step(fraction as f64) * hundred).single();
     let current_threshold = setting(e, SETTING_KNOCKDOWN_CURRENT_HEALTH_THRESHOLD);
     if parity_even(x87_compare(current_threshold as f64, percent_of_health as f64) & 0x05) {
         return false;
@@ -9438,28 +9600,29 @@ pub fn knockdown_test(e: &mut Engine, target: Ptr, amount: i32) -> bool {
         )
     );
     let ten: f64 = e.global(TEN_DOUBLE);
-    let agility_scaled = to_float(agility * ten);
+    let agility_scaled = (x87_step(agility) * ten).single();
     let agil_base_pointer =
         super::components::component_setting_pointer(e, SETTING_KNOCKDOWN_AGIL_BASE);
     let agil_mult_pointer =
         super::components::component_setting_pointer(e, SETTING_KNOCKDOWN_AGIL_MULT);
     let agil_mult = e.mem.f32(agil_mult_pointer);
     let agil_base = e.mem.f32(agil_base_pointer);
-    let resistance = to_float(agil_mult as f64 * agility_scaled as f64 + agil_base as f64);
+    let resistance =
+        (x87_step(agil_mult as f64) * agility_scaled as f64 + agil_base as f64).single();
     let damage_base_pointer =
         super::components::component_setting_pointer(e, SETTING_KNOCKDOWN_DAMAGE_BASE);
     let damage_mult_pointer =
         super::components::component_setting_pointer(e, SETTING_KNOCKDOWN_DAMAGE_MULT);
     let damage_mult = e.mem.f32(damage_mult_pointer);
     let damage_base = e.mem.f32(damage_base_pointer);
-    let force = to_float(amount_double * damage_mult as f64 + damage_base as f64);
-    let mut chance = to_float(force as f64 / resistance as f64);
+    let force = (x87_step(amount_double) * damage_mult as f64 + damage_base as f64).single();
+    let mut chance = (x87_step(force as f64) / resistance as f64).single();
     let chance_limit = setting(e, SETTING_KNOCKDOWN_CHANCE);
     if !parity_even(x87_compare(chance_limit as f64, chance as f64) & 0x41) {
         chance = setting(e, SETTING_KNOCKDOWN_CHANCE);
     }
     let thousand: f64 = e.global(THOUSAND_DOUBLE);
-    chance = to_float(chance as f64 * thousand);
+    chance = (x87_step(chance as f64) * thousand).single();
     let roll = random(e) % 1000;
     let threshold = float_to_int(e, chance as f64);
     (roll as i32) < threshold
@@ -9500,11 +9663,11 @@ pub fn blend_gravity(e: &mut Engine, first: f32, second: f32) -> f32 {
     let mult_pointer = super::components::component_setting_pointer(e, SETTING_ARROW_GRAVITY_MULT);
     let mult = e.mem.f32(mult_pointer);
     let base = e.mem.f32(base_pointer);
-    let gravity = to_float(base as f64 - second_copy as f64 * mult as f64);
-    let strong = first as f64 * gravity as f64;
-    let one_minus_first = 1.0 - first as f64;
+    let gravity = (x87_step(base as f64) - x87_step(second_copy as f64) * mult as f64).single();
+    let strong = (x87_step(first as f64) * gravity as f64).value();
+    let one_minus_first = (x87_step(1.0) - first as f64).value();
     let weak = setting(e, SETTING_ARROW_WEAK_GRAVITY);
-    let mut result = to_float(weak as f64 * one_minus_first + strong);
+    let mut result = (x87_step(weak as f64) * one_minus_first + strong).single();
     let zero: f64 = e.global(ZERO_DOUBLE);
     if !parity_even(x87_compare(result as f64, zero) & 0x05) {
         result = 0.0;
@@ -9540,18 +9703,18 @@ pub fn stance_spread(
     }
     if !flag_18 {
         let standing = setting(e, SETTING_STANDING_SPREAD_PENALTY);
-        spread = to_float(spread as f64 + standing as f64);
+        spread = (x87_step(spread as f64) + standing as f64).single();
     }
     if walking {
         let walking_penalty = setting(e, SETTING_WALKING_SPREAD_PENALTY);
-        spread = to_float(walking_penalty as f64 / perk_factor as f64 + spread as f64);
+        spread = (x87_step(walking_penalty as f64) / perk_factor as f64 + spread as f64).single();
     } else if running {
         let running_penalty = setting(e, SETTING_RUNNING_SPREAD_PENALTY);
-        spread = to_float(running_penalty as f64 / perk_factor as f64 + spread as f64);
+        spread = (x87_step(running_penalty as f64) / perk_factor as f64 + spread as f64).single();
     }
     if !aimed {
         let unaimed = setting(e, SETTING_UNAIMED_SPREAD_PENALTY);
-        spread = to_float(spread as f64 + unaimed as f64);
+        spread = (x87_step(spread as f64) + unaimed as f64).single();
     }
     let owner = actor_value_owner(actor);
     let first_arm = {
@@ -9584,14 +9747,14 @@ pub fn stance_spread(
             } else {
                 setting(e, SETTING_CRIPPLED_ARMS_1H_SPREAD_PENALTY)
             };
-            spread = to_float(spread as f64 + penalty as f64);
+            spread = (x87_step(spread as f64) + penalty as f64).single();
         } else if is_zero(first_arm) || is_zero(second_arm) {
             if e.inline_helper().call(0x0064_6cb0, &args![weapon]).bool() {
                 let penalty = setting(e, SETTING_CRIPPLED_ARM_2H_SPREAD_PENALTY);
-                spread = to_float(spread as f64 + penalty as f64);
+                spread = (x87_step(spread as f64) + penalty as f64).single();
             } else if is_zero(second_arm) {
                 let penalty = setting(e, SETTING_CRIPPLED_ARM_1H_SPREAD_PENALTY);
-                spread = to_float(spread as f64 + penalty as f64);
+                spread = (x87_step(spread as f64) + penalty as f64).single();
             }
         }
     }
@@ -9617,7 +9780,7 @@ pub fn stance_spread(
         crate::facegen::ninode::grouping(e, crate::word_as(weapon))
     );
     let strength_penalty = typed_call!(crate::forms::FAMILY, 0x0064_7810, crate::forms::impact_records::strength_penalty(e, weapon_value, strength, perk_term); inline);
-    spread = to_float(spread as f64 + strength_penalty as f64);
+    spread = (x87_step(spread as f64) + strength_penalty as f64).single();
     let skill = if weapon.is_null() {
         0x2d
     } else {
@@ -9642,11 +9805,12 @@ pub fn stance_spread(
     )
     .addr();
     let skill_penalty = typed_call!(crate::forms::FAMILY, 0x0064_7870, crate::forms::impact_records::skill_penalty(e, weapon_skill_requirement, skill_truncated, 0); inline);
-    spread = to_float(spread as f64 + skill_penalty as f64);
+    spread = (x87_step(spread as f64) + skill_penalty as f64).single();
     let wobble = setting(e, SETTING_WOBBLE_TO_SKILL_CONVERSION);
     let hundredth: f64 = e.global(ONE_HUNDREDTH_DOUBLE);
-    let skill_scale = to_float(1.0 - skill_float as f64 * wobble as f64 * hundredth);
-    spread = to_float(spread as f64 * skill_scale as f64);
+    let skill_scale =
+        (x87_step(1.0) - x87_step(skill_float as f64) * wobble as f64 * hundredth).single();
+    spread = (x87_step(spread as f64) * skill_scale as f64).single();
     let minimum = setting(e, SETTING_MIN_GUN_SPREAD_VALUE);
     if x87_compare(minimum as f64, spread as f64) & 0x41 == 0 {
         spread = setting(e, SETTING_MIN_GUN_SPREAD_VALUE);
@@ -9659,7 +9823,7 @@ pub fn condition_multiplier(e: &mut Engine, condition: f32) -> f32 {
     let threshold: f64 = e.global(HALF_DOUBLE);
     if x87_compare(condition as f64, threshold) & 0x41 != 0 {
         let one: f64 = e.global(ONE_DOUBLE);
-        to_float(1.0 - (threshold - condition as f64) * one)
+        (x87_step(1.0) - (x87_step(threshold) - condition as f64) * one).single()
     } else {
         1.0
     }
@@ -9693,12 +9857,12 @@ pub fn owner_value_fraction(e: &mut Engine, owner: Ptr, weapon: Ptr) -> f32 {
     } else {
         e.vcall(owner.addr(), 0xc, &args![0xeu32]).f32()
     };
-    let mut result = to_float(value as f64 / divisor as f64);
+    let mut result = (x87_step(value as f64) / divisor as f64).single();
     if !weapon.is_null() {
         let factor = engine_core::typed_call!(crate::ai::FAMILY, 0x008d_1eb0, crate::ai::character::equipped_weight(e, crate::word_as(weapon)); registers weapon).f64();
         if x87_compare(factor, zero) & 0x01 == 0 {
             let factor = engine_core::typed_call!(crate::ai::FAMILY, 0x008d_1eb0, crate::ai::character::equipped_weight(e, crate::word_as(weapon)); registers weapon).f64();
-            result = to_float(factor * result as f64);
+            result = (x87_step(factor) * result as f64).single();
         }
     }
     result
@@ -9749,7 +9913,7 @@ pub fn strength_penalty(e: &mut Engine, required: u32, strength: u32, bonus: u32
         e.mem.i32(slot.addr())
     });
     let penalty = setting(e, SETTING_WEAP_STRENGTH_REQ_PENALTY);
-    to_float(penalty as f64 * clamped as f64)
+    (x87_step(penalty as f64) * clamped as f64).single()
 }
 
 // Typed from 00647870
@@ -9759,7 +9923,7 @@ pub fn skill_penalty(e: &mut Engine, required: u32, skill: u32, bonus: u32) -> f
         let shortfall = required.wrapping_sub(skill).wrapping_sub(bonus);
         let shortfall_float = to_float(shortfall as f64);
         let ten: f64 = e.global(TEN_DOUBLE);
-        let tenths = to_float(shortfall_float as f64 / ten);
+        let tenths = (x87_step(shortfall_float as f64) / ten).single();
         let rounded = engine_core::typed_call!(
             crate::forms::FAMILY,
             0x0047_6b20,
@@ -9782,16 +9946,16 @@ pub fn skill_penalty(e: &mut Engine, required: u32, skill: u32, bonus: u32) -> f
         });
     }
     let penalty = setting(e, SETTING_WEAP_STRENGTH_REQ_PENALTY);
-    to_float(penalty as f64 * steps as f64)
+    (x87_step(penalty as f64) * steps as f64).single()
 }
 
 // Typed from 00647920
 pub fn combat_formulas_calc_explosion_power(_e: &mut Engine, first: f32, second: f32) -> f32 {
     let mut power = 0.0f32;
     if !parity_even(x87_compare(second as f64, first as f64) & 0x41) {
-        power = to_float(second as f64 / first as f64);
-        power = to_float(power as f64 * power as f64);
-        power = to_float(1.0 - power as f64);
+        power = (x87_step(second as f64) / first as f64).single();
+        power = (x87_step(power as f64) * power as f64).single();
+        power = (x87_step(1.0) - power as f64).single();
     }
     power
 }

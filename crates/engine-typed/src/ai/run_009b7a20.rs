@@ -139,8 +139,6 @@ pub fn flag_test(e: &mut Engine, this: Ptr) -> u32 {
 
 /// The object `0044ddc0` is called on (`011f2250`).
 const STATE_OWNER: u32 = 0x011f_2250;
-/// `004fdf60` (`thiscall`, no stack word; unit `fallout shared/bgsprojectile`).
-const FIRST_TEST: u32 = 0x004f_df60;
 /// `0.0` (`double`) the amount is compared with.
 const ZERO_DOUBLE: u32 = 0x0101_2060;
 
@@ -161,7 +159,12 @@ pub fn set_nine_flags(e: &mut Engine, this: Ptr) {
         0x0041_81e0,
         crate::extra_data::access::save_form(e, crate::word_as(this))
     );
-    let first = e.call(FIRST_TEST, &args![object]).u8();
+    let first = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004f_df60,
+        crate::forms::bgsprojectile::fn_004fdf60(e, crate::word_as(object))
+    ))
+    .u8();
     let second = if in_state_four {
         0u8
     } else {

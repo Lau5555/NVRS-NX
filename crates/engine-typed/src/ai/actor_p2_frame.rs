@@ -67,7 +67,6 @@ const PROCESS_SLOT_LEVEL_STATE: u32 = 0x610;
 /// reference's disable, whether the reference persists, the delete test, the save game's form
 /// unload and the two globals those take.
 const DESIRED_PROCESS_LEVEL: u32 = 0x0093_34b0;
-const REFERENCE_DISABLE: u32 = 0x0057_4400;
 const MANAGER: u32 = 0x011d_e45c;
 const SAVE_LOAD_GAME: u32 = 0x011d_df38;
 
@@ -76,7 +75,6 @@ const ANIMATION_SIZE: u32 = 0x13c;
 const INIT_ANIMATION: u32 = 0x0048_ffd0;
 const LOG_MESSAGE: u32 = 0x005b_5e40;
 const BAD_INIT_ANIMATION_FORMAT: u32 = 0x0108_4840;
-const FOLDER_OF: u32 = 0x0071_7e50;
 
 /// The pick count override's byte.
 const PICK_COUNT_OVERRIDE: u32 = 0x0126_77a3;
@@ -86,11 +84,9 @@ const PICK_COUNT_OVERRIDE: u32 = 0x0126_77a3;
 /// the extra data list, the cell's reference update, the collision object search and the rigid
 /// body's activity test.
 const SKIP_SET_POSITION: u32 = 0x011e_0550;
-const MAKE_ROTATION: u32 = 0x004a_0c90;
 const MAKE_X_ROTATION: u32 = 0x0052_4ac0;
 const MAKE_Y_ROTATION: u32 = 0x0043_f850;
 const MULTIPLY_BY_RACE: u32 = 0x0056_fac0;
-const CELL_UPDATE_REFERENCE: u32 = 0x0054_a070;
 
 /// The actor's destructor (slot 0x10 with 1), after the exe's test of the pointer.
 fn destroy(e: &mut Engine, actor: u32) {
@@ -131,7 +127,14 @@ pub fn change_process_level(e: &mut Engine, this: Ptr) -> bool {
             }
             let process = process_of(e, actor);
             if e.vcall(process, PROCESS_SLOT_LEVEL_STATE, &[]).u32() == 5 {
-                e.call(REFERENCE_DISABLE, &args![this]);
+                engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0057_4400,
+                    crate::cell_refs::object_refr_p4::tes_object_refr_disable(
+                        e,
+                        crate::word_as(this)
+                    )
+                );
                 return false;
             }
         }
@@ -409,7 +412,11 @@ pub fn reset_loaded_animations(e: &mut Engine, this: Ptr) {
             .addr();
             if slash != 0 {
                 e.mem.set_u8(slash, 0);
-                let folder = e.call(FOLDER_OF, &args![files]).u32();
+                let folder = engine_core::typed_call!(
+                    engine_core::typed::shared::FAMILY,
+                    0x0071_7e50,
+                    engine_core::typed::shared::address_plus_4(e, files)
+                );
                 typed_call!(
                     crate::animation::FAMILY,
                     0x0049_0330,
@@ -608,7 +615,15 @@ pub fn update_3d_position(e: &mut Engine, this: Ptr) {
             );
         }
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, rotation));
-        e.call(MAKE_ROTATION, &args![rotation, heading]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_0c90,
+            crate::cell_refs::bgsdecalmanager::fn_004a0c90(
+                e,
+                crate::word_as(rotation),
+                crate::word_as(heading)
+            )
+        );
         if controller != 0 {
             typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, second));
             for make in [MAKE_X_ROTATION, MAKE_Y_ROTATION] {
@@ -712,7 +727,17 @@ pub fn update_3d_position(e: &mut Engine, this: Ptr) {
         0x008d_6f30,
         ai_queries::queries::word_at_40(e, actor)
     );
-    e.call(CELL_UPDATE_REFERENCE, &args![cell, this, 1u32, dismembered]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0054_a070,
+        crate::cell_refs::cell_updates::fn_0054a070(
+            e,
+            crate::word_as(cell),
+            crate::word_as(this),
+            crate::word_as(1u32),
+            crate::word_as(dismembered)
+        )
+    );
     if typed_call!(
         game_update::FAMILY,
         0x0049_38e0,

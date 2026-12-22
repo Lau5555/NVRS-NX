@@ -6,9 +6,10 @@
 use super::layout::{NavMesh, NavMeshTriangle};
 use super::{copy_point, double_global, float, float_global, navmesh, real, FAMILY, FLOAT_MAX};
 use crate::culling::layout::NiPoint3;
-use crate::native::{float_precision, to_float, Real};
+use crate::native::{float_precision, Real};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::{args, typed_call, Engine};
 
 /// The doubles 64 and 180 the closest-edge search takes the point's z window from (`010240c0`,
@@ -92,12 +93,12 @@ pub fn fn_00697010(
     // `FLD point.z; FSUB/FADD m64; FSTP`: one operation against one of the exe's doubles, so the
     // result taken as a double and rounded once is the exe's float on every thread.
     let (mut low, mut high) = (
-        to_float(f64::from(point_z) - double_global(e, SIXTY_FOUR)),
-        to_float(f64::from(point_z) + double_global(e, ONE_EIGHTY)),
+        (x87_step(f64::from(point_z)) - double_global(e, SIXTY_FOUR)).single(),
+        (x87_step(f64::from(point_z)) + double_global(e, ONE_EIGHTY)).single(),
     );
     if flip {
-        low = to_float(f64::from(point_z) - double_global(e, ONE_EIGHTY));
-        high = to_float(f64::from(point_z) + double_global(e, SIXTY_FOUR));
+        low = (x87_step(f64::from(point_z)) - double_global(e, ONE_EIGHTY)).single();
+        high = (x87_step(f64::from(point_z)) + double_global(e, SIXTY_FOUR)).single();
     }
     let half = float_global(e, HALF);
     let count = array_size(e, this.at(NavMesh::triangles).cast());
@@ -164,7 +165,8 @@ pub fn fn_00697010(
                     total_squared <= radius_squared - vertical_squared
                 } else {
                     f64::from(total_squared)
-                        <= f64::from(radius_squared) - f64::from(vertical_squared)
+                        <= (x87_step(f64::from(radius_squared)) - f64::from(vertical_squared))
+                            .value()
                 };
                 if best > planar && ((high > midpoint_z && low < midpoint_z) || within) {
                     best_triangle = triangle as u16;
@@ -569,7 +571,9 @@ pub fn fn_00697c10(
             let remaining = if float_precision() {
                 radius * radius - x * x
             } else {
-                to_float(f64::from(radius) * f64::from(radius) - f64::from(x) * f64::from(x))
+                (x87_step(f64::from(radius)) * f64::from(radius)
+                    - x87_step(f64::from(x)) * f64::from(x))
+                .single()
             };
             let half_chord = typed_call!(FAMILY, 0x0040_19b0, super::point::root(e, remaining));
             let y = typed_call!(

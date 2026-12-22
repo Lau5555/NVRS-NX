@@ -54,6 +54,7 @@
 use super::tesobjectcell::*;
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 // ---------------------------------------------------------------------------
 // Callees outside this file, by exe address.
@@ -1099,9 +1100,9 @@ pub fn fn_005535f0(e: &mut Engine, this: Ptr<TESObjectCELL>) {
                 }
                 let half: f64 = e.global(HALF_CELL_SIZE);
                 e.mem
-                    .set_f32(at + 0x24, ((cell_x << 12) as f64 + half) as f32);
+                    .set_f32(at + 0x24, (x87_step((cell_x << 12) as f64) + half).single());
                 e.mem
-                    .set_f32(at + 0x28, ((cell_y << 12) as f64 + half) as f32);
+                    .set_f32(at + 0x28, (x87_step((cell_y << 12) as f64) + half).single());
                 e.mem.set_f32(at + 0x2c, 0.0);
                 e.call(
                     WORLD_ADD_TERRAIN,
@@ -1246,7 +1247,7 @@ fn update_reference_sound(e: &mut Engine, reference: Ptr) {
     }
     let chance = e.call(0x0055_3b60, &args![form]).u8() as i8 as i32;
     let divisor: f64 = e.global(SOUND_CHANCE_DIVISOR);
-    let chance = (chance as f64 / divisor) as f32;
+    let chance = (x87_step(chance as f64) / divisor).single();
     if !e.call(SOUND_CHANCE_TEST, &args![chance]).bool() {
         return;
     }
@@ -3693,14 +3694,14 @@ pub fn fn_00558330(e: &mut Engine, cell: Ptr, position: Ptr, config: Ptr) -> boo
         for _ in 0..3 {
             typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, x_rotation));
             let factor: f64 = e.global(DEGREES_TO_RADIANS);
-            let angle = (f64::from(x_degrees) * factor) as f32;
+            let angle = (x87_step(f64::from(x_degrees)) * factor).single();
             e.call(MAKE_X_ROTATION, &args![x_rotation, angle]);
             x_degrees -= 0x2d;
             let mut z_degrees = 0i32;
             for _ in 0..8 {
                 typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, z_rotation));
                 let factor: f64 = e.global(DEGREES_TO_RADIANS);
-                let angle = (f64::from(z_degrees) * factor) as f32;
+                let angle = (x87_step(f64::from(z_degrees)) * factor).single();
                 e.call(ROTATION_MATRIX_BUILD, &args![z_rotation, angle]);
                 z_degrees += 0x2d;
                 e.call(MATRIX_PRODUCT, &args![z_rotation, product, x_rotation]);
@@ -3940,7 +3941,8 @@ pub fn tes_object_cell_render_test_cell(e: &mut Engine, cell: Ptr, config: Ptr, 
                                 typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, slot));
                             nav_mesh_get_center(e, Ptr::new(mesh), centre, triangle as u16);
                             let lift: f64 = e.global(TRIANGLE_LIFT);
-                            let height = (f64::from(e.mem.f32(centre.addr() + 8)) + lift) as f32;
+                            let height =
+                                (x87_step(f64::from(e.mem.f32(centre.addr() + 8))) + lift).single();
                             e.mem.set_f32(centre.addr() + 8, height);
                             if !e
                                 .call(0x00558330, &engine_core::args![cell, centre, config])
@@ -4118,7 +4120,9 @@ pub fn tes_object_cell_save_render_failure_data(e: &mut Engine, record: Ptr) {
             &args![record.addr() + 0x28, angles, angles + 4, angles + 8],
         );
         let degrees: f64 = e.global(RADIANS_TO_DEGREES);
-        let angle = |e: &Engine, index: u32| f64::from(e.mem.f32(angles + 4 * index)) * degrees;
+        let angle = |e: &Engine, index: u32| {
+            (x87_step(f64::from(e.mem.f32(angles + 4 * index))) * degrees).value()
+        };
         let position = |e: &Engine, offset: u32| f64::from(e.mem.f32(record.addr() + offset));
         let form_id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, cell));
         let mut words: Vec<u32> = vec![line, PATH_BUFFER_SIZE, LINE_FORMAT, form_id];

@@ -21,6 +21,7 @@ use super::conditions::trace_result;
 use engine_core::abi::RetVal;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::{args, typed_call, Engine};
 
 // ---- Exe data, globals and virtual slots ------------------------------------------------
@@ -51,8 +52,6 @@ const VSLOT_IS_MOBILE_OBJECT: u32 = 0xfc;
 const FORM_TYPE_SPEAKER_SOURCE: u32 = 0x16;
 /// The form type `GetArmorRatingUpper` requires of the worn item's form.
 const FORM_TYPE_ARMOR: u32 = 0x18;
-/// The name of a reference (`this` the reference).
-const REF_GET_NAME: u32 = 0x0055_d520;
 
 /// The table of pointers `fn_005a3370` indexes; the value is at `+4` of the entry.
 const MISC_STAT_TABLE: u32 = 0x011c_6d50;
@@ -164,7 +163,11 @@ pub fn script_get_offers_service_condition_function(
     }
     // "%s is not offering services" / "%s  is offering services"
     if let Some(format) = trace_choice(e, result, 0x0103_5c10, 0x0103_5c2c) {
-        let name = e.call(REF_GET_NAME, &args![actor]).u32();
+        let name = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_d520,
+            crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(actor))
+        );
         e.call(DEBUG_PRINT, &args![format, name]);
     }
     true
@@ -612,7 +615,11 @@ pub fn script_is_actor_evil_condition_function(
         }
         // "%s  is not evil " / "%s  is evil "
         if let Some(format) = trace_choice(e, result, 0x0103_5db0, 0x0103_5dc4) {
-            let name = e.call(REF_GET_NAME, &args![actor]).u32();
+            let name = engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0055_d520,
+                crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(actor))
+            );
             e.call(DEBUG_PRINT, &args![format, name]);
         }
     }
@@ -640,7 +647,11 @@ pub fn script_is_actor_victim_condition_function(
         }
         // "%s  is not a crime victim " / "%s  crime victim "
         if let Some(format) = trace_choice(e, result, 0x0103_5dd4, 0x0103_5df0) {
-            let name = e.call(REF_GET_NAME, &args![actor]).u32();
+            let name = engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0055_d520,
+                crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(actor))
+            );
             e.call(DEBUG_PRINT, &args![format, name]);
         }
     }
@@ -957,7 +968,11 @@ pub fn fn_005a3a30(
                 0x0086_7e30,
                 crate::dispatch::misc_018::fn_00867e30(e, crate::word_as(CALENDAR))
             );
-            set_result(e, result, (whole as f32) as f64 - value as f64);
+            set_result(
+                e,
+                result,
+                (x87_step((whole as f32) as f64) - value as f64).value(),
+            );
         }
     }
     true

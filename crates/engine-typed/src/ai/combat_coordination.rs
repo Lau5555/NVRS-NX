@@ -10,6 +10,7 @@ use crate::ai::combat_roster::copy_point;
 use crate::native::to_float;
 use engine_core::prelude::*;
 use engine_core::types::{BSSimpleArray, NiPoint3};
+use engine_core::x87::x87_step;
 use std::cmp::Ordering;
 
 fn timer_milliseconds(seconds: f64, thousand: f64) -> u32 {
@@ -17,10 +18,13 @@ fn timer_milliseconds(seconds: f64, thousand: f64) -> u32 {
     let [lo, mid_low, mid_high, hi, ..] = engine_core::x87::fistp_chop64(scaled).to_le_bytes();
     u32::from_le_bytes([lo, mid_low, mid_high, hi])
 }
-layout! {pub struct CombatTimer: 0x8 {
-
+layout! {
+/// `CombatTimer` (Xbox PDB, `LowProcess::fCombatDelayTimer`): the time
+/// the timer was started and its delay.
+pub struct CombatTimer: 0x8 {
+    /// The game time at the start.
     0x00 fStartTime: f32,
-
+    /// The delay.
     0x04 fDelay: f32,
 }}
 layout! {
@@ -234,206 +238,203 @@ layout! {
     }
 }
 layout! {
-
+    /// `CombatState` (Xbox PDB), 0x22c bytes; PC offsets as in the PDB.
     pub struct CombatState: 0x22c {
-
+        /// `bBlocking` (Xbox PDB).
         0x000 bBlocking: bool,
-
+        /// `iLocationUnreachable` (Xbox PDB).
         0x004 iLocationUnreachable: i32,
-
+        /// `fThreatRatio` (Xbox PDB).
         0x008 fThreatRatio: f32,
-
+        /// `pCombatWeapons` (Xbox PDB): six `TESObjectWEAP*`.
         0x00c pCombatWeapons: u32,
-
-
+        /// `EmbeddedWeaponsArray` (Xbox PDB):
+        /// `BSSimpleArray<TESObjectWEAP *, 1024>`.
         0x024 EmbeddedWeaponsArray: Inline<BSSimpleArray>,
-
+        /// `pCurrentEmbeddedWeapon` (Xbox PDB).
         0x034 pCurrentEmbeddedWeapon: u32,
-
+        /// `iHasCombatWeapon` (Xbox PDB): one bit per weapon type.
         0x038 iHasCombatWeapon: u32,
-
+        /// `fCombatWeaponsDPS` (Xbox PDB): seven floats.
         0x03c fCombatWeaponsDPS: f32,
-
+        /// The seventh entry of `fCombatWeaponsDPS` (+0x54).
         0x054 fUnarmedDPS: f32,
-
+        /// `fMaxCombatWeaponDPS` (Xbox PDB).
         0x058 fMaxCombatWeaponDPS: f32,
-
+        /// `fMaxRangedWeaponDPS` (Xbox PDB).
         0x05c fMaxRangedWeaponDPS: f32,
-
+        /// `fMaxModifiedCombatWeaponDPS` (Xbox PDB).
         0x060 fMaxModifiedCombatWeaponDPS: f32,
-
+        /// `fDisarmedDPS` (Xbox PDB).
         0x064 fDisarmedDPS: f32,
-
+        /// `fBetterWeaponOutOfRangeDistance` (Xbox PDB).
         0x068 fBetterWeaponOutOfRangeDistance: f32,
-
+        /// `iTargetDetectionLevel` (Xbox PDB).
         0x06c iTargetDetectionLevel: i32,
-
+        /// `bTargetLineOfSight` (Xbox PDB).
         0x070 bTargetLineOfSight: u8,
-
+        /// `bTarget360LineOfSight` (Xbox PDB).
         0x071 bTarget360LineOfSight: u8,
-
+        /// `bTargetBlocked` (Xbox PDB).
         0x072 bTargetBlocked: u8,
-
+        /// `cTargetFlushed` (Xbox PDB).
         0x073 cTargetFlushed: i8,
-
+        /// `bTargetSpaceDifferent` (Xbox PDB).
         0x074 bTargetSpaceDifferent: u8,
-
+        /// `bHasHandToHandEquip` (Xbox PDB).
         0x075 bHasHandToHandEquip: u8,
-
+        /// `bGrenadeThrowHighArc` (Xbox PDB).
         0x076 bGrenadeThrowHighArc: u8,
-
+        /// `bInventoryDirty` (Xbox PDB).
         0x077 bInventoryDirty: u8,
-
+        /// `pExplosiveProjectileBlocked` (Xbox PDB): `BGSExplosion*`.
         0x078 pExplosiveProjectileBlocked: u32,
-
+        /// `eTargetSegmentInView` (Xbox PDB).
         0x07c eTargetSegmentInView: u32,
-
+        /// `fThreatScore` (Xbox PDB).
         0x080 fThreatScore: f32,
-
+        /// `LastSeenTargetLocation` (Xbox PDB): an `NiPoint3`.
         0x084 LastSeenTargetLocation: Inline<NiPoint3>,
-
+        /// `iCombatPermissions` (Xbox PDB).
         0x090 iCombatPermissions: u32,
-
+        /// `fLastTargetDetectedTimeStamp` (Xbox PDB): a `CombatTimeStamp`.
         0x094 fLastTargetDetectedTimeStamp: u32,
-
+        /// `fLastTarget360LineOfSightTimeStamp` (Xbox PDB).
         0x098 fLastTarget360LineOfSightTimeStamp: u32,
-
+        /// `fLastAttackTimeStamp` (Xbox PDB).
         0x09c fLastAttackTimeStamp: u32,
-
+        /// `fLastDamagedByAttackerTimeStamp` (Xbox PDB).
         0x0a0 fLastDamagedByAttackerTimeStamp: u32,
-
+        /// `fFiringStartedTimeStamp` (Xbox PDB).
         0x0a4 fFiringStartedTimeStamp: u32,
-
+        /// `AttackDialogueTimer` (Xbox PDB): a `CombatTimer`.
         0x0a8 AttackDialogueTimer: Inline<CombatTimer>,
-
+        /// `fThreatsConsideredTimeStamp` (Xbox PDB).
         0x0c0 fThreatsConsideredTimeStamp: u32,
-
+        /// `pLocationTarget` (Xbox PDB): `CombatLocationTarget*`.
         0x0c4 pLocationTarget: u32,
-
+        /// `cStartingConfidence` (Xbox PDB).
         0x0c8 cStartingConfidence: u8,
-
+        /// `cCurrentConfidence` (Xbox PDB).
         0x0c9 cCurrentConfidence: u8,
-
+        /// `fConfidenceModifier` (Xbox PDB).
         0x0cc fConfidenceModifier: f32,
-
+        /// `fCombatStrength` (Xbox PDB).
         0x0d0 fCombatStrength: f32,
-
+        /// `fDamagePerSecond` (Xbox PDB).
         0x0d4 fDamagePerSecond: f32,
-
+        /// `cFleeState` (Xbox PDB).
         0x0d8 cFleeState: u8,
-
+        /// `iLastFleeDoor` (Xbox PDB).
         0x0dc iLastFleeDoor: u32,
-
+        /// `fLastFleeDoorTimeStamp` (Xbox PDB).
         0x0e0 fLastFleeDoorTimeStamp: u32,
-
+        /// `pCoverLocation` (Xbox PDB): `CombatCoverLocation*`.
         0x0e4 pCoverLocation: u32,
-
+        /// `pSecondaryCoverLocation` (Xbox PDB).
         0x0e8 pSecondaryCoverLocation: u32,
-
+        /// `CoverSearchInfo` (Xbox PDB): a `CombatCoverSearchInfo`.
         0x0ec CoverSearchInfo: Inline<CombatCoverSearchInfo>,
-
+        /// `SecondaryCoverSearchInfo` (Xbox PDB).
         0x128 SecondaryCoverSearchInfo: Inline<CombatCoverSearchInfo>,
-
+        /// `UnreachableCoverLocations` (Xbox PDB).
         0x164 UnreachableCoverLocations: Inline<BSSimpleArray>,
-
+        /// `UnreachableLocations` (Xbox PDB).
         0x174 UnreachableLocations: Inline<BSSimpleArray>,
-
+        /// `fLastDodgeSearch` (Xbox PDB).
         0x184 fLastDodgeSearch: u32,
-
+        /// `cLastDodgeDirection` (Xbox PDB).
         0x188 cLastDodgeDirection: u8,
-
+        /// `pCombatLocation` (Xbox PDB): `CombatLocation*`.
         0x18c pCombatLocation: u32,
-
+        /// `pCombatItems` (Xbox PDB): five `CombatItem*`.
         0x190 pCombatItems: u32,
-
+        /// `pUsableCombatItems` (Xbox PDB): two `TESBoundObject*`.
         0x1a4 pUsableCombatItems: u32,
-
+        /// `UsableCombatItemTimers` (Xbox PDB): two `CombatTimer`s.
         0x1ac UsableCombatItemTimers: Inline<CombatTimer>,
-
+        /// `iHasCombatItem` (Xbox PDB).
         0x1bc iHasCombatItem: u32,
-
+        /// `pLastTarget` (Xbox PDB): `Actor*`.
         0x1c0 pLastTarget: u32,
-
+        /// `pCombatController` (Xbox PDB).
         0x1c4 pCombatController: u32,
-
+        /// `bInitializing` (Xbox PDB).
         0x1c8 bInitializing: u8,
-
+        /// `TargetUnreachableTimer` (Xbox PDB).
         0x1cc TargetUnreachableTimer: Inline<CombatTimer>,
-
+        /// `FindBetterWeaponTimer` (Xbox PDB).
         0x1d4 FindBetterWeaponTimer: Inline<CombatTimer>,
-
+        /// `ExplosiveProjectileBlockedTimer` (Xbox PDB).
         0x1dc ExplosiveProjectileBlockedTimer: Inline<CombatTimer>,
-
+        /// `CombatPermissionsTimer5sec` (Xbox PDB).
         0x1e4 CombatPermissionsTimer5sec: Inline<CombatTimer>,
-
+        /// `CombatPermissionsTimer10sec` (Xbox PDB).
         0x1ec CombatPermissionsTimer10sec: Inline<CombatTimer>,
-
+        /// `GuardSneakTimer` (Xbox PDB).
         0x1f4 GuardSneakTimer: Inline<CombatTimer>,
-
+        /// `DynamicCoverLostTimer` (Xbox PDB).
         0x1fc DynamicCoverLostTimer: Inline<CombatTimer>,
-
+        /// `CombatStrengthUpdateTimer` (Xbox PDB).
         0x204 CombatStrengthUpdateTimer: Inline<CombatTimer>,
-
+        /// `ThreatRatioUpdateTimer` (Xbox PDB).
         0x20c ThreatRatioUpdateTimer: Inline<CombatTimer>,
-
+        /// `EmbeddedWeaponUpdateTimer` (Xbox PDB).
         0x214 EmbeddedWeaponUpdateTimer: Inline<CombatTimer>,
-
+        /// `UpdateInventoryTimer` (Xbox PDB).
         0x21c UpdateInventoryTimer: Inline<CombatTimer>,
-
+        /// `spPathCheckQueue` (Xbox PDB): `NiPointer<ActorPathingMessageQueue>`.
         0x224 spPathCheckQueue: u32,
-
+        /// `iQueuedPathCheck` (Xbox PDB).
         0x228 iQueuedPathCheck: i32,
     }
-
-
+    /// `CombatCoverSearchInfo` (Xbox PDB), 0x3c bytes.
     pub struct CombatCoverSearchInfo: 0x3c {
-
+        /// `TargetLocation` (Xbox PDB): an `NiPoint3`.
         0x00 TargetLocation: Inline<NiPoint3>,
-
+        /// `Center` (Xbox PDB): an `NiPoint3`.
         0x0c Center: Inline<NiPoint3>,
-
+        /// `fRadius` (Xbox PDB).
         0x18 fRadius: f32,
-
+        /// `fTimeStamp` (Xbox PDB): a `CombatTimeStamp`.
         0x1c fTimeStamp: u32,
-
-
+        /// `CoverLocations` (Xbox PDB):
+        /// `BSSimpleArray<PathingCoverLocation, 1024>`.
         0x20 CoverLocations: Inline<BSSimpleArray>,
-
+        /// `iPreviousCoverLocationKey` (Xbox PDB).
         0x30 iPreviousCoverLocationKey: u32,
-
+        /// `ePreviousCoverState` (Xbox PDB).
         0x34 ePreviousCoverState: u32,
-
+        /// `bUsedLastSeenLocation` (Xbox PDB).
         0x38 bUsedLastSeenLocation: u8,
     }
-
-
-
+    /// `CombatLocation` (Xbox PDB), 0x20 bytes: a `BGSWorldLocation`
+    /// (point and space) then the reference, type, radius and flags.
     pub struct CombatLocation: 0x20 {
-
+        /// `WorldLoc` (Xbox PDB): a `BGSWorldLocation` (16 bytes).
         0x00 WorldLoc: u32,
-
+        /// `pRef` (Xbox PDB): `TESObjectREFR*`.
         0x10 pRef: u32,
-
+        /// `iLocation` (Xbox PDB).
         0x14 iLocation: i32,
-
+        /// `fRadius` (Xbox PDB).
         0x18 fRadius: f32,
-
+        /// `iFlags` (Xbox PDB).
         0x1c iFlags: u32,
     }
-
-
+    /// `CombatLocationTarget` (Xbox PDB), 0x20 bytes.
     pub struct CombatLocationTarget: 0x20 {
-
+        /// `cType` (Xbox PDB).
         0x00 cType: u8,
-
+        /// `bNearTarget` (Xbox PDB).
         0x01 bNearTarget: u8,
-
+        /// `pRef` (Xbox PDB): `TESObjectREFR*`.
         0x04 pRef: u32,
-
+        /// `WorldLoc` (Xbox PDB): a `BGSWorldLocation` (16 bytes).
         0x08 WorldLoc: u32,
-
+        /// `fMinDistance` (Xbox PDB).
         0x18 fMinDistance: f32,
-
+        /// `fMaxDistance` (Xbox PDB).
         0x1c fMaxDistance: f32,
     }
 }
@@ -617,7 +618,6 @@ const CAST_FROM_FORM: u32 = 0x0118_3028;
 const CAST_TO_REFERENCE: u32 = 0x0118_41cc;
 const CHAIR: u32 = 0x36;
 const CHOICE_SIZE: u32 = 0x10;
-const CHOOSE_STRATEGY: u32 = 0x0099_00f0;
 const CLEANUP_OWNER: u32 = 0x011c_3f2c;
 const CLUSTER_DELAY: u32 = 0x011a_4d30;
 const CLUSTER_DISABLE: u32 = 0x011a_4d34;
@@ -636,14 +636,12 @@ const DEBUG_PRINT: u32 = 0x005b_5e40;
 const DEFAULT_TOTAL_TIME: u32 = 0x0104_e0e8;
 const DELAY_CAP: u32 = 0x0101_712c;
 const DIALOGUE_MANAGER: u32 = 0x011f_1708;
-const DISTANCE_SQUARED: u32 = 0x0052_7a40;
 const ENCOUNTER_ZONE_SWITCH: u32 = 0x011f_1840;
 const EVALUATE_POINT: u32 = 0x80;
 const FADER_MANAGER: u32 = 0x011d_8804;
 const FIND_CLOSEST_POINT_ON_NAVMESH: u32 = 0x006d_6f80;
 const FIVE_DOUBLE: u32 = 0x0102_0998;
 const FLEE_FRAME: u32 = 0x138;
-const FLEE_LIST_COUNT: u32 = 0x005a_e380;
 const FLEE_PACKAGE_VTABLE: u32 = 0x0109_31e4;
 const FLEE_PLAYER: u32 = 0x011d_ea3c;
 const FLEE_POINT: u32 = 0x84;
@@ -654,8 +652,6 @@ const FLEE_TIMER: u32 = 0x90;
 const FLEE_ZERO_POINT: u32 = 0x011f_426c;
 const FOOD: u32 = 0x35;
 const FOUR_DOUBLE: u32 = 0x0101_db80;
-const GET_MARKER_USED: u32 = 0x0056_7f80;
-const GROUP_START_DIALOGUE: u32 = 0x0098_39b0;
 const GUARD_RESPOND: u32 = 0x2c;
 const HALF_FLOAT: u32 = 0x0101_6248;
 const HOURS_PER_DAY: u32 = 0x0103_56d8;
@@ -671,7 +667,6 @@ const LISTS_CRIME_INDEX: u32 = 0x0097_2740;
 const LISTS_FACTION_CHECK: u32 = 0x0097_22e0;
 const LIST_ADD: u32 = 0x005a_e3d0;
 const LIST_CONTAINS: u32 = 0x005f_65d0;
-const LIST_COUNT: u32 = 0x005a_e380;
 const LIST_REMOVE: u32 = 0x0090_5330;
 const LOADED_REFERENCES: u32 = 0x011c_95c8;
 const LOCATION: u32 = 0x10;
@@ -682,7 +677,6 @@ const MARK_KNOWN: u32 = 0x0108_019c;
 const MARK_NONE: u32 = 0x0101_1584;
 const MAX_FLOAT: u32 = 0x0108_d540;
 const MEMBER_AT: u32 = 0x006d_ad90;
-const MEMBER_OF_GROUP: u32 = 0x0098_8790;
 const MINUS_ONE: u32 = 0x0101_2054;
 const MINUS_ONE_DOUBLE: u32 = 0x0101_a6b0;
 const MOVE_MODE_1_WALK_MULT: u32 = 0x0101_6088;
@@ -693,7 +687,6 @@ const NEXT_TIME_TO_SCAN_WORLD: u32 = 0x30;
 const NINETY: u32 = 0x0102_49d8;
 const NINE_TENTHS_DOUBLE: u32 = 0x0106_b9e8;
 const NODE_FORMAT: u32 = 0x0108_dc54;
-const NODE_NEXT: u32 = 0x0062_d990;
 const NODE_SET_ITEM: u32 = 0x0072_6c60;
 const ONE_DOUBLE: u32 = 0x0101_2070;
 const ONE_MILLION_FLOAT: u32 = 0x0108_cb00;
@@ -714,7 +707,6 @@ const PICKUP_SEARCH_OBJECT: u32 = 0x011f_1a60;
 const PICKUP_TARGET_NEAR_DOUBLE: u32 = 0x0108_cb08;
 const PLANNER_TITLE: u32 = 0x0108_dc0c;
 const PLAYER: u32 = 0x011d_ea3c;
-const POINTS_EQUAL: u32 = 0x0043_90c0;
 const DEFAULT_ACTIVITY_POINT: u32 = 0x011f_426c;
 const POOL_NODE_SIZE: u32 = 0x10;
 const POTENTIAL_TARGETS: u32 = 0x20;
@@ -727,9 +719,7 @@ const PROCEDURES_FOR_ACTIVITIES: u32 = 0x011a_5f3c;
 const PROCEDURE_DURATION: u32 = 0x0c;
 const PROCEDURE_WEIGHT: u32 = 0x5c;
 const PROCESS_LISTS: u32 = 0x011e_0e80;
-const REFERENCE_GET_FIRST_FREE_MARKER_INDEX: u32 = 0x0056_82c0;
 const REFERENCE_GET_MODEL_BOUND_SIZE: u32 = 0x0057_1600;
-const REFERENCE_HAS_FREE_MARKER: u32 = 0x0056_8260;
 const REF_FLEE_TO: u32 = 0xa4;
 const RESTORE_AMOUNT: u32 = 0x0101_62c0;
 const SANDBOX_CALENDAR: u32 = 0x011d_e7b8;
@@ -748,8 +738,6 @@ const SCRAP_ALIGNMENT: u32 = 0x010a_2720;
 const SCRAP_ALLOCATE: u32 = 0x00aa_54a0;
 const SEARCH_AREA_MARGIN: u32 = 0x0102_e430;
 const SEARCH_AREA_MOVE_LIMIT: u32 = 0x0101_7a10;
-const SEARCH_LOCATION_AT: u32 = 0x0098_8770;
-const SEARCH_LOCATION_COUNT: u32 = 0x0098_8750;
 const SEARCH_LOCATION_ELEMENT: u32 = 0x0098_ebc0;
 const SEND_MESSAGE: u32 = 0x00fd_f28c;
 const NEARBY_DETECTION_SETTING: u32 = 0x011c_cf94;
@@ -861,7 +849,11 @@ fn actor_count(e: &mut Engine) -> u32 {
 }
 
 fn actor_list(e: &mut Engine) -> u32 {
-    e.call(0x0071_7e50, &args![TASKS_PROCESS_LISTS]).u32()
+    engine_core::typed_call!(
+        engine_core::typed::shared::FAMILY,
+        0x0071_7e50,
+        engine_core::typed::shared::address_plus_4(e, TASKS_PROCESS_LISTS)
+    )
 }
 
 fn add_choice(e: &mut Engine, data: u32, target: u32, procedure: u32) {
@@ -981,9 +973,12 @@ fn centre_from_locations(e: &mut Engine, this: Ptr<CombatGroup>, locations: u32,
     let focal_field = this.byte_add(CombatGroup::SEARCH_FOCAL_POINT);
     let mut best_score = -e.global::<f32>(MAX_FLOAT);
     if locations <= 1 {
-        let location = e
-            .call(SEARCH_LOCATION_AT, &args![this, 0u32])
-            .ptr::<CombatSearchLocation>();
+        let location = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0098_8770,
+            crate::ai::run_00988750::fn_00988770(e, crate::word_as(this), crate::word_as(0u32))
+        ))
+        .ptr::<CombatSearchLocation>();
         let _ = {
             let parameters = args![location];
             e.inline_helper().call(0x0098_5bb0, &parameters).f32()
@@ -1001,9 +996,12 @@ fn centre_from_locations(e: &mut Engine, this: Ptr<CombatGroup>, locations: u32,
     }
     let mut best_index = 0u32;
     for index in 0..locations {
-        let location = e
-            .call(SEARCH_LOCATION_AT, &args![this, index])
-            .ptr::<CombatSearchLocation>();
+        let location = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0098_8770,
+            crate::ai::run_00988750::fn_00988770(e, crate::word_as(this), crate::word_as(index))
+        ))
+        .ptr::<CombatSearchLocation>();
         let score = {
             let parameters = args![location];
             e.inline_helper().call(0x0098_5bb0, &parameters).f32()
@@ -1013,9 +1011,12 @@ fn centre_from_locations(e: &mut Engine, this: Ptr<CombatGroup>, locations: u32,
             best_index = index;
         }
     }
-    let best = e
-        .call(SEARCH_LOCATION_AT, &args![this, best_index])
-        .ptr::<CombatSearchLocation>();
+    let best = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0098_8770,
+        crate::ai::run_00988750::fn_00988770(e, crate::word_as(this), crate::word_as(best_index))
+    ))
+    .ptr::<CombatSearchLocation>();
     e.with_stack(0x10, |e, centre| {
         copy_point(e, centre, ZERO_POINT);
         let mut total = 0.0f32;
@@ -1024,12 +1025,27 @@ fn centre_from_locations(e: &mut Engine, this: Ptr<CombatGroup>, locations: u32,
             e.inline_helper().call(0x0098_b070, &parameters);
         };
         let larger = e.mem.f32(radii.addr() + 4);
-        let larger_squared = larger as f64 * larger as f64;
+        let larger_squared = (x87_step(larger as f64) * larger as f64).value();
         for index in 0..locations {
-            let location = e
-                .call(SEARCH_LOCATION_AT, &args![this, index])
-                .ptr::<CombatSearchLocation>();
-            let squared = e.call(DISTANCE_SQUARED, &args![best, location]).f64();
+            let location = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x0098_8770,
+                crate::ai::run_00988750::fn_00988770(
+                    e,
+                    crate::word_as(this),
+                    crate::word_as(index)
+                )
+            ))
+            .ptr::<CombatSearchLocation>();
+            let squared = f64::from(engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x00527a40,
+                crate::forms::forms_016::bgs_world_location_get_distance_squared(
+                    e,
+                    crate::word_as(best),
+                    crate::word_as(location)
+                )
+            ));
             if larger_squared < squared {
                 continue;
             }
@@ -1081,19 +1097,28 @@ fn centre_from_locations(e: &mut Engine, this: Ptr<CombatGroup>, locations: u32,
     copy_point(e, focal_field, point);
     let mut farthest = 0.0f32;
     let larger = e.mem.f32(radii.addr() + 4);
-    let larger_squared = larger as f64 * larger as f64;
+    let larger_squared = (x87_step(larger as f64) * larger as f64).value();
     for index in 0..locations {
-        let location = e
-            .call(SEARCH_LOCATION_AT, &args![this, index])
-            .ptr::<CombatSearchLocation>();
+        let location = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0098_8770,
+            crate::ai::run_00988750::fn_00988770(e, crate::word_as(this), crate::word_as(index))
+        ))
+        .ptr::<CombatSearchLocation>();
         if typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, location))
             != typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, centre_field))
         {
             continue;
         }
-        let squared = e
-            .call(DISTANCE_SQUARED, &args![centre_field, location])
-            .f32();
+        let squared = engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x00527a40,
+            crate::forms::forms_016::bgs_world_location_get_distance_squared(
+                e,
+                crate::word_as(centre_field),
+                crate::word_as(location)
+            )
+        );
         if farthest < squared {
             farthest = squared;
             if farthest as f64 > larger_squared {
@@ -1183,7 +1208,7 @@ fn centre_from_members(e: &mut Engine, this: Ptr<CombatGroup>, radii: Ptr) {
                 e.inline_helper().call(0x0098_b070, &parameters);
             };
             let larger = e.mem.f32(radii.addr() + 4);
-            let larger_squared = larger as f64 * larger as f64;
+            let larger_squared = (x87_step(larger as f64) * larger as f64).value();
             for index in 0..members {
                 let actor = engine_core::typed_call!(
                     super::FAMILY,
@@ -1203,9 +1228,15 @@ fn centre_from_members(e: &mut Engine, this: Ptr<CombatGroup>, radii: Ptr) {
                         crate::word_as(location)
                     )
                 );
-                let squared = e
-                    .call(DISTANCE_SQUARED, &args![best_location, location])
-                    .f64();
+                let squared = f64::from(engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x00527a40,
+                    crate::forms::forms_016::bgs_world_location_get_distance_squared(
+                        e,
+                        crate::word_as(best_location),
+                        crate::word_as(location)
+                    )
+                ));
                 if larger_squared < squared {
                     continue;
                 }
@@ -1236,7 +1267,7 @@ fn centre_from_members(e: &mut Engine, this: Ptr<CombatGroup>, radii: Ptr) {
         copy_point(e, focal_field, point);
         let mut farthest = 0.0f32;
         let larger = e.mem.f32(radii.addr() + 4);
-        let larger_squared = larger as f64 * larger as f64;
+        let larger_squared = (x87_step(larger as f64) * larger as f64).value();
         for index in 0..members {
             let actor = engine_core::typed_call!(
                 super::FAMILY,
@@ -1261,9 +1292,15 @@ fn centre_from_members(e: &mut Engine, this: Ptr<CombatGroup>, radii: Ptr) {
             {
                 continue;
             }
-            let squared = e
-                .call(DISTANCE_SQUARED, &args![centre_field, location])
-                .f32();
+            let squared = engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x00527a40,
+                crate::forms::forms_016::bgs_world_location_get_distance_squared(
+                    e,
+                    crate::word_as(centre_field),
+                    crate::word_as(location)
+                )
+            );
             if farthest < squared {
                 farthest = squared;
                 if farthest as f64 > larger_squared {
@@ -1482,7 +1519,15 @@ fn consider_pickup(
             crate::word_as(theirs)
         )
     );
-    let mut distance = x87_store32(e.call(0x0052_7a40, &args![theirs, search.own]).f64());
+    let mut distance = x87_store32(f64::from(engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x00527a40,
+        crate::forms::forms_016::bgs_world_location_get_distance_squared(
+            e,
+            crate::word_as(theirs),
+            crate::word_as(search.own)
+        )
+    )));
     if x87_load32(reach_squared) <= x87_load32(distance) {
         return;
     }
@@ -1605,8 +1650,24 @@ fn consider_pickup(
                         crate::word_as(place)
                     )
                 );
-                let first = e.call(0x0052_7a40, &args![place, search.own]).f64();
-                let second = e.call(0x0052_7a40, &args![place, theirs]).f64();
+                let first = f64::from(engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x00527a40,
+                    crate::forms::forms_016::bgs_world_location_get_distance_squared(
+                        e,
+                        crate::word_as(place),
+                        crate::word_as(search.own)
+                    )
+                ));
+                let second = f64::from(engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x00527a40,
+                    crate::forms::forms_016::bgs_world_location_get_distance_squared(
+                        e,
+                        crate::word_as(place),
+                        crate::word_as(theirs)
+                    )
+                ));
                 let sum = x87_store32(x87_add(second, first));
                 if x87_load32(reach_squared) < x87_load32(sum) {
                     continue;
@@ -1656,11 +1717,11 @@ fn consider_pickup(
     }
 }
 
-pub(super) fn constant_bits(e: &Engine, addr: u32) -> u32 {
+pub(crate) fn constant_bits(e: &Engine, addr: u32) -> u32 {
     x87_quiet_bits(e.global::<u32>(addr))
 }
 
-fn detect_against_player(e: &mut Engine, actor: Ptr, player: Ptr, distance: f32, delay: f32) {
+fn detect_against_player(e: &mut Engine, actor: Ptr, distance: f32, delay: f32) {
     e.vcall(actor.addr(), 0x2b0, &args![delay]);
     let process = typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, actor));
     if !e.vcall(process, 0x70, &args![actor]).bool() {
@@ -1674,6 +1735,7 @@ fn detect_against_player(e: &mut Engine, actor: Ptr, player: Ptr, distance: f32,
         e.mem.set_u8(flag_a, 0);
         let sneaking = engine_core::typed_call!(crate::ai_queries::FAMILY, 0x0049_3bb0, crate::ai_queries::queries::byte_at_104(e, crate::word_as(actor)));
         e.mem.set_u8(flag_b, 0);
+        let player = player_character(e);
         let level = e
             .call(
                 0x008a_0d10,
@@ -1683,8 +1745,12 @@ fn detect_against_player(e: &mut Engine, actor: Ptr, player: Ptr, distance: f32,
         let mut hostile = false;
         e.mem.set_u32(attack_state, 0);
 
+        let player = player_character(e);
         if engine_core::typed_call!(crate::ai::FAMILY,0x008b_06d0,crate::ai::actor_reactions::should_attack_actor(e,crate::word_as(actor),crate::word_as(player),false,crate::word_as(attack_state),false))
-            || engine_core::typed_call!(super::FAMILY, 0x008b_c700, super::actor_p6b::in_combat_with_actor(e, crate::word_as(actor), crate::word_as(player)))
+            || {
+                let player = player_character(e);
+                engine_core::typed_call!(super::FAMILY, 0x008b_c700, super::actor_p6b::in_combat_with_actor(e, crate::word_as(actor), crate::word_as(player)))
+            }
         {
             hostile = true;
         } else if e.mem.u32(attack_state) <= 1 {
@@ -1701,6 +1767,7 @@ fn detect_against_player(e: &mut Engine, actor: Ptr, player: Ptr, distance: f32,
             engine_core::typed_call!(super::FAMILY, 0x0096_e3c0, super::process_lists::insert_close_to_player(e, crate::word_as(TASKS_PROCESS_LISTS), crate::word_as(actor)));
         }
         let level_setting = engine_core::typed_call!(crate::game_update::FAMILY, 0x0040_3e20, crate::game_update::readers::setting_float(e, crate::word_as(DETECTION_LEVEL_SETTING)));
+        let player = player_character(e);
         if e.mem.f32(level_setting) as f64 <= level as f64 {
             engine_core::typed_call!(super::FAMILY, 0x0096_6f20, super::playercharacter_p3::fn_00966f20(e, crate::word_as(player), crate::word_as(actor), crate::word_as(hostile), 0u8); words player, actor, hostile, 0u32);
         } else if e.mem.u8(flag_b) != 0 || e.mem.u8(flag_a) != 0 {
@@ -1782,13 +1849,13 @@ fn finish_block(e: &mut Engine, length_at: u32, line: u32) {
 fn finish_radius(e: &mut Engine, this: Ptr<CombatGroup>, farthest: f32, radii: Ptr) {
     let smaller = e.mem.f32(radii.addr());
     let larger = e.mem.f32(radii.addr() + 4);
-    if farthest as f64 > larger as f64 * larger as f64 {
+    if farthest as f64 > (x87_step(larger as f64) * larger as f64).value() {
         e.set(this, CombatGroup::fSearchRadius, larger);
         return;
     }
     let root = engine_core::typed_call!(crate::pathing::FAMILY, 0x0045_79e0, crate::pathing::point::root_of(e, crate::word_as(farthest)); registers farthest).f64();
     let padding = float_setting(e, 0x011c_e7b0);
-    let radius = to_float(f64::from(padding) + root);
+    let radius = (x87_step(f64::from(padding)) + root).single();
     e.set(this, CombatGroup::fSearchRadius, radius);
     let radius = e.get(this, CombatGroup::fSearchRadius);
     let limited = engine_core::typed_call!(
@@ -2109,7 +2176,11 @@ fn flee_through_door(
                 )
             );
         }
-        let point = e.call(0x0071_7e50, &args![teleport]).u32();
+        let point = engine_core::typed_call!(
+            engine_core::typed::shared::FAMILY,
+            0x0071_7e50,
+            engine_core::typed::shared::address_plus_4(e, teleport)
+        );
         engine_core::typed_call!(
             super::FAMILY,
             0x0099_b8b0,
@@ -2140,7 +2211,7 @@ fn insert_tree_item(e: &mut Engine, window: u32, insert: u32) -> u32 {
         .u32()
 }
 
-fn int_setting(e: &mut Engine, setting: u32) -> u32 {
+pub(super) fn int_setting(e: &mut Engine, setting: u32) -> u32 {
     let value = engine_core::typed_call!(
         crate::multibound::FAMILY,
         0x0043_d4d0,
@@ -2194,7 +2265,7 @@ fn load_cast(e: &mut Engine, buffer: u32, target: u32) -> u32 {
     cast(e, form, target)
 }
 
-pub(super) fn location_target(e: &Engine, this: Ptr<CombatState>) -> Ptr<CombatLocationTarget> {
+pub(crate) fn location_target(e: &Engine, this: Ptr<CombatState>) -> Ptr<CombatLocationTarget> {
     Ptr::new(e.get(this, CombatState::pLocationTarget))
 }
 
@@ -2231,7 +2302,7 @@ fn may_use(e: &mut Engine, reference: u32, actor: u32) -> bool {
             .bool()
 }
 
-pub(super) fn member(this: Ptr<CombatState>, off: u32) -> u32 {
+pub(crate) fn member(this: Ptr<CombatState>, off: u32) -> u32 {
     this.addr().wrapping_add(off)
 }
 
@@ -2923,7 +2994,7 @@ fn setting(e: &mut Engine, getter: u32, setting: u32) -> u32 {
     e.call(getter, &args![setting]).u32()
 }
 
-pub(super) fn setting_bits(e: &mut Engine, setting: u32) -> u32 {
+pub(crate) fn setting_bits(e: &mut Engine, setting: u32) -> u32 {
     let value = setting_value_address(e, setting);
     x87_quiet_bits(e.mem.u32(value))
 }
@@ -2937,7 +3008,7 @@ fn setting_byte(e: &mut Engine, setting: u32) -> u8 {
     e.mem.u8(data)
 }
 
-fn setting_value(e: &mut Engine, setting: u32) -> f32 {
+pub(crate) fn setting_value(e: &mut Engine, setting: u32) -> f32 {
     let value = setting_value_address(e, setting);
     e.mem.f32(value)
 }
@@ -3027,7 +3098,7 @@ pub(super) fn state_attacker(e: &mut Engine, this: Ptr<CombatState>) -> u32 {
     )
 }
 
-pub(super) fn state_controller(e: &Engine, this: Ptr<CombatState>) -> u32 {
+pub(crate) fn state_controller(e: &Engine, this: Ptr<CombatState>) -> u32 {
     e.get(this, CombatState::pCombatController)
 }
 
@@ -3119,7 +3190,6 @@ pub fn detection_task_data_handle_mob_message(
         return;
     }
     let actor = mob;
-    let player = player_character(e);
     if e.mem.u8(actor.addr() + ACTOR_PROCESS_ME) != 0 {
         let extra_data = engine_core::typed_call!(
             crate::extra_data::FAMILY,
@@ -3127,9 +3197,10 @@ pub fn detection_task_data_handle_mob_message(
             crate::extra_data::access::save_form(e, crate::word_as(actor))
         ) + 0x30;
         if !e.vcall(extra_data, 0x20, &[]).bool() {
+            let player = player_character(e);
             let distance = engine_core::typed_call!(crate::refr_3d::FAMILY, 0x0057_23b0, crate::refr_3d::queries::tes_object_refr_get_distance_from_reference(e, crate::word_as(actor), crate::word_as(player), 0u8, 0u8); words actor, player, 0u32, 0u32);
             let task_controller = e.global::<u32>(TASKS_OBJECT);
-            if actor != player
+            if actor != player_character(e)
                 && !engine_core::typed_call!(
                     crate::draw::FAMILY,
                     0x0047_c850,
@@ -3152,6 +3223,7 @@ pub fn detection_task_data_handle_mob_message(
                 idle = idle || e.vcall(actor.addr(), 0x22c, &args![0u32]).bool();
                 if idle {
                     if e.vcall(actor.addr(), 0x2b4, &[]).f64() < zero {
+                        let player = player_character(e);
                         engine_core::typed_call!(
                             super::FAMILY,
                             0x0096_7350,
@@ -3165,9 +3237,9 @@ pub fn detection_task_data_handle_mob_message(
                     e.vcall(actor.addr(), 0x2b8, &[]);
                 } else {
                     let fader = e.global::<u32>(FADER_MANAGER);
-                    let alpha = e.call(0x0070_14e0, &args![fader, 1u32]).f64();
+                    let alpha = engine_core::typed_call!(crate::interface::FAMILY,0x0070_14e0,crate::interface::faders::alpha(e,engine_core::Ptr::new(fader),1i32); registers fader, 1u32).f64();
                     if alpha <= zero {
-                        detect_against_player(e, actor, player, distance, delay);
+                        detect_against_player(e, actor, distance, delay);
                     }
                 }
             }
@@ -3752,7 +3824,7 @@ pub fn scale_attack_movement(e: &mut Engine, actor: Ptr, action: u32, out: Ptr<N
         let anim_group = engine_core::typed_call!(crate::animation::FAMILY, 0x0048_f7f0, crate::animation::anim_object::sequence_group(e, crate::word_as(sequence_group))).addr();
         let end = engine_core::typed_call!(crate::animation::FAMILY, 0x005f_3780, crate::animation::anim_group::time_at(e, crate::word_as(anim_group), 2u32); registers anim_group, 2u32).f64();
         let start = engine_core::typed_call!(crate::animation::FAMILY, 0x005f_3780, crate::animation::anim_group::time_at(e, crate::word_as(anim_group), 0u32); registers anim_group, 0u32).f64();
-        let duration = to_float(end - start);
+        let duration = (x87_step(end) - start).single();
         let vector = engine_core::typed_call!(crate::animation::FAMILY, 0x005f_4c90, crate::animation::anim_group::speed(e, crate::word_as(anim_group), crate::word_as(base))).addr();
         engine_core::typed_call!(crate::dispatch::FAMILY, 0x0045_bb20, crate::dispatch::math::times(e, crate::word_as(vector), crate::word_as(scaled), crate::word_as(x87_quiet(duration))));
         let scale = to_float(engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0056_7400, crate::cell_refs::refr_ownership::scale(e, crate::word_as(actor)); registers actor).f64());
@@ -3789,7 +3861,7 @@ pub fn attack_hit_time(e: &mut Engine, actor: Ptr, action: u32) -> f32 {
             let anim_group = engine_core::typed_call!(crate::animation::FAMILY, 0x0048_f7f0, crate::animation::anim_object::sequence_group(e, crate::word_as(sequence_group))).addr();
             let hit = engine_core::typed_call!(crate::animation::FAMILY, 0x005f_3780, crate::animation::anim_group::time_at(e, crate::word_as(anim_group), 1u32); registers anim_group, 1u32).f64();
             let start = engine_core::typed_call!(crate::animation::FAMILY, 0x005f_3780, crate::animation::anim_group::time_at(e, crate::word_as(anim_group), 0u32); registers anim_group, 0u32).f64();
-            Some(to_float(hit - start))
+            Some((x87_step(hit) - start).single())
         });
         if let Some(time) = time {
             return time;
@@ -4107,10 +4179,7 @@ pub fn update_group_search(e: &mut Engine, this: Ptr<CombatGroup>) {
         .f32();
         seen = stamp != -e.global::<f32>(MAX_FLOAT);
     }
-    e.call(
-        GROUP_START_DIALOGUE,
-        &args![manager, chosen, target, 4u32, seen as u32, 0u32, 0u32],
-    );
+    engine_core::typed_call!(super::FAMILY,0x0098_39b0,super::dialogue::start_line(e,crate::word_as(manager),crate::word_as(chosen),crate::word_as(target),crate::word_as(4u32),crate::word_as(seen as u32),crate::word_as(0u32),crate::word_as(0u32)); words manager, chosen, target, 4u32, seen as u32, 0u32, 0u32);
 }
 
 // Typed from 0098add0
@@ -4120,15 +4189,15 @@ pub fn begin_group_search(e: &mut Engine, this: Ptr<CombatGroup>) {
         0x005a_4320,
         crate::scripts::conditions_p2::fn_005a4320(e, crate::word_as(this))
     );
-    {
-        let parameters = args![this];
-        e.inline_helper().call(0x0098_c0d0, &parameters);
-    };
+    typed_call!(
+        super::FAMILY, 0x0098_c0d0,
+        super::group::rebuild_locations(e, this.cast()); inline
+    );
     typed_call!(crate::ai::FAMILY, 0x0098_b100, crate::ai::combat_coordination::search_location_center(e, this); inline);
-    {
-        let parameters = args![this];
-        e.inline_helper().call(0x0098_b8c0, &parameters);
-    };
+    typed_call!(
+        super::FAMILY, 0x0098_b8c0,
+        super::group::build_doors(e, this.cast()); inline
+    );
     e.set(this, CombatGroup::iSearchCount, 1);
     let half: f32 = e.global(HALF_FLOAT);
     engine_core::typed_call!(
@@ -4245,10 +4314,10 @@ pub fn begin_group_search(e: &mut Engine, this: Ptr<CombatGroup>) {
 
 // Typed from 0098afb0
 pub fn combat_group_update_search_area(e: &mut Engine, this: Ptr<CombatGroup>) -> bool {
-    {
-        let parameters = args![this];
-        e.inline_helper().call(0x0098_c0d0, &parameters);
-    };
+    typed_call!(
+        super::FAMILY, 0x0098_c0d0,
+        super::group::rebuild_locations(e, this.cast()); inline
+    );
     e.with_stack(0x10, |e, old_centre| {
         copy_location(e, old_centre, this.byte_add(CombatGroup::SEARCH_CENTER));
         let old_radius = e.get(this, CombatGroup::fSearchRadius);
@@ -4257,22 +4326,20 @@ pub fn combat_group_update_search_area(e: &mut Engine, this: Ptr<CombatGroup>) -
         let margin: f64 = e.global(SEARCH_AREA_MARGIN);
         let old = old_radius as f64;
         let mut moved = false;
-        if old > new_radius + margin || old < new_radius - margin {
+        if old > (x87_step(new_radius) + margin).value() || old < (x87_step(new_radius) - margin).value() {
             moved = true;
         } else {
-            let squared = e
-                .call(
-                    DISTANCE_SQUARED,
-                    &args![old_centre, this.byte_add(CombatGroup::SEARCH_CENTER)],
-                )
-                .f64();
+            let squared = f64::from(engine_core::typed_call!(crate::forms::FAMILY, 0x00527a40, crate::forms::forms_016::bgs_world_location_get_distance_squared(e, crate::word_as(old_centre), crate::word_as(this.byte_add(CombatGroup::SEARCH_CENTER)))));
             let limit: f64 = e.global(SEARCH_AREA_MOVE_LIMIT);
             if squared > limit {
                 moved = true;
             }
         }
         if moved {
-            {let parameters=args![this]; e.inline_helper().call(0x0098_b8c0,&parameters);};
+            typed_call!(
+            super::FAMILY, 0x0098_b8c0,
+            super::group::build_doors(e, this.cast()); inline
+        );
         }
         moved
     })
@@ -4283,7 +4350,11 @@ pub fn search_location_center(e: &mut Engine, this: Ptr<CombatGroup>) {
     e.with_stack(8, |e, radii| {
         e.mem.set_f32(radii.addr(), 0.0);
         e.mem.set_f32(radii.addr() + 4, 0.0);
-        let locations = e.call(SEARCH_LOCATION_COUNT, &args![this]).u32();
+        let locations = engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0098_8750,
+            crate::ai::run_00988750::fn_00988750(e, crate::word_as(this))
+        );
         if locations != 0 {
             centre_from_locations(e, this, locations, radii);
         } else if typed_call!(
@@ -4318,11 +4389,22 @@ pub fn combat_group_find_search_location(
         );
         let mut best_index = u32::MAX;
         let mut best = 0.0f32;
-        let count = e.call(SEARCH_LOCATION_COUNT, &args![this]).u32();
+        let count = engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0098_8750,
+            crate::ai::run_00988750::fn_00988750(e, crate::word_as(this))
+        );
         for index in 0..count {
-            let entry = e
-                .call(SEARCH_LOCATION_AT, &args![this, index])
-                .ptr::<CombatSearchLocation>();
+            let entry = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x0098_8770,
+                crate::ai::run_00988750::fn_00988770(
+                    e,
+                    crate::word_as(this),
+                    crate::word_as(index)
+                )
+            ))
+            .ptr::<CombatSearchLocation>();
             let score = {
                 let parameters = args![entry];
                 e.inline_helper().call(0x0098_5bb0, &parameters).f32()
@@ -4335,14 +4417,20 @@ pub fn combat_group_find_search_location(
                 let reference_point =
                     typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, reference));
                 let entry_point = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, entry));
-                if e.call(POINTS_EQUAL, &args![entry_point, reference_point])
-                    .bool()
-                {
+                if engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0043_90c0,
+                    crate::cell_refs::multiboundmarkerdata::multi_bound_marker_data_extents_equal(
+                        e,
+                        crate::word_as(entry_point),
+                        crate::word_as(reference_point)
+                    )
+                ) {
                     let five: f64 = e.global(FIVE_DOUBLE);
-                    bonus = to_float(f64::from(bonus) + five);
+                    bonus = (x87_step(f64::from(bonus)) + five).single();
                 }
             }
-            if minimum as f64 > score as f64 + bonus as f64 {
+            if minimum as f64 > (x87_step(score as f64) + bonus as f64).value() {
                 continue;
             }
 
@@ -4379,7 +4467,16 @@ pub fn combat_group_find_search_location(
         if best_index == u32::MAX {
             Ptr::NULL
         } else {
-            e.call(SEARCH_LOCATION_AT, &args![this, best_index]).ptr()
+            engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x0098_8770,
+                crate::ai::run_00988750::fn_00988770(
+                    e,
+                    crate::word_as(this),
+                    crate::word_as(best_index)
+                )
+            ))
+            .ptr()
         }
     })
 }
@@ -4436,6 +4533,7 @@ pub fn combat_group_find_search_door(
                     continue;
                 }
             }
+            let reference = e.mem.u32(door);
             engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0057_5650, crate::cell_refs::operations::tes_object_refr_get_world_location(e, crate::word_as(reference), crate::word_as(door_location)));
             if process != 0 {
                 let state = engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0058_6150, crate::cell_refs::records::get_tes_world_space_p_music_type(e, crate::word_as(process))).addr();
@@ -4449,11 +4547,9 @@ pub fn combat_group_find_search_door(
                     continue;
                 }
             }
-            let squared = e
-                .call(DISTANCE_SQUARED, &args![actor_location, door_location])
-                .f32();
+            let squared = engine_core::typed_call!(crate::forms::FAMILY, 0x00527a40, crate::forms::forms_016::bgs_world_location_get_distance_squared(e, crate::word_as(actor_location), crate::word_as(door_location)));
             if best > squared {
-                found = reference;
+                found = e.mem.u32(door);
                 best = squared;
             }
         }
@@ -4512,7 +4608,7 @@ pub fn nearest_other_member(
             );
             if other == preferred.addr() {
                 let divisor: f64 = e.global(TWO_AND_QUARTER_DOUBLE);
-                squared = to_float(f64::from(squared) / divisor);
+                squared = (x87_step(f64::from(squared)) / divisor).single();
             }
             if best > squared {
                 best = squared;
@@ -4575,8 +4671,10 @@ pub fn drop_invalid_targets(e: &mut Engine, this: Ptr<CombatGroup>) {
             super::combat_roster::target_at(e, this.cast(), index)
         )
         .cast::<CombatTarget>();
-        let parameters = args![this, target];
-        if e.inline_helper().call(0x0098_7220, &parameters).bool() {
+        if engine_core::typed_call!(
+            super::FAMILY, 0x0098_7220,
+            super::group::should_drop(e, this, target); inline
+        ) {
             if targets == 1 {
                 let radius: f32 = e.global(ONE_MILLION_FLOAT);
                 let actor = e.get(target, CombatTarget::pActor);
@@ -4603,7 +4701,10 @@ pub fn drop_invalid_targets(e: &mut Engine, this: Ptr<CombatGroup>) {
                         )
                     );
                 }
-                if !speaker.is_null() && !e.vcall(actor.addr(), 0x22c, &args![0u32]).bool() {
+                if !speaker.is_null() && {
+                    let actor = e.get(target, CombatTarget::pActor);
+                    !e.vcall(actor.addr(), 0x22c, &args![0u32]).bool()
+                } {
                     let stamp = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
                         crate::pathing::FAMILY,
                         0x006a_7f50,
@@ -4620,11 +4721,9 @@ pub fn drop_invalid_targets(e: &mut Engine, this: Ptr<CombatGroup>) {
                     } else {
                         8u32
                     };
+                    let actor = e.get(target, CombatTarget::pActor);
                     let manager = e.global::<u32>(DIALOGUE_MANAGER);
-                    e.call(
-                        GROUP_START_DIALOGUE,
-                        &args![manager, speaker, actor, 4u32, kind, 1u32, 0u32],
-                    );
+                    engine_core::typed_call!(super::FAMILY,0x0098_39b0,super::dialogue::start_line(e,crate::word_as(manager),crate::word_as(speaker),crate::word_as(actor),crate::word_as(4u32),crate::word_as(kind),crate::word_as(1u32),crate::word_as(0u32)); words manager, speaker, actor, 4u32, kind, 1u32, 0u32);
                 }
             }
             engine_core::typed_call!(
@@ -4666,7 +4765,12 @@ pub fn run_group_strategy(e: &mut Engine, this: Ptr<CombatGroup>) {
         ))
         .bool()
     {
-        let strategy = e.call(CHOOSE_STRATEGY, &args![this]).ptr::<()>();
+        let strategy = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0099_00f0,
+            crate::ai::combat_group_strategy::fn_009900f0(e, crate::word_as(this))
+        ))
+        .ptr::<()>();
         e.set(this, CombatGroup::pGroupStrategy, strategy);
         let delay: f32 = e.global(STRATEGY_DELAY);
         engine_core::typed_call!(
@@ -4746,7 +4850,7 @@ pub fn cluster_group_members(e: &mut Engine, this: Ptr<CombatGroup>) {
         super::methods::highprocess_update_clock(e, crate::word_as(timer), crate::word_as(delay))
     );
     let radius: f32 = e.global(CLUSTER_RADIUS);
-    let radius_squared = radius as f64 * radius as f64;
+    let radius_squared = (x87_step(radius as f64) * radius as f64).value();
     let four: f64 = e.global(FOUR_DOUBLE);
     let clusters = this.byte_add(CombatGroup::CLUSTER_ARRAY);
     let members = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
@@ -4813,7 +4917,15 @@ pub fn cluster_group_members(e: &mut Engine, this: Ptr<CombatGroup>) {
             )
         );
         for index in 0..members {
-            let member = e.call(MEMBER_OF_GROUP, &args![this, index]).u32();
+            let member = engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x0098_8790,
+                crate::ai::run_00988750::fn_00988790(
+                    e,
+                    crate::word_as(this),
+                    crate::word_as(index)
+                )
+            );
             e.mem.set_u32(record(index).addr(), member);
             let actor = e.mem.u32(member);
             let world = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
@@ -4830,10 +4942,16 @@ pub fn cluster_group_members(e: &mut Engine, this: Ptr<CombatGroup>) {
             e.mem.set_u8(record(index).addr() + 0x14, 0xff);
             let cluster = cluster_of(e, index);
             if cluster != 0 {
-                let squared = e
-                    .call(DISTANCE_SQUARED, &args![cluster, record(index).byte_add(4)])
-                    .f64();
-                if radius_squared * four < squared {
+                let squared = f64::from(engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x00527a40,
+                    crate::forms::forms_016::bgs_world_location_get_distance_squared(
+                        e,
+                        crate::word_as(cluster),
+                        crate::word_as(record(index).byte_add(4))
+                    )
+                ));
+                if (x87_step(radius_squared) * four).value() < squared {
                     let count = e.mem.u32(cluster + 0x10);
                     e.mem.set_u32(cluster + 0x10, count.wrapping_sub(1));
                     set_cluster(e, index, 0);
@@ -4881,12 +4999,15 @@ pub fn cluster_group_members(e: &mut Engine, this: Ptr<CombatGroup>) {
                     continue;
                 }
                 if e.mem.f32(cell(row, column)) == 0.0 {
-                    let squared = e
-                        .call(
-                            DISTANCE_SQUARED,
-                            &args![record(row).byte_add(4), record(column).byte_add(4)],
+                    let squared = engine_core::typed_call!(
+                        crate::forms::FAMILY,
+                        0x00527a40,
+                        crate::forms::forms_016::bgs_world_location_get_distance_squared(
+                            e,
+                            crate::word_as(record(row).byte_add(4)),
+                            crate::word_as(record(column).byte_add(4))
                         )
-                        .f32();
+                    );
                     e.mem.set_f32(cell(row, column), squared);
                     e.mem.set_f32(cell(column, row), squared);
                 }
@@ -5005,7 +5126,15 @@ pub fn cluster_group_members(e: &mut Engine, this: Ptr<CombatGroup>) {
                     )
                 );
                 let other = e.mem.u32(slot);
-                let squared = e.call(DISTANCE_SQUARED, &args![kept, other]).f64();
+                let squared = f64::from(engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x00527a40,
+                    crate::forms::forms_016::bgs_world_location_get_distance_squared(
+                        e,
+                        crate::word_as(kept),
+                        crate::word_as(other)
+                    )
+                ));
                 if radius_squared > squared {
                     for member_index in 0..members {
                         if cluster_of(e, member_index) == other {
@@ -5044,9 +5173,15 @@ pub fn cluster_group_members(e: &mut Engine, this: Ptr<CombatGroup>) {
                 found = cluster_of(e, chain as u32);
                 chain = nearest_of(e, chain);
             }
-            let squared = e
-                .call(DISTANCE_SQUARED, &args![record(index).byte_add(4), found])
-                .f64();
+            let squared = f64::from(engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x00527a40,
+                crate::forms::forms_016::bgs_world_location_get_distance_squared(
+                    e,
+                    crate::word_as(record(index).byte_add(4)),
+                    crate::word_as(found)
+                )
+            ));
             if radius_squared > squared {
                 set_cluster(e, index, found);
                 chain = nearest_of(e, index as i32);
@@ -5084,9 +5219,16 @@ pub fn refresh_cluster_centers(e: &mut Engine, this: Ptr<CombatGroup>) {
         super::methods::bs_simple_array_get_offset(e, crate::word_as(this))
     );
     for member_index in 0..members {
-        let member = e
-            .call(MEMBER_OF_GROUP, &args![this, member_index])
-            .ptr::<CombatMember>();
+        let member = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0098_8790,
+            crate::ai::run_00988750::fn_00988790(
+                e,
+                crate::word_as(this),
+                crate::word_as(member_index)
+            )
+        ))
+        .ptr::<CombatMember>();
         let cluster = e.get(member, CombatMember::pCluster);
         if cluster.is_null() {
             continue;
@@ -5501,9 +5643,9 @@ pub fn combat_planner_get_node_connections(e: &mut Engine, this: Ptr, node: Ptr,
                         };
                         let mut value =
                             typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, goal));
-                        if e.call(0x0099_4830, &args![value]).bool() {
+                        if engine_core::typed_call!(crate::ai::FAMILY, 0x0099_4830, crate::ai::run_009942d0::fn_00994830(e, crate::word_as(value))) {
                             let state = e.mem.u32(n.wrapping_add(8));
-                            value = e.call(0x0098_4470, &args![state, value]).u32();
+                            value = engine_core::typed_call!(super::FAMILY,0x0098_4470,super::factories::indexed_state(e,Ptr::new(state),value));
                         }
                         engine_core::typed_call!(super::FAMILY, 0x0099_5760, super::fields::combatplanner_install_vtable(e, crate::word_as(Ptr::<()>::new(f))));
                         let holder = e.mem.u32(me.wrapping_add(0x2058));
@@ -5556,7 +5698,7 @@ let mut effects=if first_list {
                                     leaf::word_at_0(e, effect)
                                 );
                                 engine_core::typed_call!(crate::ai::FAMILY, 0x009a_ae10, crate::ai::actor_state::invoke_state_value(e, crate::word_as(world), crate::word_as(effect_kind), crate::word_as(mapped)));
-                                effects = e.call(NODE_NEXT, &args![effects]).u32();
+                                effects = engine_core::typed_call!(crate::env::FAMILY, 0x0062_d990, crate::env::trap::next_trigger(e, crate::word_as(effects)));
                             }
                         }
                         let mut j = 0u32;
@@ -5625,7 +5767,7 @@ let mut effects=if first_list {
                                 let world = e.mem.u32(f + 4);
                                 engine_core::typed_call!(super::FAMILY, 0x0099_4ea0, super::components::initialize_offset(e, crate::word_as(world), crate::word_as(condition), crate::word_as(world)));
                             }
-                            needs = e.call(NODE_NEXT, &args![needs]).u32();
+                            needs = engine_core::typed_call!(crate::env::FAMILY, 0x0062_d990, crate::env::trap::next_trigger(e, crate::word_as(needs)));
                         }
                         cost = x87_store32(x87_add(x87_load32(cost), x87_m32(base_cost)));
                         connected = true;
@@ -5707,7 +5849,7 @@ pub fn display_planner_state(e: &mut Engine, this: Ptr) {
         let states = top(e, INITIAL_WORLD_STATE, 0);
         for i in 0..0x14u32 {
             e.mem.set_u32(tv, states);
-            e.call(0x009a_ae70, &args![world, text, 0xa28u32, i]);
+            engine_core::typed_call!(crate::ai::FAMILY, 0x009a_ae70, crate::ai::run_009aae10::fn_009aae70(e, crate::word_as(world), crate::word_as(text), crate::word_as(0xa28u32), crate::word_as(i)));
             let label = engine_core::typed_call!(crate::forms::FAMILY, 0x0046_4f30, crate::forms::fields::tesdatahandler_return_self(e, crate::word_as(text)); words text; unused 0u32);
             e.mem.set_u32(tv + 0x18, label);
             let hwnd = e.mem.u32(window);
@@ -5854,7 +5996,7 @@ pub fn display_search_tree(e: &mut Engine, this: Ptr, parent: u32, node: Ptr) {
         e.mem.set_u32(tv + 0x2c, 0);
         let state = engine_core::typed_call!(crate::extra_data::FAMILY, 0x0041_3f40, crate::extra_data::records::plane_center(e, crate::word_as(node)));
         let state = e.mem.u32(state);
-        let state_key = e.call(0x0099_4a90, &args![state]).u32();
+        let state_key = engine_core::typed_call!(crate::ai::FAMILY, 0x0099_4a90, crate::ai::run_009948f0::fn_00994a90(e, crate::word_as(state)));
         let cost = engine_core::typed_call!(crate::pathing::FAMILY, 0x006a_7f50, crate::pathing::search::first_float(e, crate::word_as(node)));
         e.call(
             PRINT_TEXT,
@@ -6107,7 +6249,7 @@ pub fn combat_state_find_best_flee_location(
                 }
                 let theirs_now = local(0x68);
                 engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0057_5650, crate::cell_refs::operations::tes_object_refr_get_world_location(e, crate::word_as(actor), crate::word_as(theirs_now)));
-                let to_ally = x87_store32(e.call(0x0052_7a40, &args![own, theirs_now]).f64());
+                let to_ally = x87_store32(f64::from(engine_core::typed_call!(crate::forms::FAMILY, 0x00527a40, crate::forms::forms_016::bgs_world_location_get_distance_squared(e, crate::word_as(own), crate::word_as(theirs_now)))));
                 let first = setting_value_address(e, 0x011c_e040);
                 let second = setting_value_address(e, 0x011c_e040);
                 let nearest = x87_mul(x87_load32(e.mem.u32(first)), x87_m32(e.mem.u32(second)));
@@ -6115,8 +6257,8 @@ pub fn combat_state_find_best_flee_location(
                     continue;
                 }
                 let target_to_ally =
-                    x87_store32(e.call(0x0052_7a40, &args![theirs, theirs_now]).f64());
-                let target_to_us = x87_store32(e.call(0x0052_7a40, &args![theirs, own]).f64());
+                    x87_store32(f64::from(engine_core::typed_call!(crate::forms::FAMILY, 0x00527a40, crate::forms::forms_016::bgs_world_location_get_distance_squared(e, crate::word_as(theirs), crate::word_as(theirs_now)))));
+                let target_to_us = x87_store32(f64::from(engine_core::typed_call!(crate::forms::FAMILY, 0x00527a40, crate::forms::forms_016::bgs_world_location_get_distance_squared(e, crate::word_as(theirs), crate::word_as(own)))));
                 if x87_load32(target_to_ally) < x87_load32(target_to_us) {
                     continue;
                 }
@@ -6255,7 +6397,15 @@ pub fn combat_state_find_los_location(
                     crate::word_as(theirs)
                 )
             );
-            let squared = x87_store32(e.call(0x0052_7a40, &args![theirs, own]).f64());
+            let squared = x87_store32(f64::from(engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x00527a40,
+                crate::forms::forms_016::bgs_world_location_get_distance_squared(
+                    e,
+                    crate::word_as(theirs),
+                    crate::word_as(own)
+                )
+            )));
             if x87_load32(nearest) <= x87_load32(squared) {
                 continue;
             }
@@ -6385,7 +6535,7 @@ pub fn record_better_equipment(e: &mut Engine, this: Ptr<CombatState>) -> bool {
             if target != 0 {
                 let theirs = local(0xb8);
                 engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0057_5650, crate::cell_refs::operations::tes_object_refr_get_world_location(e, crate::word_as(target), crate::word_as(theirs)));
-                let squared = e.call(0x0052_7a40, &args![own, theirs]).f64();
+                let squared = f64::from(engine_core::typed_call!(crate::forms::FAMILY, 0x00527a40, crate::forms::forms_016::bgs_world_location_get_distance_squared(e, crate::word_as(own), crate::word_as(theirs))));
                 let limit: f64 = e.global(PICKUP_TARGET_NEAR_DOUBLE);
                 if squared < limit {
                     target_near = true;
@@ -6954,7 +7104,12 @@ pub fn crime_save_size(e: &mut Engine, this: Ptr<Crime>) -> u16 {
     }
     size = size.wrapping_add(0x10);
     size = size.wrapping_add(0x10);
-    let count = e.call(LIST_COUNT, &args![this.addr() + KNOWN_ACTORS]).u32();
+    let count = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x005a_e380,
+        crate::ai::vats::vats_get_count(e, crate::word_as(this.addr() + KNOWN_ACTORS))
+    ))
+    .u32();
     size = crate::word_as(
         u32::from(size)
             .wrapping_add(count.wrapping_mul(4))
@@ -7897,9 +8052,12 @@ pub fn avoidance_save_size(e: &mut Engine, this: Ptr) -> u16 {
         size = size.wrapping_add(4);
         size = size.wrapping_add(2);
     }
-    let count = e
-        .call(FLEE_LIST_COUNT, &args![field(this, AVOID_LIST)])
-        .u32();
+    let count = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x005a_e380,
+        crate::ai::vats::vats_get_count(e, crate::word_as(field(this, AVOID_LIST)))
+    ))
+    .u32();
     size = crate::word_as(
         u32::from(size)
             .wrapping_add(count.wrapping_mul(4))
@@ -8648,7 +8806,18 @@ pub fn sand_box_actor_package_data_should_pick_new_procedure(
     if e.mem.u32(base + STATE) != 3 && e.mem.u32(base + CURRENT_TARGET_OBJECT) != 0 {
         let marker = u32::from(e.mem.u8(base + CURRENT_TARGET_MARKER));
         let object = e.mem.u32(base + CURRENT_TARGET_OBJECT);
-        if e.call(GET_MARKER_USED, &args![object, marker, 1u32]).bool() {
+        if engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0056_7f80,
+            crate::cell_refs::object_refr_p2::tes_object_refr_get_marker_used(
+                e,
+                crate::word_as(object),
+                crate::word_as(marker),
+                crate::word_as(1u32)
+            )
+        ))
+        .bool()
+        {
             return true;
         }
     }
@@ -8886,9 +9055,7 @@ pub fn choose_scored_procedure(e: &mut Engine, this: Ptr, actor: Ptr, package: P
                     engine_core::typed_call!(crate::magic::FAMILY, 0x0041_fd00, crate::magic::fields::non_actor_magic_caster_set_current_spell(e, crate::word_as(choice), 0u32));
                     continue;
                 }
-                if !e
-                    .call(REFERENCE_HAS_FREE_MARKER, &args![target, 0u32])
-                    .bool()
+                if !engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0056_8260, crate::cell_refs::object_refr_p2::tes_object_refr_has_free_marker(e, crate::word_as(target), crate::word_as(0u32)))
                 {
                     engine_core::typed_call!(crate::magic::FAMILY, 0x0041_fd00, crate::magic::fields::non_actor_magic_caster_set_current_spell(e, crate::word_as(choice), 0u32));
                     continue;
@@ -8956,8 +9123,15 @@ pub fn choose_scored_procedure(e: &mut Engine, this: Ptr, actor: Ptr, package: P
         });
         let marker = if e.mem.u32(base + CURRENT_TARGET_OBJECT) != 0 {
             let object = e.mem.u32(base + CURRENT_TARGET_OBJECT);
-            e.call(REFERENCE_GET_FIRST_FREE_MARKER_INDEX, &args![object, 0u32])
-                .i32()
+            engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0056_82c0,
+                crate::cell_refs::object_refr_p2::tes_object_refr_get_first_free_marker_index(
+                    e,
+                    crate::word_as(object),
+                    crate::word_as(0u32)
+                )
+            )
         } else {
             -1
         };
@@ -9690,7 +9864,18 @@ pub fn sand_box_actor_package_data_init_load_game(e: &mut Engine, this: Ptr, buf
     }
     if e.mem.u32(base + CURRENT_TARGET_OBJECT) != 0 {
         let target = e.mem.u32(base + CURRENT_TARGET_OBJECT);
-        if e.call(REFERENCE_HAS_FREE_MARKER, &args![target, 0u32]).u8() != 0 {
+        if engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0056_8260,
+            crate::cell_refs::object_refr_p2::tes_object_refr_has_free_marker(
+                e,
+                crate::word_as(target),
+                crate::word_as(0u32)
+            )
+        ))
+        .u8()
+            != 0
+        {
             let marker = u32::from(e.mem.u8(base + CURRENT_TARGET_MARKER));
             let target = e.mem.u32(base + CURRENT_TARGET_OBJECT);
             engine_core::typed_call!(

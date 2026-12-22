@@ -3,6 +3,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 use std::cmp::Ordering;
 
@@ -67,7 +68,7 @@ fn replace_with_capsule(e: &mut Engine, cell: u32, record: u32) -> u32 {
     let radius = x87_quiet(e.mem.f32(shape + 0x10));
     let cylinder_radius = e.call(CYLINDER_RADIUS, &args![shape]).f64();
     let margin: f64 = e.global(CAPSULE_MARGIN);
-    let capsule_radius = ((cylinder_radius + f64::from(radius)) + margin) as f32;
+    let capsule_radius = ((x87_step(cylinder_radius) + f64::from(radius)) + margin).single();
     let capsule = e
         .call(
             CAPSULE_CONSTRUCT,
@@ -323,7 +324,8 @@ fn contact_points(
     let normal = load_bits(e, separating);
     let count = e.mem.u8(agent_data + 0xe);
     store_bits(e, f + PROCESS_NORMAL_COPY, normal);
-    let sum = ((f64::from(tolerance) + f64::from(radius_a)) + f64::from(radius_b)) as f32;
+    let sum =
+        ((x87_step(f64::from(tolerance)) + f64::from(radius_a)) + f64::from(radius_b)).single();
     e.mem.set_f32(f + PROCESS_THRESHOLD, sum);
     // The square of the sum: the last word of the block above the work points (normal, radii,
     // tolerance, square) that the manifold finish reads.
@@ -532,7 +534,7 @@ pub fn pred_gsk_cylinder_agent3_process(
             let a = f64::from(x87_quiet(e.mem.f32(params + 0x18)));
             let b = f64::from(x87_quiet(e.mem.f32(params + 0x1c)));
             let low = (a * scale64) as f32;
-            let high = ((b * scale64) + f64::from(offset)) as f32;
+            let high = ((x87_step(b) * scale64) + f64::from(offset)).single();
             let first_limit = if high > low { low } else { high };
             let fits = matches!(
                 f64::from(first_limit).partial_cmp(&threshold_value),
@@ -542,7 +544,7 @@ pub fn pred_gsk_cylinder_agent3_process(
                 let c = f64::from(x87_quiet(e.mem.f32(params + 0x28)));
                 let d = f64::from(x87_quiet(e.mem.f32(params + 0x2c)));
                 let low = (c * scale64) as f32;
-                let high = (f64::from(offset) + (d * scale64)) as f32;
+                let high = (x87_step(f64::from(offset)) + (x87_step(d) * scale64)).single();
                 let second_limit = if high > low { low } else { high };
                 e.call(
                     TIME_OF_IMPACT,

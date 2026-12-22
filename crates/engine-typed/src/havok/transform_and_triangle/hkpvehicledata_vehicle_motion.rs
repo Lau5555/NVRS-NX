@@ -6,6 +6,7 @@ use crate::havok::collision_builders::hkpbuildjacobianfromatoms_sweep::store_bit
 use crate::havok::FAMILY;
 use engine_core::prelude::*;
 use engine_core::typed_call;
+use engine_core::x87::x87_step;
 const ABS_MASK: u32 = 0x0101_7d10;
 
 const DESCRIPTION: u32 = 0x50;
@@ -124,7 +125,7 @@ pub fn hkp_vehicle_data_init(e: &mut Engine, this: Ptr, wheel_transforms: u32, c
     );
     let inertia = [weighted[0], weighted[1], weighted[2], 1.0];
     let mass = f64::from(
-        e.call(0x00c8_6430, &args![Ptr::<()>::new(chassis + 0xe0)])
+        engine_core::typed_call!(crate::havok::FAMILY, 0x00c8_6430, crate::havok::mopp_compilation::hkpmotion_sdk::hkp_motion_get_mass(e,crate::word_as(Ptr::<()>::new(chassis + 0xe0))); registers Ptr::<()>::new(chassis + 0xe0))
             .f32(),
     );
     let inverse_mass = crate::native::to_float(1.0f64 / mass);
@@ -184,9 +185,9 @@ pub fn hkp_vehicle_data_init(e: &mut Engine, this: Ptr, wheel_transforms: u32, c
             store_vec(e, description + axle.wrapping_mul(0x10), moved);
             // The product stays in extended precision for the addition and is rounded to
             // `float` when stored; the `double` here holds the 48-bit product exactly.
-            let product = f64::from(e.mem.f32(wheel + 4)) * f64::from(e.mem.f32(wheel));
+            let product = (x87_step(f64::from(e.mem.f32(wheel + 4))) * f64::from(e.mem.f32(wheel))).value();
             let sum_address = description + DESCRIPTION_AXLE_SUMS + axle.wrapping_mul(4);
-            let sum = product + f64::from(e.mem.f32(sum_address));
+            let sum = (x87_step(product) + f64::from(e.mem.f32(sum_address))).value();
             e.mem.set_f32(sum_address, crate::native::to_float(sum));
         }
         engine_core::typed_call!(crate::havok::FAMILY, 0x00e5_93f0, crate::havok::vehicle_controls::hkpvehiclefrictionsolver_scene::hk_vehicle_friction_description_init_values(e,crate::word_as(Ptr::<()>::new(description)),crate::word_as(Ptr::<()>::new(data + 0xa4))));

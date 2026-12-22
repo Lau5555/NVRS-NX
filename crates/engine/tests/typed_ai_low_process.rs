@@ -536,7 +536,7 @@ const ACTOR_VALUE_OWNER: u32 = 0xa8;
 /// (0xfc, yes), a request's first slot (0xc), the mover's move flags (0x20, none), the request's
 /// can't-open-doors test (0x21c, no), the actor value owner's aggression (0x30, 1) and walk and run
 /// speeds (0x38 and 0x3c, 1.0), the actor's (0x458 and 0x45c, 1.0), the escorted item's target
-/// object test (0xe4, no), `EndInterruptPackage`'s actor slot 0x4c and process slot 0x714, the
+/// object test (0xe4, no), the activated base's test (0x124, done), `EndInterruptPackage`'s actor slot 0x4c and process slot 0x714, the
 /// door procedure's process test (0x1bc, no), and under `CombatController::UpdatePackageData`
 /// the base form's combat style (0x188, none), which the actor's combat style asks last
 /// (`008a7ffd`), and the process slots it calls (0x94, 0xa4 and 0x128 at `00980c74`, `00980c94`
@@ -545,6 +545,7 @@ const QUIET_SLOTS: &[(u32, u32)] = &[
     (0x350, 0),
     (0x254, 0),
     (0x20c, 0),
+    (0x124, 1),
     (0x294, 0),
     (0xfc, 1),
     (0xc, 0),
@@ -1332,6 +1333,8 @@ impl World {
         e.map(0, 0x1000);
         e.map(CONTROL, 0x5000);
         e.map(BUFFER, 0x1_0000);
+        // The interface manager's global (`011d8a80`): none, so nothing asks it for a menu.
+        e.map(0x011d_8000, 0x1000);
         for &slot in SLOTS {
             e.register_double(VT_FN + slot, move |e, a| {
                 let n = e.mem.u32(SLOT_COUNTS + slot);
@@ -3062,7 +3065,6 @@ impl InWorld for Diff {
             .goes_by_address(MODIFIER_LIST_OTHERS)
             // The translation of `ModifierList::SaveGame` calls `00937870` plainly (`0093792b`,
             // `00937991`).
-            .translation_calls_plainly(&[0x0093_7870])
             .inputs(&[Input::Of(seeds)])
             .setup(move |e, case| {
                 let mut w = World::new(e, case.word(0));
@@ -3089,6 +3091,7 @@ fn lock_map() {
         .assert_same();
     Diff::new(entry!(0x0091_3880, low_process::lock_map_destructor(Ptr)))
         .in_world(&FEW, |w| vec![w.objects[9]])
+        .goes_by_address(&[0x0043_8af0])
         .run()
         .assert_same();
     Diff::new(entry!(
@@ -3096,6 +3099,7 @@ fn lock_map() {
         low_process::lock_map_base_destructor(Ptr)
     ))
     .in_world(&FEW, |w| vec![w.objects[9]])
+    .goes_by_address(&[0x0043_8af0])
     .run()
     .assert_same();
     let flags = |w: &mut World| {
@@ -3107,6 +3111,7 @@ fn lock_map() {
         low_process::lock_map_scalar_deleting_destructor(Ptr, u32) -> Ptr
     ))
     .in_world(&MANY, flags)
+    .goes_by_address(&[0x0043_8af0])
     .run()
     .assert_same();
     Diff::new(entry!(
@@ -3114,6 +3119,7 @@ fn lock_map() {
         low_process::lock_map_base_scalar_deleting_destructor(Ptr, u32) -> Ptr
     ))
     .in_world(&MANY, flags)
+    .goes_by_address(&[0x0043_8af0])
     .run()
     .assert_same();
     Diff::new(entry!(
@@ -3504,6 +3510,7 @@ fn targets_greetings_and_schedules() {
         0x0097_ede0,
     ])
     .goes_by_address(&[0x0042_5fd0])
+    .goes_by_address(&[0x0067_d920, 0x005e_04c0])
     .run()
     .assert_same();
     Diff::new(entry!(
@@ -3674,6 +3681,8 @@ fn acquire_lists_procedures_and_loads() {
         words.push(advance);
         words
     })
+    .goes_by_address(&[0x005f_9e00])
+    .goes_by_address(&[0x0060_6540])
     .run()
     .assert_same();
     Diff::new(entry!(0x0091_1f00, low_process::process_sandbox(Ptr, Ptr)))
@@ -3731,6 +3740,7 @@ fn acquire_lists_procedures_and_loads() {
     .ignore_calls(&[0x0055_9450])
     .goes_by_address(NATIVES_BY_ADDRESS)
     .goes_by_address(&[0x007b_3fa0])
+    .goes_by_address(&[0x0067_d920, 0x005e_04c0])
     .run()
     .assert_same();
 }
@@ -4487,6 +4497,7 @@ fn location_callback_and_object_test() {
     })
     .local_at(0x0089_1db0, 5, 4)
     .local_at(0x004c_ffe0, 4, 4)
+    .goes_by_address(&[0x004c_ffe0])
     .run()
     .assert_same();
 }
@@ -4511,6 +4522,7 @@ fn combat_alarm_and_follow() {
         .local_at(0x008b_06d0, 3, 4)
         .goes_by_address(NATIVES_BY_ADDRESS)
         .goes_by_address(&[0x0042_5fd0])
+        .goes_by_address(&[0x005d_8a70, 0x007b_3fa0])
         .run()
         .assert_same();
     Diff::new(entry!(
@@ -4555,10 +4567,12 @@ fn acquire_ambush_and_guard() {
     .goes_by_address(&[0x007b_3fa0])
     .goes_by_address(&[0x0042_5fd0, 0x0046_10d0, 0x0056_9140])
     .goes_by_address(&[0x0041_8460, 0x0048_e8a0])
+    .goes_by_address(&[0x004c_ffe0])
     .run()
     .assert_same();
     Diff::new(entry!(0x0090_8f70, low_process::process_acquire(Ptr, Ptr)))
         .in_world_5(&MOST_TURNS, process_actor_5)
+        .goes_by_address(&[0x004c_ffe0])
         .run()
         .assert_same();
     Diff::new(entry!(
@@ -5047,7 +5061,7 @@ trait InWorld6 {
 impl InWorld6 for Diff {
     fn in_world_6(self, seeds: &'static [u32], words: fn(&mut World) -> Vec<u32>) -> Diff {
         self.family(&AI)
-            .family(&CELL_REFS)
+            .family_with_doubles(&CELL_REFS)
             .family(&leaf::LEAVES)
             .family(&AI_QUERIES)
             .family(&CRT)
@@ -5183,6 +5197,8 @@ fn escort_activate_acquire_and_missed_packages() {
         w.seed_part_5(e);
         w.seed_part_6(e);
         w.seed_activate_byte_8(e);
+        // The reference's own activation has its tests in `typed_cell_refs`.
+        e.register(0x0057_3170, |_, _| 1u32.into_ret());
         activate_words(&mut w)
     })
     .goes_by_address(&[0x0042_5fd0])

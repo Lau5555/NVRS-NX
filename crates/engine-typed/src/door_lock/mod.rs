@@ -55,8 +55,6 @@ const GET_FACTION_RANK: u32 = 0x0047_d680;
 /// The value of a `TESGlobal` (`00526ac0`) and the `double` it is compared with (`01012060`,
 /// 0.0).
 const ZERO: u32 = 0x0101_2060;
-/// `InventoryChanges::ContainerHasObjects` (`004cffe0`, six words).
-const CONTAINER_HAS_OBJECTS: u32 = 0x004c_ffe0;
 /// The form `CanActorUnlockDoorLock` looks for in the inventory when the key is missing
 /// (`011ca268`).
 const UNLOCK_ITEM: u32 = 0x011c_a268;
@@ -534,12 +532,20 @@ pub fn door_lock_can_actor_unlock_door_lock(
         let key = e.get(lock, RefrLock::pKey);
         if key != 0 && e.get(data, ActorLockData::pInventory) != 0 {
             let inventory = e.get(data, ActorLockData::pInventory);
-            if e.call(
-                CONTAINER_HAS_OBJECTS,
-                &args![inventory, key, 0u32, 1u32, count.addr(), 0u32, 0u32],
-            )
-            .bool()
-            {
+            if engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x004c_ffe0,
+                crate::forms::inventorychanges::inventory_changes_container_has_objects(
+                    e,
+                    crate::word_as(inventory),
+                    crate::word_as(key),
+                    crate::word_as(0u32),
+                    crate::word_as(1u32),
+                    crate::word_as(count.addr()),
+                    crate::word_as(0u32),
+                    crate::word_as(0u32)
+                )
+            ) {
                 return true;
             }
         }
@@ -559,12 +565,20 @@ pub fn door_lock_can_actor_unlock_door_lock(
         }
         let item = e.global::<u32>(UNLOCK_ITEM);
         let inventory = e.get(data, ActorLockData::pInventory);
-        if e.call(
-            CONTAINER_HAS_OBJECTS,
-            &args![inventory, item, 0u32, 1u32, count.addr(), 0u32, 0u32],
-        )
-        .bool()
-        {
+        if engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004c_ffe0,
+            crate::forms::inventorychanges::inventory_changes_container_has_objects(
+                e,
+                crate::word_as(inventory),
+                crate::word_as(item),
+                crate::word_as(0u32),
+                crate::word_as(1u32),
+                crate::word_as(count.addr()),
+                crate::word_as(0u32),
+                crate::word_as(0u32)
+            )
+        ) {
             e.mem.set_u8(used_item.addr(), 1);
             return true;
         }

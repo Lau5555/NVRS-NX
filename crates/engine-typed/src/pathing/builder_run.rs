@@ -6,9 +6,6 @@ use engine_core::ptr::Ptr;
 use engine_core::{args, typed_call, Engine};
 
 use super::FAMILY;
-
-/// Callees.
-const NODE_LOCATION: u32 = 0x0071_7e50;
 const CELL_TEST: u32 = 0x0045_0ff0;
 
 /// The `PathBuilder`'s `pSolution` offset (Xbox PDB).
@@ -34,7 +31,11 @@ fn virtual_node(e: &mut Engine, sol: u32, index: u32) -> u32 {
 /// Whether the node at `index` has a cell that passes `00450ff0`.
 fn node_cell_passes(e: &mut Engine, sol: u32, index: u32) -> bool {
     let node = virtual_node(e, sol, index);
-    let location = e.call(NODE_LOCATION, &args![node]).u32();
+    let location = engine_core::typed_call!(
+        engine_core::typed::shared::FAMILY,
+        0x0071_7e50,
+        engine_core::typed::shared::address_plus_4(e, node)
+    );
     let cell: u32 = typed_call!(
         FAMILY,
         0x006d_d4f0,

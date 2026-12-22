@@ -26,6 +26,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 /// `operator new` (cdecl, size).
 const OPERATOR_NEW: u32 = 0x0040_1000;
@@ -254,7 +255,7 @@ fn queue_cell(
 
 /// The report's call of `004a8fe0` at `0x4A8BE6`.
 fn report_reads_budgets(e: &mut Engine) {
-    fn_004a8fe0(e);
+    e.call(0x004a_8fe0, &args![]);
 }
 
 // Translated from 004a8bb0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -325,7 +326,7 @@ pub fn fn_004a8bb0(
             let count = e
                 .call(SCENE_INFO_COUNTER, &args![scene_info, TOTAL_COUNTER])
                 .u32();
-            let sum = count as f64 + e.mem.f32(total_count.addr()) as f64;
+            let sum = (x87_step(count as f64) + e.mem.f32(total_count.addr()) as f64).value();
             e.mem.set_f32(total_count.addr(), sum as f32);
             for index in 0..COUNTER_ENTRY_COUNT {
                 let skip = e
@@ -336,7 +337,7 @@ pub fn fn_004a8bb0(
                         .inline_helper()
                         .call(0x004a_8f70, &args![scene_info, index])
                         .f32();
-                    let sum = part as f64 + e.mem.f32(total_size.addr()) as f64;
+                    let sum = (x87_step(part as f64) + e.mem.f32(total_size.addr()) as f64).value();
                     e.mem.set_f32(total_size.addr(), sum as f32);
                 }
             }
@@ -346,7 +347,7 @@ pub fn fn_004a8bb0(
         }
         if add_textures != 0 {
             let size = e.call(TEXTURE_USE_TOTAL_SIZE, &args![texture_map]).u32();
-            let sum = size as f64 + e.mem.f32(total_count.addr()) as f64;
+            let sum = (x87_step(size as f64) + e.mem.f32(total_count.addr()) as f64).value();
             e.mem.set_f32(total_count.addr(), sum as f32);
         }
         e.call(MAP_REMOVE_ALL, &args![WALKED_TABLE]);

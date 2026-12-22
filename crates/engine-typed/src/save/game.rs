@@ -68,12 +68,10 @@ const UNLOADED_FORM_BUFFER_CREATE_LOAD_BUFFER: u32 = 0x0086_6480;
 const UNLOADED_FORM_BUFFER_ADVANCED: u32 = 0x0086_6390;
 const INITIAL_DATA_KIND: u32 = 0x0084_e730;
 const HISTORY_ADD_NOTE: u32 = 0x0084_dff0;
-const CHANGED_FORM_ID_MAP_FLUSH: u32 = 0x0043_8af0;
 const ZERO_DOUBLE: u32 = 0x0101_2060;
 const THREAD_FLAGS_OFFSET: u32 = 0x294;
 const REFERENCE_MOVE_TO_LOCATION: u32 = 0x0056_1ef0;
 const FORM_NAME_LENGTH: u32 = 0x0047_4cb0;
-const REFERENCE_FULL_NAME: u32 = 0x0055_d520;
 const FORM_BUFFER_ARRAY_DESTRUCT: u32 = 0x0084_b5a0;
 const PACKAGE_LOCATION_MAP_DESTRUCT: u32 = 0x0084_b6c0;
 const EXPIRY_QUEUE_DESTRUCT: u32 = 0x0084_b9c0;
@@ -98,7 +96,6 @@ const FORM_BUFFER_ARRAY_VTABLE: u32 = 0x0107_f4b4;
 const HASH_MAP_BASE_VTABLE: u32 = 0x0107_f4c8;
 const EXPIRY_QUEUE_BASE_VTABLE: u32 = 0x0107_f4e8;
 const HASH_MAP_BASE_DESTRUCT: u32 = 0x0084_b720;
-const MAP_CLEAR_ITEMS: u32 = 0x0043_8af0;
 
 // ---- BGSSaveLoadGame's fields ----------------------------------------------
 
@@ -3510,7 +3507,11 @@ pub fn bgssaveloadgame_handle_unrevertible_changes(
                 let name = if e.call(FORM_NAME_LENGTH, &args![form]).u32() != 0 {
                     e.vcall(form, FORM_SLOT_NAME, &args![]).u32()
                 } else {
-                    e.call(REFERENCE_FULL_NAME, &args![form]).u32()
+                    engine_core::typed_call!(
+                        crate::cell_refs::FAMILY,
+                        0x0055_d520,
+                        crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(form))
+                    )
                 };
                 let flags_now = read_word(e, flag_slot.addr());
                 let base = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, form));
@@ -3620,7 +3621,11 @@ pub fn fn_0084a5b0(e: &mut Engine, this: Ptr) {
             }
         }
     });
-    e.call(CHANGED_FORM_ID_MAP_FLUSH, &args![map]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(map))
+    );
 }
 
 // Typed from 0084a6d0
@@ -4056,7 +4061,11 @@ pub fn fn_0084b650(e: &mut Engine, this: Ptr, size: u32) -> Ptr {
 /// `00438af0(this)`, then the base destructor body `0084b720`.
 pub fn fn_0084b6c0(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), PACKAGE_LOCATION_MAP_VTABLE);
-    e.call(MAP_CLEAR_ITEMS, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     typed_call!(
         crate::dispatch::FAMILY,
         0x0084_b720,
@@ -4115,14 +4124,22 @@ pub fn fn_0084b990(e: &mut Engine, _this: Ptr, item: u32, key_low: u32, key_high
 /// the base destructor body `0084ba20`.
 pub fn fn_0084b9c0(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), EXPIRY_QUEUE_VTABLE);
-    e.call(MAP_CLEAR_ITEMS, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     engine_core::typed_call!(crate::save::FAMILY, 0x0084_ba20, fn_0084ba20(e, this));
 }
 
 // Typed from 0084ba20
 pub fn fn_0084ba20(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), EXPIRY_QUEUE_BASE_VTABLE);
-    e.call(MAP_CLEAR_ITEMS, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     let buckets = e.mem.u32(this.addr().wrapping_add(HASH_MAP_TABLE));
     engine_core::typed_call!(
         crate::dispatch::FAMILY,

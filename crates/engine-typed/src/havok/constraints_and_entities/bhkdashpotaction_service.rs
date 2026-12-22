@@ -19,15 +19,21 @@ fn add_viewer_string(e: &mut Engine, list: u32, text: u32) {
     let capacity = e.mem.u16(list + 8) as u32;
     if index >= capacity {
         let grow_by = e.mem.u16(list + 0xe) as u32;
-        e.call(ARRAY_GROW, &args![list, grow_by + index]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(list),
+                crate::word_as(grow_by + index)
+            )
+        );
     }
     e.with_stack(4, |e, value| {
         e.mem.set_u32(value.addr(), text);
         engine_core::typed_call!(crate::process::FAMILY, 0x0096_ae90, crate::process::array::set_element(e, crate::word_as(list), crate::word_as(index), crate::word_as(value)); words list, index, value);
     });
 }
-
-const ARRAY_GROW: u32 = 0x0096_ad30;
 
 // Typed from 00cc3e50
 pub fn bhk_dashpot_action_create_cinfo(e: &mut Engine, this: Ptr, created: Ptr) -> u32 {

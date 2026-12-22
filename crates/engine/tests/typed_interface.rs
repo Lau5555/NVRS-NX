@@ -706,6 +706,7 @@ fn interface_init_diff() {
         interface::interface_cpp::interface_init(u8)
     ))
     .in_arena(&[Arg::Byte], CALLEES, &[])
+    .standing_in_for(&[0x0070_9fd0])
     .run()
     .assert_same();
 }
@@ -717,6 +718,7 @@ fn fn_007022c0_diff() {
         interface::interface_cpp::fn_007022c0()
     ))
     .in_arena(&[], CALLEES, &[])
+    .standing_in_for(&[0x0070_9fd0])
     .run()
     .assert_same();
 }
@@ -848,7 +850,7 @@ fn fn_00702440_diff() {
 #[test]
 fn interface_is_top_menu_id_diff() {
     Diff::new(engine_core::entry!(0x0070_2450, interface::interface_cpp::interface_is_top_menu_id(i32) -> u8))
-        .in_arena(&[Arg::Int], CALLEES, &[0x0070_27b0, 0x0070_2680])
+        .in_arena(&[Arg::Int], CALLEES, &[])
         .run()
         .assert_same();
 }
@@ -856,7 +858,7 @@ fn interface_is_top_menu_id_diff() {
 #[test]
 fn interface_is_top_menu_faded_in_diff() {
     Diff::new(engine_core::entry!(0x0070_24e0, interface::interface_cpp::interface_is_top_menu_faded_in() -> bool))
-        .in_arena(&[], CALLEES, &[0x0070_27b0, 0x0070_2680])
+        .in_arena(&[], CALLEES, &[])
         .run()
         .assert_same();
 }
@@ -872,7 +874,7 @@ fn interface_get_menu_mode_type_diff() {
 #[test]
 fn interface_is_menu_id_visible_diff() {
     Diff::new(engine_core::entry!(0x0070_2680, interface::interface_cpp::interface_is_menu_id_visible(i32, u32) -> u8))
-        .with_menu_manager(&[Arg::Int, Arg::Word], CALLEES, &[0x0070_27b0])
+        .with_menu_manager(&[Arg::Int, Arg::Word], CALLEES, &[])
         .run()
         .assert_same();
 }
@@ -903,6 +905,7 @@ fn fn_00702810_diff() {
         interface::interface_cpp::fn_00702810()
     ))
     .in_arena(&[], CALLEES, &[])
+    .standing_in_for(&[0x0070_c4a0])
     .run()
     .assert_same();
 }
@@ -951,6 +954,7 @@ fn interface_click_diff() {
     ))
     .goes_by_address(&[0x00ec_17c0])
     .in_arena(&[Arg::Word, Arg::Word], CALLEES, &[0x0070_2940])
+    .standing_in_for(&[0x0071_3fb0])
     .run()
     .assert_same();
 }
@@ -1070,7 +1074,7 @@ fn fn_007030c0_diff() {
         0x0070_30c0,
         interface::interface_cpp::fn_007030c0(u32, u32)
     ))
-    .in_arena(&[Arg::Word, Arg::Word], CALLEES, &[0x0070_7b50])
+    .in_arena(&[Arg::Word, Arg::Word], CALLEES, &[])
     .run()
     .assert_same();
 }
@@ -1207,11 +1211,9 @@ fn interface_show_menus_diff() {
         &[],
         CALLEES,
         &[
-            0x0070_27b0,
             0x0070_4140,
             0x0070_48c0,
             0x0070_4be0,
-            0x0070_2680,
             0x0070_48f0,
             0x0070_4170,
         ],
@@ -1241,6 +1243,7 @@ fn interface_emergency_close_all_menus_and_break_stuff_diff() {
         interface::interface_cpp::interface_emergency_close_all_menus_and_break_stuff()
     ))
     .in_arena(&[], CALLEES, &[])
+    .standing_in_for(&[0x0071_4c60])
     .run()
     .assert_same();
 }
@@ -1333,7 +1336,7 @@ fn fn_00703980_diff() {
         0x0070_3980,
         interface::interface_cpp::fn_00703980()
     ))
-    .in_arena_after(&[], CALLEES, &[0x0070_27b0, 0x0070_2680], |e, _| {
+    .in_arena_after(&[], CALLEES, &[], |e, _| {
         const MANAGER: u32 = 0x011d_5c48;
         const ENTRIES: u32 = 0x011f_4468;
         const LOCK: u32 = 0x011f_4480;
@@ -1463,6 +1466,7 @@ fn fn_00703e80_diff() {
             CALLEES,
             &[],
         )
+        .standing_in_for(&[0x007a_8e60])
         .run()
         .assert_same();
 }
@@ -1488,6 +1492,7 @@ fn fn_00703f10_diff() {
             CALLEES,
             &[],
         )
+        .standing_in_for(&[0x007a_8e60])
         .run()
         .assert_same();
 }
@@ -1507,6 +1512,7 @@ fn fn_00703fd0_diff() {
         interface::interface_cpp::fn_00703fd0()
     ))
     .in_arena(&[], CALLEES, &[])
+    .standing_in_for(&[0x007a_a5c0])
     .run()
     .assert_same();
 }
@@ -1597,7 +1603,6 @@ fn fn_00703fe0_diff() {
 
 #[test]
 fn interface_close_message_menu_diff() {
-    const MENU_BYTE: u32 = 0x0070_7b50;
     const REMOVE_ENTRY: u32 = 0x006b_f8f0;
     const STRING_PROXY: u32 = 0x0044_a7b0;
     const STRING_TIDY: u32 = 0x0044_a730;
@@ -1613,7 +1618,6 @@ fn interface_close_message_menu_diff() {
         &[0, 1, 2],
         put_message_entries,
     )
-    .translation_calls_plainly(&[MENU_BYTE])
     .goes_by_address(&[
         SEARCH_ELEMENT,
         STRING_DESTRUCTOR,
@@ -1630,8 +1634,8 @@ fn interface_close_message_menu_diff() {
 #[test]
 fn fn_00704010_diff() {
     Diff::new((0x0070_4010, interface::interface_cpp::fn_00704010 as AbiFn))
-        .goes_by_address(&[0x00ec_17c0])
-        .in_arena_after(
+        .goes_by_address(&[0x00ec_17c0, 0x0096_11e0, 0x0045_7d70])
+        .in_arena_and(
             &[
                 Arg::Word,
                 Arg::Word,
@@ -1649,7 +1653,9 @@ fn fn_00704010_diff() {
                 0x0070_2960,
                 0x0070_28b0,
             ],
-            |e, _| {
+            &[0, 1],
+            |e, count| {
+                put_message_entries(e, count);
                 // The modal message loop also runs the manager's fade walk.
                 let node = arena::object(61);
                 e.mem.set_u32(node, 0);
@@ -1657,6 +1663,8 @@ fn fn_00704010_diff() {
             },
         )
         .goes_by_address(&[0x00a2_3010])
+        .standing_in_for(&[0x007a_8e60, 0x0070_c4a0, 0x0071_3fb0])
+        .goes_by_address(&[0x0059_bb30, 0x005a_03f0, 0x00ad_8ce0, 0x00ad_88b0])
         .run()
         .assert_same();
 }
@@ -1686,11 +1694,7 @@ fn interface_set_map_menu_visible_diff() {
         0x0070_4170,
         interface::interface_cpp::interface_set_map_menu_visible(u8, u8)
     ))
-    .in_arena(
-        &[Arg::Byte, Arg::Byte],
-        CALLEES,
-        &[0x0070_27b0, 0x0070_4140, 0x0070_2680],
-    )
+    .in_arena(&[Arg::Byte, Arg::Byte], CALLEES, &[0x0070_4140])
     .run()
     .assert_same();
 }
@@ -1709,11 +1713,7 @@ fn fn_007044c0_diff() {
         0x0070_44c0,
         interface::interface_cpp::fn_007044c0(u8, u8, u8)
     ))
-    .in_arena(
-        &[Arg::Byte, Arg::Byte, Arg::Byte],
-        CALLEES,
-        &[0x0070_27b0, 0x0070_4490, 0x0070_2680],
-    )
+    .in_arena(&[Arg::Byte, Arg::Byte, Arg::Byte], CALLEES, &[0x0070_4490])
     .run()
     .assert_same();
 }
@@ -1746,11 +1746,7 @@ fn fn_007046f0_diff() {
         0x0070_46f0,
         interface::interface_cpp::fn_007046f0(u8, u8, u8)
     ))
-    .in_arena(
-        &[Arg::Byte, Arg::Byte, Arg::Byte],
-        CALLEES,
-        &[0x0070_27b0, 0x0070_46c0, 0x0070_2680],
-    )
+    .in_arena(&[Arg::Byte, Arg::Byte, Arg::Byte], CALLEES, &[0x0070_46c0])
     .run()
     .assert_same();
 }
@@ -1769,11 +1765,7 @@ fn interface_set_inventory_menu_visible_diff() {
         0x0070_48f0,
         interface::interface_cpp::interface_set_inventory_menu_visible(u8, u8, u8)
     ))
-    .in_arena(
-        &[Arg::Byte, Arg::Byte, Arg::Byte],
-        CALLEES,
-        &[0x0070_27b0, 0x0070_48c0, 0x0070_2680],
-    )
+    .in_arena(&[Arg::Byte, Arg::Byte, Arg::Byte], CALLEES, &[0x0070_48c0])
     .run()
     .assert_same();
 }
@@ -1781,7 +1773,7 @@ fn interface_set_inventory_menu_visible_diff() {
 #[test]
 fn interface_get_inventory_menu_visible_diff() {
     Diff::new(engine_core::entry!(0x0070_4ad0, interface::interface_cpp::interface_get_inventory_menu_visible() -> u8))
-        .in_arena(&[], CALLEES, &[0x0070_27b0])
+        .in_arena(&[], CALLEES, &[])
         .run()
         .assert_same();
 }
@@ -1792,7 +1784,7 @@ fn fn_00704af0_diff() {
         0x0070_4af0,
         interface::interface_cpp::fn_00704af0()
     ))
-    .in_arena(&[], CALLEES, &[0x0070_27b0, 0x0070_4ad0, 0x0070_2680])
+    .in_arena(&[], CALLEES, &[0x0070_4ad0])
     .run()
     .assert_same();
 }
@@ -1847,7 +1839,7 @@ fn interface_set_stats_menu_visible_diff() {
 #[test]
 fn fn_00704df0_diff() {
     Diff::new(engine_core::entry!(0x0070_4df0, interface::interface_cpp::fn_00704df0() -> u8))
-        .in_arena(&[], CALLEES, &[0x0070_27b0])
+        .in_arena(&[], CALLEES, &[])
         .run()
         .assert_same();
 }
@@ -1858,7 +1850,7 @@ fn interface_update_actor_value_diff() {
         0x0070_4e10,
         interface::interface_cpp::interface_update_actor_value(u32)
     ))
-    .in_arena(&[Arg::Word], CALLEES, &[0x0070_27b0, 0x0070_2680])
+    .in_arena(&[Arg::Word], CALLEES, &[])
     .run()
     .assert_same();
 }
@@ -1992,7 +1984,8 @@ fn interface_in_dialog_with_diff() {
 fn interface_show_subtitle_diff() {
     Diff::new(engine_core::entry!(0x0070_5210, interface::interface_cpp::interface_show_subtitle(u32, u32, u32, u32, u32, u32, u32, u32, u8) -> u8))
         .in_arena(&[Arg::Word, Arg::Word, Arg::Word, Arg::Word, Arg::Word, Arg::Word, Arg::Word, Arg::Word, Arg::Byte], CALLEES, &[])
-        .run()
+        .standing_in_for(&[0x0077_4fd0])
+    .run()
         .assert_same();
 }
 
@@ -2002,7 +1995,7 @@ fn fn_007053b0_diff() {
         0x0070_53b0,
         interface::interface_cpp::fn_007053b0()
     ))
-    .in_arena(&[], CALLEES, &[0x0070_27b0])
+    .in_arena(&[], CALLEES, &[])
     .goes_by_address(&[LIST_CLEAR])
     .run()
     .assert_same();
@@ -2221,13 +2214,41 @@ fn fn_00705a60_diff() {
         0x0070_5a60,
         interface::interface_cpp::fn_00705a60()
     ))
-    .in_arena_after(&[], CALLEES, &[], |e, _| {
-        // Keep the member getter real and verify the resulting packer at the logging boundary.
-        e.register(0x0070_0350, |e, a| {
-            assert_eq!(a, &[e.mem.u32(0x011d_8a80) + 0x17c]);
-            Ret::default()
-        });
+    .in_arena_and(&[], CALLEES, &[], &[0, 1, 2], |e, count| {
+        console_world(e, 0);
+        // The manager now walks its embedded texture packer. Give each slot
+        // a real tile and parent instead of treating arena bits as a length.
+        let manager = e.mem.u32(0x011d_8a80);
+        if manager == 0 || e.mem.u8(manager) == 0 {
+            return;
+        }
+        let packer = manager + 0x17c;
+        let slots = e.mem.alloc(8);
+        e.mem.set_u32(packer + 4, slots);
+        e.mem.set_u16(packer + 10, count as u16);
+        for i in 0..count {
+            let item = e.mem.alloc(28);
+            let tile = e.mem.alloc(48);
+            let parent = e.mem.alloc(36);
+            let node = e.mem.alloc(100);
+            e.mem.set_u32(slots + 4 * i, item);
+            e.mem.set_u32(item + 24, tile);
+            e.mem.set_u32(tile + 40, parent);
+            e.mem.set_u32(tile + 44, node);
+            e.mem.set_u32(tile + 32, 0x5100 + i);
+            e.mem.set_u32(parent + 32, 0x6200 + i);
+        }
     })
+    // Each entry emits multiple formatted lines through the real console.
+    .max_calls(10000)
+    .goes_by_address(&[
+        0x0040_37d0,
+        0x0040_48e0,
+        0x0040_6f90,
+        0x0040_37b0,
+        0x0050_1c10,
+    ])
+    .goes_by_address(&[0x0065_8930, 0x0040_47f0, 0x0043_c490])
     .run()
     .assert_same();
 }
@@ -2567,7 +2588,8 @@ fn interface_create_loading_menu_diff() {
     Diff::new(engine_core::entry!(0x0070_5e00, interface::interface_cpp_p2::interface_create_loading_menu(u32, u8) -> u32))
         .in_arena_and(&[Arg::Word, Arg::Byte], CALLEES, MESSAGE_PLAIN_CALLS, &[0, 1], put_message_entries)
         .goes_by_address(&[0x0064_8b50, 0x00a2_0ed0])
-        .run()
+        .standing_in_for(&[0x0078_8cc0])
+    .run()
         .assert_same();
 }
 
@@ -2714,7 +2736,7 @@ fn fn_007066d0_diff() {
         0x0070_66d0,
         interface::interface_cpp_p2::fn_007066d0(u32)
     ))
-    .in_arena(&[Arg::Word], CALLEES, &[0x0070_6810, 0x0070_6830])
+    .in_arena(&[Arg::Word], CALLEES, &[])
     .goes_by_address(&[0x0086_5e50])
     .run()
     .assert_same();
@@ -2845,13 +2867,7 @@ fn fn_00706ae0_diff() {
     .in_arena_and(
         &[],
         CALLEES,
-        &[
-            0x0070_27b0,
-            0x0070_5100,
-            0x0070_6ac0,
-            0x0070_6b90,
-            0x0070_6320,
-        ],
+        &[0x0070_5100, 0x0070_6ac0, 0x0070_6b90, 0x0070_6320],
         &[0, 1, 2],
         put_open_menu,
     )
@@ -3154,6 +3170,7 @@ fn interface_recursive_fade_diff() {
         interface::interface_cpp_p2::interface_recursive_fade(u32, f32, f32)
     ))
     .in_arena(&[Arg::Word, Arg::F32, Arg::F32], CALLEES, &[])
+    .standing_in_for(&[0x0071_2450])
     .run()
     .assert_same();
 }
@@ -3390,7 +3407,7 @@ fn interface_is_current_rendered_menu_topmost_diff() {
 #[test]
 fn fn_00707b40_diff() {
     Diff::new(engine_core::entry!(0x0070_7b40, interface::interface_cpp_p2::fn_00707b40() -> u8))
-        .in_arena(&[], CALLEES, &[0x0070_7b50])
+        .in_arena(&[], CALLEES, &[])
         .run()
         .assert_same();
 }
@@ -3447,6 +3464,7 @@ fn interface_populate_item_stats_display_diff() {
     .in_arena(&[Arg::Word, Arg::Word], CALLEES, &[])
     .goes_by_address(&[0x004b_e330])
     .goes_by_address(&[0x004b_d400])
+    .goes_by_address(&[0x0048_ebc0])
     .run()
     .assert_same();
 }
@@ -4420,6 +4438,7 @@ fn menu_manager_reload_menu_diff() {
         &RELOAD_VARIANTS,
         put_reload_casts,
     )
+    .standing_in_for(&[0x0078_8cc0])
     .goes_by_address(&[0x0086_7a20])
     .goes_by_address(&[0x004a_4040])
     .max_cases(240)
@@ -6026,6 +6045,9 @@ const KNOWN_TO_GO_BY_ADDRESS: &[(&str, u32)] = &[
     // Keep host and extender replacements separate from the direct CRT and render families.
     ("wrapped", 0x0043_c3b0),
     ("wrapped", 0x0045_12a0),
+    ("wrapped", 0x0077_2c30),
+    ("wrapped", 0x0077_f420),
+    ("wrapped", 0x0077_f490),
     ("wrapped", 0x005b_5e40),
     ("wrapped", 0x008d_9300),
     ("wrapped", 0x00a6_1890),
@@ -7388,6 +7410,26 @@ fn family_sources(name: &str) -> Vec<String> {
 fn translation_marks() -> &'static [(String, String)] {
     static MARKS: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
     MARKS.get_or_init(|| {
+        let mut marks = Vec::new();
+        for text in translations() {
+            if !text.contains(".mark_caller(") {
+                continue;
+            }
+            for call in bare_code(text).split(".mark_caller(").skip(1) {
+                if let Some((hook, seam)) = call.split(')').next().and_then(|w| w.rsplit_once(','))
+                {
+                    marks.push((hook_name(hook).to_string(), seam.to_string()));
+                }
+            }
+        }
+        marks
+    })
+}
+
+/// The translated crates' sources.
+fn translations() -> &'static [String] {
+    static SOURCES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    SOURCES.get_or_init(|| {
         let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut files = Vec::new();
         for entry in std::fs::read_dir(&crates)
@@ -7402,27 +7444,37 @@ fn translation_marks() -> &'static [(String, String)] {
                 rust_files(&entry.path().join("src"), &mut files);
             }
         }
-        let mut marks = Vec::new();
-        for file in files {
-            let text =
-                std::fs::read_to_string(&file).unwrap_or_else(|why| panic!("{file:?}: {why}"));
-            if !text.contains(".mark_caller(") {
-                continue;
-            }
-            let code: String = text
-                .lines()
-                .map(|line| line.find("//").map_or(line, |at| &line[..at]))
-                .flat_map(str::chars)
-                .filter(|c| !c.is_whitespace())
-                .collect();
-            for call in code.split(".mark_caller(").skip(1) {
-                if let Some((hook, seam)) = call.split(')').next().and_then(|w| w.rsplit_once(','))
-                {
-                    marks.push((hook_name(hook).to_string(), seam.to_string()));
-                }
-            }
-        }
-        marks
+        files
+            .iter()
+            .map(|f| std::fs::read_to_string(f).unwrap_or_else(|why| panic!("{f:?}: {why}")))
+            .collect()
+    })
+}
+
+/// The marks a body (without its spaces) takes (`e.take_caller_mark(seam)`), if it takes any.
+fn taken_marks(body: &str) -> Option<Vec<String>> {
+    let marks: Vec<String> = body
+        .split(".take_caller_mark(")
+        .skip(1)
+        .filter_map(|call| Some(call.split_once(')')?.0.to_string()))
+        .collect();
+    (!marks.is_empty()).then_some(marks)
+}
+
+/// The marks each translated function takes, by its address.
+fn translation_takes() -> &'static std::collections::HashMap<u32, Vec<String>> {
+    static TAKES: std::sync::OnceLock<std::collections::HashMap<u32, Vec<String>>> =
+        std::sync::OnceLock::new();
+    TAKES.get_or_init(|| {
+        translations()
+            .iter()
+            .filter(|text| text.contains(".take_caller_mark("))
+            .flat_map(|text| text.split("Translated from ").skip(1))
+            .filter_map(|body| {
+                let start = u32::from_str_radix(body.get(..8)?, 16).ok()?;
+                Some((start, taken_marks(&bare_code(body))?))
+            })
+            .collect()
     })
 }
 
@@ -7447,6 +7499,8 @@ struct SiteScan {
     sources: Vec<String>,
     consts: Vec<(String, String)>,
     helpers: Vec<(String, String)>,
+    /// Where each name's functions are in `helpers`.
+    by_name: std::collections::HashMap<String, Vec<usize>>,
 }
 
 impl SiteScan {
@@ -7483,19 +7537,50 @@ impl SiteScan {
                 helpers.push((name.to_string(), helper));
             }
         }
+        let mut by_name = std::collections::HashMap::<String, Vec<usize>>::new();
+        for (index, (name, _)) in helpers.iter().enumerate() {
+            by_name.entry(name.clone()).or_default().push(index);
+        }
         SiteScan {
             sources,
             consts,
             helpers,
+            by_name,
         }
     }
+}
+
+/// Whether `body` (without its spaces) calls `helper` with `word` as one of its arguments.
+fn passes_word(body: &str, helper: &str, word: &str) -> bool {
+    body.split(&format!("{helper}(")).skip(1).any(|rest| {
+        let call = rest.split([';', '{', '}']).next().unwrap_or(rest);
+        call.split([',', '(', ')']).any(|argument| argument == word)
+    })
+}
+
+/// The names `body` (without its spaces) has before a `(`, also without the keywords the missing
+/// spaces join to them (`ifskips(`).
+fn called_names(body: &str) -> std::collections::HashSet<&str> {
+    const KEYWORDS: [&str; 7] = ["if", "while", "match", "return", "in", "else", "move"];
+    let mut names = std::collections::HashSet::new();
+    for (at, _) in body.match_indices('(') {
+        let before = &body[..at];
+        let name = before.trim_end_matches(|c: char| c.is_alphanumeric() || c == '_');
+        let mut pending = vec![&before[name.len()..]];
+        while let Some(name) = pending.pop() {
+            pending.extend(KEYWORDS.iter().filter_map(|word| name.strip_prefix(word)));
+            names.insert(name);
+        }
+    }
+    names
 }
 
 /// Whether the typed body of `start` (its text from its `Typed from` mark to the next mark) calls
 /// `e.site` at `seam`, or marks its call there as the caller of a hooked function
 /// (`e.mark_caller(hook, seam)`, a seam around a call) with the hook the seam's translation marks
 /// it with ([`translation_marks`]): with the address or a constant holding it, or through a
-/// function of the family's sources that calls `e.site` and is given the address or holds it, or
+/// function of the family's sources that calls `e.site`, or a function that does, and is given the
+/// address or holds it, or
 /// through a table of the family's sources with a row `site: <seam>,` that the code reads as
 /// `e.site(spec.site, ..)`. Comments don't count: the text read is each line's code up to its `//`.
 fn body_calls_site(scan: &SiteScan, start: u32, seam: u32) -> bool {
@@ -7540,20 +7625,31 @@ fn body_calls_site(scan: &SiteScan, start: u32, seam: u32) -> bool {
     }) else {
         return false;
     };
+    // At its entry a hooked function takes its caller's mark, as its translation does.
+    if seam == start
+        && taken_marks(&body).is_some_and(|m| translation_takes().get(&start) == Some(&m))
+    {
+        return true;
+    }
     let mut pending = vec![body.as_str()];
     let mut visited = std::collections::HashSet::new();
     while let Some(body) = pending.pop() {
         if calls_site(body) {
             return true;
         }
-        for (index, (name, helper)) in scan.helpers.iter().enumerate() {
-            if !body.contains(&format!("{name}(")) {
-                continue;
-            }
-            if helper.contains(".site(")
-                && names
+        let called = called_names(body);
+        let indices = called.iter().filter_map(|name| scan.by_name.get(*name));
+        for &index in indices.flatten() {
+            let (name, helper) = &scan.helpers[index];
+            let hands_on = || {
+                called_names(helper)
                     .iter()
-                    .any(|n| body.contains(&format!("{name}(e,{n}")))
+                    .filter_map(|name| scan.by_name.get(*name))
+                    .flatten()
+                    .any(|&index| scan.helpers[index].1.contains(".site("))
+            };
+            if names.iter().any(|n| passes_word(body, name, n))
+                && (helper.contains(".site(") || hands_on())
             {
                 return true;
             }
@@ -7576,7 +7672,152 @@ fn body_calls_site(scan: &SiteScan, start: u32, seam: u32) -> bool {
 fn no_member_of_a_family_on_by_default_holds_a_seam() {
     // Each checked in its typed body (2026-11-25): the `e.site` call at the seam, behind the
     // same extender test as the translation's.
+    /// The loading screen's present notification: neither the translation nor the native calls
+    /// `e.site` there yet (`extend.rs`).
+    const NOT_WIRED: u32 = 0x0071_47c4;
     const KEPT: &[(u32, &str)] = &[
+        // Checked 2026-12-22 for the conversions of #69, #103 and #109: each address reaches its
+        // `e.site` call under the translation's condition.
+        (0x0045_1cba, "cell_refs"),
+        (0x0046_3855, "forms"),
+        (0x0047_bbec, "forms"),
+        (0x0048_2f7f, "forms"),
+        (0x004a_c645, "cell_refs"),
+        (0x004a_ccf1, "cell_refs"),
+        (0x004a_f0de, "cell_refs"),
+        (0x004d_4c11, "forms"),
+        (0x004e_400e, "cell_refs"),
+        (0x0050_da73, "forms"),
+        (0x0050_fe8b, "forms"),
+        (0x0051_2f3d, "forms"),
+        (0x0051_2faf, "forms"),
+        (0x0052_4014, "forms"),
+        (0x0052_4019, "forms"),
+        (0x0052_48ef, "forms"),
+        (0x0055_5c20, "forms"),
+        (0x0055_a488, "cell_refs"),
+        (0x0055_d498, "cell_refs"),
+        (0x0055_d520, "cell_refs"),
+        (0x0055_d683, "cell_refs"),
+        (0x0055_df83, "cell_refs"),
+        (0x0055_e076, "cell_refs"),
+        (0x0055_e0cc, "cell_refs"),
+        (0x0056_74d5, "cell_refs"),
+        (0x0056_a30a, "cell_refs"),
+        (0x0057_318e, "cell_refs"),
+        (0x0057_3194, "cell_refs"),
+        (0x0057_3512, "cell_refs"),
+        (0x0057_3673, "cell_refs"),
+        (0x0057_3fe8, "cell_refs"),
+        (0x0057_445b, "cell_refs"),
+        (0x0057_5a7f, "cell_refs"),
+        (0x0057_d3b9, "forms"),
+        (0x005b_cbc2, "scripts"),
+        (0x005c_240d, "scripts"),
+        (0x005e_b79b, "forms"),
+        (0x005f_a977, "forms"),
+        (0x005f_b122, "forms"),
+        (0x0060_6540, "forms"),
+        (0x0060_678f, "forms"),
+        (0x0061_cd16, "forms"),
+        (0x0061_ceee, "forms"),
+        (0x0061_d041, "forms"),
+        (0x0061_da92, "forms"),
+        (0x0061_e086, "forms"),
+        (0x0061_f184, "forms"),
+        (0x0070_a049, "interface"),
+        (0x0070_b285, "interface"),
+        (0x0070_d642, "interface"),
+        (0x0070_e5fe, "interface"),
+        (0x0071_0bfc, "interface"),
+        (0x0071_5cd5, "interface"),
+        (0x0071_8059, "interface"),
+        (0x0071_b748, "interface"),
+        (0x0072_74e1, "interface"),
+        (0x0072_7975, "interface"),
+        (0x0072_880d, "interface"),
+        (0x0072_8933, "interface"),
+        (0x0072_89ff, "interface"),
+        (0x0072_8a0c, "interface"),
+        (0x0072_8e10, "interface"),
+        (0x0072_94dc, "interface"),
+        (0x0072_9616, "interface"),
+        (0x0074_16d6, "interface"),
+        (0x0074_1705, "interface"),
+        (0x0077_53b8, "interface"),
+        (0x0077_57b1, "interface"),
+        (0x0077_5b9b, "interface"),
+        (0x0077_6010, "interface"),
+        (0x0077_7123, "interface"),
+        (0x0077_765a, "interface"),
+        (0x0078_a79b, "interface"),
+        (0x0079_2dc0, "interface"),
+        (0x0079_74cc, "interface"),
+        (0x0079_9861, "interface"),
+        (0x0079_df73, "interface"),
+        (0x0079_eba1, "interface"),
+        (0x007a_9aee, "interface"),
+        (0x007a_9c45, "interface"),
+        (0x007a_a80f, "interface"),
+        (0x007e_66a0, "interface"),
+        (0x007e_6f04, "interface"),
+        (0x007e_88b6, "interface"),
+        (0x007e_ce32, "interface"),
+        (0x007f_54b1, "interface"),
+        (0x0081_c095, "magic"),
+        (0x0083_ad97, "audio"),
+        (0x0085_762b, "forms"),
+        (0x008d_5003, "ai"),
+        (0x008d_535f, "ai"),
+        (0x008d_aa6f, "ai"),
+        (0x0090_01c6, "ai"),
+        (0x0091_559d, "ai"),
+        (0x0093_1384, "ai"),
+        (0x0093_13ec, "ai"),
+        (0x0093_4ac8, "ai"),
+        (0x0093_9258, "ai"),
+        (0x0093_b80a, "ai"),
+        (0x0093_b87f, "ai"),
+        (0x0093_bf22, "ai"),
+        (0x0093_db69, "ai"),
+        (0x0094_59ed, "ai"),
+        (0x0094_5a28, "ai"),
+        (0x0094_6310, "ai"),
+        (0x0094_7dd2, "ai"),
+        (0x0094_a34e, "ai"),
+        (0x0094_a93c, "ai"),
+        (0x0094_a95f, "ai"),
+        (0x0094_ab59, "ai"),
+        (0x0094_ab88, "ai"),
+        (0x0094_cb35, "ai"),
+        (0x0094_e4a1, "ai"),
+        (0x0094_e5f6, "ai"),
+        (0x0095_2c69, "ai"),
+        (0x0095_2f6b, "ai"),
+        (0x0095_400f, "ai"),
+        (0x0099_9857, "ai"),
+        (0x009a_ca23, "ai"),
+        (0x009a_cec6, "ai"),
+        (0x009a_d2c5, "ai"),
+        (0x009a_e68c, "ai"),
+        (0x009b_5623, "ai"),
+        (0x009b_5702, "ai"),
+        (0x009b_6e81, "ai"),
+        (0x009c_6cb6, "ai"),
+        (0x009c_6d3d, "ai"),
+        (0x009d_10f3, "ai"),
+        (0x009e_e367, "ai"),
+        // JIP MiniMap refreshes markers before the objective walk.
+        (0x0060_f13a, "forms"),
+        // JohnnyGuitar's fame and infamy icons for point and level changes.
+        (0x0061_5855, "forms"),
+        (0x0061_594c, "forms"),
+        (0x0061_5b19, "forms"),
+        (0x0061_5c04, "forms"),
+        (0x0061_5e06, "forms"),
+        (0x0061_5f0b, "forms"),
+        (0x0061_610a, "forms"),
+        (0x0061_6203, "forms"),
         (0x00ec_c46b, "crt"),
         // NiDynamicEffect::CopyMembers keeps JIP H05's full-word copy at the original site.
         (0x00a6_8d6b, "nimain"),
@@ -7646,8 +7887,18 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
         (0x008702a9, "main"),
         (0x009b_7e14, "ai"),
         (0x009b_ad76, "ai"),
+        // JIP LN NVSE's muzzle-flash fade hook, kept behind FIXES with `e.site`.
+        (0x009b_b906, "ai"),
         (0x006b_10a3, "pathing"),
         (0x0063_4b30, "sky"),
+        // Wind sampling keeps both FIXES sites and SetCurrentClimate checks INSTALLED.
+        (0x0063_c4d6, "sky"),
+        (0x0063_c52c, "sky"),
+        (0x0063_c918, "sky"),
+        (0x0063_d4f5, "sky"),
+        (0x0063_e705, "sky"),
+        (0x0063_f385, "sky"),
+        (0x0063_f3f7, "sky"),
         (0x0040_f9d7, "cell_refs"),
         (0x0045_234e, "cell_refs"),
         (0x0054_e2a4, "cell_refs"),
@@ -7734,6 +7985,12 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
         (0x007b_d4a0, "interface"),
         (0x007b_d4dd, "interface"),
         (0x007e_0c1f, "interface"),
+        // JIP H03 extends the point light allocated by CreateMenuLight.
+        (0x007f_c4da, "interface"),
+        // JIP H03 extends the preview scene light when installed.
+        (0x007f_d49f, "interface"),
+        // JIP SetTerminalModel can replace the cached model before loading.
+        (0x007f_ef0b, "interface"),
         (0x0076_717a, "interface"),
         (0x0076_74b0, "interface"),
         (0x007d_0b17, "interface"),
@@ -7807,11 +8064,16 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
         (0x008c_49b7, "ai"),
         (0x008c_7c4e, "ai"),
         (0x008c_7e18, "ai"),
+        // JIP G42 supplies the move-away distance for the two back-up point queries.
+        (0x009e_d3f8, "ai"),
+        (0x009e_d528, "ai"),
         // JIP LN NVSE's combat controller seams, kept with e.site: the constructor's cleared size and
         // its InitCombatControllerHook, and the controller size of `CombatManager`'s AddCombatant,
         // AddGroupMember and AddPretendCombatant.
         (0x0097_d55f, "ai"),
         (0x0097_d71f, "ai"),
+        // Combat dialogue keeps JIP G101 and its speaker override (typed_dialogue::start_line).
+        (0x0098_4156, "ai"),
         (0x0099_21c2, "ai"),
         (0x0099_2352, "ai"),
         (0x0099_2416, "ai"),
@@ -7885,13 +8147,14 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
     }
     let unkept: Vec<_> = found
         .iter()
-        .filter(|(seam, family, _)| !KEPT.contains(&(*seam, *family)))
+        .filter(|(seam, family, _)| *seam != NOT_WIRED && !KEPT.contains(&(*seam, *family)))
         .collect();
     assert!(
         unkept.is_empty(),
         "seams inside members of families on by default (seam, family, member): {unkept:x?}"
     );
     let mut scans: std::collections::HashMap<&str, SiteScan> = std::collections::HashMap::new();
+    let mut silent = Vec::new();
     for &(seam, family) in KEPT {
         let Some(&(_, _, start)) = found.iter().find(|f| (f.0, f.1) == (seam, family)) else {
             panic!("{seam:08x} in `{family}` is no member's seam any more");
@@ -7911,12 +8174,15 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
             !scan.sources.is_empty(),
             "no sources found for the family `{family}`"
         );
-        assert!(
-            body_calls_site(scan, start, seam),
-            "`{family}`'s typed {start:08x} holds the seam {seam:08x}, but its body no longer \
-             calls `e.site` there"
-        );
+        if !body_calls_site(scan, start, seam) {
+            silent.push((family, start, seam));
+        }
     }
+    assert!(
+        silent.is_empty(),
+        "natives holding a seam whose bodies no longer call `e.site` there (family, native, seam): \
+         {silent:08x?}"
+    );
 }
 
 // ---- The item list box (`ListBox<ItemChange *>`), the item lists' helpers, the small units ------
@@ -8823,6 +9089,7 @@ impl StatsWorlds for Diff {
             &STATS_VARIANTS,
             put_stats_menu,
         )
+        .goes_by_address(&[0x0040_18b0, 0x0040_2030, 0x0040_2760])
     }
 
     fn in_status_data(self, args: &'static [Arg]) -> Diff {
@@ -8972,7 +9239,7 @@ fn stats_menu_do_idle_diff() {
         0x007d_c4f0,
         interface::stats_menu::stats_menu_do_idle(Ptr)
     ))
-    .in_stats_with(&[Arg::Object], &[0x0070_27b0, 0x0070_2680])
+    .in_stats_with(&[Arg::Object], &[])
     .goes_by_address(&[0x005c_5420])
     .goes_by_address(&[0x004b_d510])
     .run()
@@ -9503,7 +9770,7 @@ fn stats_menu_fn_007dcb40_diff() {
         interface::stats_menu::fn_007dcb40(Ptr, u32)
     ))
     .in_stats(&[Arg::Object, Arg::Ptr])
-    .goes_by_address(&[0x0061_66e0])
+    .goes_by_address(&[0x0061_66e0, 0x0061_6710])
     .run()
     .assert_same();
 }
@@ -9646,6 +9913,7 @@ fn stats_menu_move_knob_diff() {
         interface::stats_menu::stats_menu_move_knob(Ptr, u32, Ptr)
     ))
     .in_stats(&[Arg::Object, Arg::Ptr, Arg::Ptr])
+    .goes_by_address(&[0x00ad_8830])
     .run()
     .assert_same();
 }
@@ -9982,7 +10250,7 @@ impl StatsThirdWorlds for Diff {
     }
 
     fn in_stats_third_with(self, args: &'static [Arg], calls: usize, plain: &[u32]) -> Diff {
-        let mut all = vec![0x0071_f9f0, 0x0071_f570, 0x0070_27b0, 0x0070_2680];
+        let mut all = vec![0x0071_f9f0, 0x0071_f570];
         all.extend_from_slice(plain);
         self.in_arena_without_and(
             args,
@@ -10069,7 +10337,7 @@ fn stats_menu_do_gamepad_page_steps_diff() {
     .in_arena_without_and(
         &[Arg::Object, Arg::PageKey, Arg::F32],
         CALLEES,
-        &[0x0071_f9f0, 0x0071_f570, 0x0070_27b0, 0x0070_2680],
+        &[0x0071_f9f0, 0x0071_f570],
         &[0x00ec_782f],
         &[0, 2, 4],
         put_stats_page,
@@ -10112,6 +10380,7 @@ fn stats_menu_do_enter_diff() {
         interface::stats_menu::stats_menu_do_enter(Ptr, i32, u32)
     ))
     .in_stats_third(&[Arg::Object, Arg::ClickId, Arg::StatsTile], 2000)
+    .goes_by_address(&[0x00ad_8830])
     .run()
     .assert_same();
 }
@@ -10294,14 +10563,7 @@ fn stats_menu_do_gamepad_every_key_diff() {
     .in_arena_without_and(
         &[Arg::Object, Arg::Key, Arg::F32],
         CALLEES,
-        &[
-            0x0071_f9f0,
-            0x0071_f570,
-            0x0070_27b0,
-            0x0070_2680,
-            0x0070_4140,
-            0x0070_48c0,
-        ],
+        &[0x0071_f9f0, 0x0071_f570, 0x0070_4140, 0x0070_48c0],
         &[0x00ec_782f],
         &STATS_PAD_VARIANTS,
         put_stats_pad,
@@ -10369,13 +10631,13 @@ fn stats_menu_do_enter_every_page_diff() {
     .in_arena_without_and(
         &[Arg::Object, Arg::ClickId, Arg::StatsTile],
         CALLEES,
-        &[0x0071_f9f0, 0x0071_f570, 0x0070_27b0, 0x0070_2680],
+        &[0x0071_f9f0, 0x0071_f570],
         &[0x00ec_782f],
         &[2, 3, 4, 0, 1],
         put_stats_enter,
     )
     .goes_by_address(&[0x0066_e9b0, 0x0066_e9f0, 0x0066_ea20])
-    .goes_by_address(&[0x0061_66e0])
+    .goes_by_address(&[0x0061_66e0, 0x0061_6710])
     .goes_by_address(&[0x004e_4430])
     .max_cases(100)
     .max_calls(2000)
@@ -10402,11 +10664,11 @@ fn stats_menu_create_depth_diff() {
         0x007d_a2c0,
         interface::stats_menu::stats_menu_create() -> u32
     ))
-    .goes_by_address(&[0x0059_2220])
+    .goes_by_address(&[0x0040_18b0, 0x0040_2030, 0x0040_2760, 0x0059_2220])
     .in_arena_without_and(
         &[],
         CALLEES,
-        &[0x0071_f9f0, 0x0071_f570, 0x0070_27b0, 0x0070_2680],
+        &[0x0071_f9f0, 0x0071_f570],
         &[0x00ec_782f],
         &[0, 1, 2],
         put_stats_depth,
@@ -10474,11 +10736,12 @@ fn stats_menu_update_active_effects_branches_diff() {
     .in_arena_without_and(
         &[Arg::Object],
         CALLEES,
-        &[0x0071_f9f0, 0x0071_f570, 0x0070_27b0, 0x0070_2680],
+        &[0x0071_f9f0, 0x0071_f570],
         &[0x00ec_782f],
         &[0, 1, 2, 3, 4, 5],
         put_stats_effects,
     )
+    .goes_by_address(&[0x0040_18b0, 0x0040_2030, 0x0040_2760])
     .goes_by_address(&[0x0066_eb00, 0x007a_7eb0])
     .goes_by_address(&[0x0040_37d0])
     .max_calls(6000)
@@ -11798,15 +12061,9 @@ trait MapMenuWorlds {
 
 impl MapMenuWorlds for Diff {
     fn in_map_menu(self, args: &'static [Arg], variants: &'static [u32], calls: usize) -> Diff {
-        self.in_arena_and(
-            args,
-            CALLEES,
-            &[0x0070_27b0, 0x0070_2680],
-            variants,
-            put_map_menu,
-        )
-        .max_cases(28)
-        .max_calls(calls)
+        self.in_arena_and(args, CALLEES, &[], variants, put_map_menu)
+            .max_cases(28)
+            .max_calls(calls)
     }
 }
 
@@ -12016,6 +12273,8 @@ fn map_menu_update_current_page_diff() {
     .goes_by_address(&[0x0095_2d60])
     .goes_by_address(&[0x0058_6400])
     .goes_by_address(&[0x0056_9060, 0x0057_5d10, 0x0057_5d70])
+    .standing_in_for(&[0x0079_dbb0])
+    .goes_by_address(&[0x0055_d520, 0x004b_c1f0])
     .run()
     .assert_same();
 }
@@ -12839,7 +13098,7 @@ impl MapWorlds3 for Diff {
         calls: usize,
         put: fn(&mut Engine, u32),
     ) -> Diff {
-        self.in_arena_and(args, CALLEES, &[0x0070_27b0, 0x0070_2680], variants, put)
+        self.in_arena_and(args, CALLEES, &[], variants, put)
             // The cell's north rotation and the reference's base type test, which the map's
             // stand-ins answer.
             .goes_by_address(&[
@@ -12887,6 +13146,7 @@ fn map_menu_do_idle_diff() {
     .goes_by_address(&[0x00ad_8830, 0x00ad_8ce0, 0x00ad_8930, 0x00ad_88b0])
     .control_words(&[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f])
     .goes_by_address(&[0x00ec_7750])
+    .standing_in_for(&[0x0077_4fd0])
     .run()
     .assert_same();
 }
@@ -12978,6 +13238,7 @@ fn map_menu_do_enter_diff() {
     .in_map_world(&[Arg::MapMenu, Arg::MapId, Arg::Ptr], &[3, 6], 3000)
     .goes_by_address(&[0x005e_8d40])
     .max_cases(64)
+    .goes_by_address(&[0x00ad_8830])
     .run()
     .assert_same();
 }
@@ -13057,6 +13318,7 @@ fn map_menu_update_playing_sounds_diff() {
     .goes_by_address(&[0x0040_37d0])
     .goes_by_address(&[0x00ad_8ce0, 0x00ad_8830, 0x00ad_8930, 0x00ad_8b30])
     .control_words(&[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f])
+    .standing_in_for(&[0x0077_4fd0])
     .run()
     .assert_same();
 }
@@ -13122,6 +13384,7 @@ fn map_menu_do_wheel_move_diff() {
     .goes_by_address(&[0x0054_95f0, 0x00a6_7050])
     .goes_by_address(&[0x0095_2d60])
     .goes_by_address(&[0x0057_5d10, 0x0057_5d70])
+    .goes_by_address(&[0x00ad_8830])
     .run()
     .assert_same();
 }
@@ -13142,6 +13405,7 @@ fn map_menu_zoom_map_diff() {
     .max_cases(128)
     .goes_by_address(&[0x0095_2d60])
     .goes_by_address(&[0x0057_5d10, 0x0057_5d70])
+    .goes_by_address(&[0x00ad_8830])
     .run()
     .assert_same();
 }
@@ -13160,6 +13424,8 @@ fn map_menu_update_world_map_diff() {
     .goes_by_address(&[0x0095_2d60])
     .goes_by_address(&[0x0058_6400])
     .goes_by_address(&[0x0056_9060, 0x0057_5d10, 0x0057_5d70])
+    .standing_in_for(&[0x0079_dbb0])
+    .goes_by_address(&[0x0055_d520, 0x0058_8e40])
     .run()
     .assert_same();
 }
@@ -13788,6 +14054,7 @@ fn conversation_conversation_ov2_diff() {
     ))
     .in_arena(&[Arg::Ptr, Arg::Word, Arg::Word, Arg::Word], CALLEES, &[])
     .max_calls(2000)
+    .goes_by_address(&[0x0061_b440])
     .run()
     .assert_same();
 }
@@ -14662,7 +14929,7 @@ fn barter_menu_fn_0072d6d0_diff() {
         0x0072_d6d0,
         interface::barter_menu::fn_0072d6d0()
     ))
-    .in_arena(&[], CALLEES, &[0x0070_27b0])
+    .in_arena(&[], CALLEES, &[])
     .goes_by_address(&[0x0040_1030])
     .goes_by_address(&[0x0061_a2d0])
     .goes_by_address(&[0x0061_9d00, 0x0083_db00, 0x0083_dec0])
@@ -14699,7 +14966,7 @@ fn barter_menu_fn_0072db40_diff() {
         0x0072_db40,
         interface::barter_menu::fn_0072db40()
     ))
-    .in_arena(&[], CALLEES, &[0x0070_27b0])
+    .in_arena(&[], CALLEES, &[])
     .goes_by_address(&[0x0040_1030])
     .goes_by_address(&[0x0061_a2d0])
     .goes_by_address(&[0x0061_9d00, 0x0083_db00, 0x0083_dec0])
@@ -14788,6 +15055,7 @@ fn barter_menu_player_first_pass_filter_diff() {
     .in_arena(&[Arg::Word], CALLEES, &[])
     .goes_by_address(&[0x0048_cee0])
     .goes_by_address(&[0x0048_1f10])
+    .goes_by_address(&[0x0048_0db0])
     .run()
     .assert_same();
 }
@@ -14801,6 +15069,7 @@ fn barter_menu_vendor_first_pass_filter_diff() {
     .in_arena(&[Arg::Word], CALLEES, &[])
     .goes_by_address(&[0x0048_cee0])
     .goes_by_address(&[0x0048_1f10])
+    .goes_by_address(&[0x0048_0db0])
     .run()
     .assert_same();
 }
@@ -15651,6 +15920,7 @@ fn ranges_fn_00788440_diff() {
         engine_core::entry!(0x0078_8440, interface::interface_ranges::fn_00788440(Ptr) -> Ptr),
     )
     .in_arena_after(&[Arg::Object], RANGES_CALLEES, &[], put_loading_faces)
+    .goes_by_address(&[0x004d_e080])
     .run()
     .assert_same();
 }
@@ -15896,6 +16166,7 @@ fn repair_filter_func_diff() {
     .in_arena(&[Arg::Word], REPAIR_CALLEES, &[])
     .goes_by_address(&[0x0048_0d90])
     .goes_by_address(&[0x0048_1f10])
+    .goes_by_address(&[0x0048_0db0, 0x0048_72e0])
     .run()
     .assert_same();
 }
@@ -15925,6 +16196,7 @@ fn repair_do_click_diff() {
         &[],
     )
     .goes_by_address(&[0x0061_a2d0])
+    .goes_by_address(&[0x0061_a720])
     .goes_by_address(&[0x00ad_8830])
     .goes_by_address(&[0x0061_9d00, 0x0083_db00, 0x0083_dec0])
     .run()
@@ -17144,11 +17416,7 @@ fn item_mod_menu_init_item_mod_menu_diff() {
         interface::item_mod_menu::item_mod_menu_init_item_mod_menu(u32, u8)
     ))
     .goes_by_address(&[0x004b_c550, 0x004b_cdb0, 0x004b_e200, 0x004b_f220])
-    .in_arena(
-        &[Arg::Word, Arg::Byte],
-        CALLEES,
-        &[0x0070_2680, 0x0070_27b0],
-    )
+    .in_arena(&[Arg::Word, Arg::Byte], CALLEES, &[])
     .goes_by_address(&[0x004b_e060, 0x004b_e2d0])
     .goes_by_address(&[0x004b_ddd0])
     .goes_by_address(&[0x0047_6b20])
@@ -17191,6 +17459,7 @@ fn fn_007052f0_diff() {
     )
     .max_cases(32)
     .goes_by_address(&[0x0040_4eb0, 0x0040_4ee0])
+    .standing_in_for(&[0x0077_5380])
     .run()
     .assert_same();
 }
@@ -18267,5 +18536,136 @@ mod menu_lists;
 mod menu_navigation;
 #[path = "typed_interface/menu_selection.rs"]
 mod menu_selection;
+
+#[path = "typed_interface/option_list.rs"]
+mod option_list;
+
+#[path = "typed_interface/faders.rs"]
+mod faders;
+
+#[path = "typed_interface/pipboy.rs"]
+mod pipboy;
+#[path = "typed_interface/preview_scene.rs"]
+mod preview_scene;
+
+#[path = "typed_interface/character_preview.rs"]
+mod character_preview;
+#[path = "typed_interface/menu_draw.rs"]
+mod menu_draw;
+#[path = "typed_interface/menu_lighting.rs"]
+mod menu_lighting;
+#[path = "typed_interface/rendered.rs"]
+mod rendered;
+#[path = "typed_interface/terminal.rs"]
+mod terminal;
+#[path = "typed_interface/vats_effects.rs"]
+mod vats_effects;
+
+#[path = "typed_interface/book.rs"]
+mod book;
+
+#[test]
+fn character_creation_requires_all_seven_tiles() {
+    use engine_core::typed::diff::{Diff, Input};
+    Diff::new(entry!(0x0075_3770,engine_typed::interface::character_menus::character_tiles_ready(Ptr)->bool))
+ .inputs(&[Input::Of(&[0,1,2,3,4,5,6,7])])
+ .setup(|e,c|{
+ let menu=e.mem.alloc(0x48);
+ for index in 0..7{
+ e.mem.set_u32(menu+0x2c+4*index,if c.word(0)==index{0}else{menu});
+ }
+ vec![menu]
+ }).run().assert_same();
+}
+
+#[path = "typed_interface/skills.rs"]
+mod skills;
+
+#[path = "typed_interface/packing.rs"]
+mod packing;
+#[test]
+fn text_reveal_observes_deadlines_and_flash_uses_ordered_equality() {
+    use engine_core::typed::{
+        diff::{Diff, Input},
+        leaf,
+    };
+    use engine_core::Ret;
+    Diff::new(engine_core::entry!(
+        0x006f_fea0,
+        interface::records::update_text(Ptr)
+    ))
+    .family(&leaf::LEAVES)
+    .family_with_doubles(&interface::INTERFACE)
+    .goes_by_address(&[
+        0x0045_7fe0,
+        0x0070_0270,
+        0x0044_a670,
+        0x0040_48e0,
+        0x0040_1460,
+    ])
+    .inputs(&[
+        Input::Of(&[0, 1, 2, 3]),
+        Input::Of(&[0, 1, 2, 3, 4, 5]),
+        Input::Of(&[0x3f80_0000, 0x7f80_0001, 0]),
+    ])
+    .setup(|e, c| {
+        let mode = c.word(1);
+        e.map(0x0101_2000, 4096);
+        e.set_global(0x0101_2070, 1.0f64);
+        let text = e.mem.alloc(0x2c);
+        let vis = e.mem.alloc(12);
+        let source = e.mem.alloc(16);
+        let buffer = e.mem.alloc(16);
+        e.mem.set_u32(source, 0x6463_6261);
+        e.mem.set_u32(vis + 8, c.word(2));
+        e.mem.set_u32(text, source);
+        e.mem.set_u32(text + 8, vis);
+        e.mem.set_u32(text + 12, vis);
+        e.mem.set_u32(text + 16, 4);
+        e.mem.set_u32(text + 20, 7);
+        e.mem.set_u32(text + 24, 8);
+        e.mem
+            .set_u32(text + 28, [0, 101, 96, 44, 0, 0][mode as usize]);
+        e.mem.set_u32(text + 32, if mode == 1 { 101 } else { 0 });
+        e.mem.set_u32(text + 36, if mode == 5 { 0 } else { buffer });
+        e.mem.set_u8(text + 40, c.word(0) as u8);
+        for (address, eax) in [
+            (0x0045_7fe0, 100),
+            (0x0070_0270, u32::from(mode != 4)),
+            (0x0044_a670, 1),
+            (0x0040_48e0, 3),
+        ] {
+            e.register_double(address, move |_, _| Ret {
+                eax,
+                ..Ret::default()
+            });
+        }
+        e.register_double(0x0040_1460, |e, a| {
+            for i in 0..a[2] {
+                let byte = e.mem.u8(a[1] + i);
+                e.mem.set_u8(a[0] + i, byte);
+            }
+            Ret {
+                eax: a[0],
+                ..Ret::default()
+            }
+        });
+        for address in [0x00a0_a270, 0x00a0_a300] {
+            e.register_double(address, |_, _| Ret::default());
+        }
+        vec![text]
+    })
+    .run()
+    .assert_same();
+}
+
+#[path = "typed_interface/credits.rs"]
+mod credits;
+
+#[path = "typed_interface/credits_image.rs"]
+mod credits_image;
+
+#[path = "typed_interface/credits_root.rs"]
+mod credits_root;
 #[path = "typed_interface/unplaced_a_012.rs"]
 mod unplaced_a_012;

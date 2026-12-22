@@ -3,6 +3,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 use super::hkdisplaygeometry::{allocate_geometry_block, reset_transform};
 use super::hkpprimitivedrawer::normalised;
@@ -191,7 +192,8 @@ pub fn subdivide_recursive(e: &mut Engine, block: u32, triangle: u32, radius: f3
         store_vec(e, vertex(0), middle);
         let middle = midpoint(e, corner_c, corner_b);
         store_vec(e, vertex(1), middle);
-        let next_depth = (f64::from(x87_quiet(depth)) - e.global::<f64>(ONE_DOUBLE)) as f32;
+        let next_depth =
+            (x87_step(f64::from(x87_quiet(depth))) - e.global::<f64>(ONE_DOUBLE)).single();
         let middle = midpoint(e, corner_c, corner_a);
         store_vec(e, vertex(2), middle);
         let fresh = triangles.wrapping_add(old_triangles << 4);
@@ -209,12 +211,14 @@ pub fn subdivide_recursive(e: &mut Engine, block: u32, triangle: u32, radius: f3
         e.mem.set_u32(record + 4, new_base.wrapping_add(1));
         e.mem.set_u32(record + 8, middle_index);
         for step in 0..3u32 {
-            subdivide_recursive(
-                e,
-                block,
-                old_triangles.wrapping_add(step),
-                x87_quiet(radius),
-                next_depth,
+            e.call(
+                0x00e0_afe0,
+                &args![
+                    block,
+                    old_triangles.wrapping_add(step),
+                    x87_quiet(radius),
+                    next_depth
+                ],
             );
         }
         depth = next_depth;
@@ -240,8 +244,8 @@ pub fn hk_display_sphere_build_geometry(e: &mut Engine, this: Ptr) {
     let radius = x87_quiet(e.mem.f32(me + 0x6c));
     let small: f64 = e.global(ICOSAHEDRON_SMALL);
     let large: f64 = e.global(ICOSAHEDRON_LARGE);
-    let a = (small * f64::from(radius)) as f32;
-    let b = (f64::from(radius) * large) as f32;
+    let a = (x87_step(small) * f64::from(radius)).single();
+    let b = (x87_step(f64::from(radius)) * large).single();
     reserve_at_least(e, block, 12);
     let minus_zero: f32 = e.global(MINUS_ZERO);
     let (minus_a, minus_b) = (minus_zero - a, minus_zero - b);
@@ -278,7 +282,7 @@ pub fn hk_display_sphere_build_geometry(e: &mut Engine, this: Ptr) {
     for face in 0..20u32 {
         let block = e.mem.u32(me + 8);
         let depth: f32 = x87_quiet(e.global(START_DEPTH));
-        subdivide_recursive(e, block, face, radius, depth);
+        e.call(0x00e0_afe0, &args![block, face, radius, depth]);
     }
 }
 

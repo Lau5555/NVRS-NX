@@ -94,16 +94,10 @@ const WATER_LOG: u32 = 0x0101_9f08;
 
 const LOADED_FLAG_PRIMITIVE: u32 = 4;
 const LOADED_FLAG_ADDON: u32 = 2;
-const TEXTURE_SWAP_APPLY: u32 = 0x0048_afe0;
-const CREATURE_NODE_FLAG: u32 = 0x008d_4ab0;
 const ADDON_STEP_FALSE: u32 = 0x0057_7e20;
 const ADDON_STEP_TRUE: u32 = 0x0057_8300;
 const ORIENTATION_OF: u32 = 0x0056_fa00;
-const CREATURE_STEP: u32 = 0x008d_4b60;
 const ANIMATION_GROUP_TEST: u32 = 0x0049_4710;
-const ROTATION_ABOUT_Z: u32 = 0x004a_0c90;
-const NAVMESH_OBSTACLE_TEST: u32 = 0x0062_c3c0;
-const AFTER_ANIMATION: u32 = 0x0056_a4a0;
 const FORMAT: u32 = 0x0040_6d00;
 /// Overridable: called by address.
 const LOG: u32 = 0x005b_5e40;
@@ -154,7 +148,7 @@ fn local(frame: Ptr, ebp_offset: u32) -> u32 {
 }
 
 /// What the `NiPointer` at `slot` holds (`00559450`).
-pub(super) fn held(e: &mut Engine, slot: u32) -> u32 {
+pub(crate) fn held(e: &mut Engine, slot: u32) -> u32 {
     typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, slot))
 }
 
@@ -492,7 +486,11 @@ fn load_body(e: &mut Engine, this: u32, flag: u8, loading: bool, frame: Ptr, ent
     if swap != 0 && held(e, slot) != 0 {
         let node = held(e, slot);
         let node = as_node(e, node);
-        e.call(TEXTURE_SWAP_APPLY, &args![swap, node]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0048_afe0,
+            crate::forms::texture_swaps::apply(e, crate::word_as(swap), crate::word_as(node))
+        );
     }
     if base_form(e, this) != 0 {
         let base = base_form(e, this);
@@ -592,7 +590,12 @@ fn set_up_3d(e: &mut Engine, this: u32, addon: u8, loading: bool, frame: Ptr, en
     } {
         creature = this;
         let node = held(e, slot);
-        let flag = e.call(CREATURE_NODE_FLAG, &args![creature, node]).u8();
+        let flag = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x008d_4ab0,
+            crate::ai::creature::fn_008d4ab0(e, crate::word_as(creature), crate::word_as(node))
+        ))
+        .u8();
         e.vcall(creature, SLOT_CREATURE_FLAG, &args![u32::from(flag)]);
     }
     if addon != 0 {
@@ -785,7 +788,11 @@ fn set_up_3d(e: &mut Engine, this: u32, addon: u8, loading: bool, frame: Ptr, en
         set_up_actor(e, this, creature, loading, frame);
     }
     let node = held(e, slot);
-    if e.call(NAVMESH_OBSTACLE_TEST, &args![this, node]).bool() {
+    if engine_core::typed_call!(
+        crate::env::FAMILY,
+        0x0062_c3c0,
+        crate::env::cast::should_ragdoll(e, crate::word_as(this), crate::word_as(node))
+    ) {
         engine_core::typed_call!(
             crate::cell_refs::FAMILY,
             0x0057_7330,
@@ -802,7 +809,15 @@ fn set_up_3d(e: &mut Engine, this: u32, addon: u8, loading: bool, frame: Ptr, en
         0x0042_2a40,
         extra_data::followers::restore_saved_animation(e, list, this)
     );
-    e.call(AFTER_ANIMATION, &args![this, 0u32]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0056_a4a0,
+        crate::cell_refs::object_refr_p2::fn_0056a4a0(
+            e,
+            crate::word_as(this),
+            crate::word_as(0u32)
+        )
+    );
     let node = held(e, slot);
     engine_core::typed_call!(
         crate::cell_refs::FAMILY,
@@ -924,7 +939,11 @@ fn set_up_actor(e: &mut Engine, actor: u32, creature: u32, loading: bool, frame:
         e.vcall(acquired, SLOT_ACQUIRED_STEP, &args![]);
     }
     if creature != 0 {
-        e.call(CREATURE_STEP, &args![creature]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x008d_4b60,
+            crate::ai::creature::creature_check_missing_limbs(e, crate::word_as(creature))
+        );
     }
     let tes = e.global::<u32>(TES_POINTER);
     if typed_call!(
@@ -1061,7 +1080,15 @@ fn knock_down(e: &mut Engine, actor: u32, frame: Ptr) {
         extra_data::objects::angles_of(e, actor)
     );
     let heading = x87_quiet_bits(e.mem.u32(angles + ANGLE_Z));
-    e.call(ROTATION_ABOUT_Z, &args![rotation, heading]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_0c90,
+        crate::cell_refs::bgsdecalmanager::fn_004a0c90(
+            e,
+            crate::word_as(rotation),
+            crate::word_as(heading)
+        )
+    );
     let direction = local(frame, KNOCK_DIRECTION);
     typed_call!(
         leaf::FAMILY,

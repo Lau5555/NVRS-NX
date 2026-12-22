@@ -204,7 +204,7 @@ pub fn play_jump_on_test(e: &mut Engine, this: Ptr) -> u32 {
         mobile_object::scale_controller(e, this)
     );
     if answer != 0 {
-        e.call(0x0083_8780, &args![this, 0u32]);
+        engine_core::typed_call!(crate::audio::FAMILY, 0x0083_8780, crate::audio::impactmixer::impact_mixer_play_jump(e, crate::word_as(this)); words this ; unused 0u32);
     }
     answer
 }
@@ -1041,20 +1041,20 @@ pub fn calculate_walk_speed(e: &mut Engine, this: Ptr) -> f32 {
     let w = weights(e, actor);
     let flag_358 = slot_byte(e, actor, 0x358);
     let creature = slot_byte(e, actor, 0x218);
-    let speed = e
-        .call(
-            0x0064_7d10,
-            &args![
-                w.owner,
-                w.item_value,
-                w.armor_value,
-                walks,
-                w.flag_clear,
-                creature,
-                flag_358
-            ],
+    let speed = f64::from(engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0064_7d10,
+        crate::forms::scales::walk_speed(
+            e,
+            w.owner,
+            w.item_value,
+            w.armor_value,
+            crate::word_as(walks),
+            crate::word_as(w.flag_clear),
+            crate::word_as(creature),
+            crate::word_as(flag_358)
         )
-        .f64();
+    ));
     quiet(controller_scaled(e, actor, x87_store32(speed), false))
 }
 
@@ -1157,7 +1157,9 @@ pub fn speed_647fd0(e: &mut Engine, this: Ptr) -> f32 {
     } else {
         actor.wrapping_add(VALUE_OWNER)
     };
-    let speed = e.call(0x0064_7fd0, &args![owner, quiet(value)]).f64();
+    let speed = f64::from(
+        engine_core::typed_call!(crate::forms::FAMILY,0x0064_7fd0,crate::forms::scales::owner_speed(e,owner); words owner; unused quiet(value)),
+    );
     quiet(x87_store32(speed))
 }
 

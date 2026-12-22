@@ -326,7 +326,15 @@ pub fn tesscriptfunctions_query_quest_flags_address(e: &mut Engine, this: Ptr) -
 pub fn tesscriptfunctions_query_store_byte(e: &mut Engine, this: Ptr, byte_address: u32) -> u32 {
     const FIELD_50: u32 = 0x50;
     let has_hit = (e.mem.u32(this.addr() + FIELD_50)) != 0;
-    e.call(0x0062_2570, &args![byte_address, has_hit]);
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x0062_2570,
+        crate::havok::cell_mopp::construct_bool(
+            e,
+            crate::word_as(byte_address),
+            crate::word_as(has_hit)
+        )
+    );
     byte_address
 }
 
@@ -470,7 +478,11 @@ pub fn tesscriptfunctions_create(e: &mut Engine) -> bool {
 pub fn tesscriptfunctions_create_2(e: &mut Engine) -> bool {
     const PLAYER: u32 = 0x011d_ea3c;
     if e.mem.u32(PLAYER) != 0 {
-        e.call(0x007e_6990, &args![]);
+        engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x007e_6990,
+            crate::interface::traitmenu::trait_menu_create(e)
+        );
     }
     true
 }

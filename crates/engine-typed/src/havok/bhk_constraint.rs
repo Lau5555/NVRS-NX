@@ -40,9 +40,6 @@ const VIEWER_STRING_INT: u32 = 0x00a7_d4d0;
 const VIEWER_STRING_TEXT: u32 = 0x00a7_d5e0;
 /// `sprintf_s` (`00406d00`, cdecl `(buffer, size, format, ...)`).
 const FORMAT_TEXT: u32 = 0x0040_6d00;
-/// The `NiTArray` growth (`0096ad30`, one stack word) and store (`0096ae90`,
-/// `(index, &value)`) the viewer-string list uses.
-const ARRAY_GROW: u32 = 0x0096_ad30;
 /// The count of live `bhkConstraint` objects (decremented by the destructor).
 const CONSTRAINT_COUNT: u32 = 0x0126_8188;
 /// The vtable of `bhkConstraint` (RTTI-confirmed: `.?AVbhkConstraint@@`).
@@ -134,12 +131,20 @@ fn cinfo_of(e: &mut Engine, this: Ptr) -> Ptr<HkConstraintCinfo> {
 /// Appends `text` (an address) to the viewer-string list the way the code does: when the list's
 /// count (`+0xA`) has reached its capacity (`+8`) it grows by the grow-by (`+0xE`) plus the
 /// count (`0096ad30`), then stores at the count's index (`0096ae90`).
-fn add_viewer_string(e: &mut Engine, list: u32, text: u32) {
+pub(crate) fn add_viewer_string(e: &mut Engine, list: u32, text: u32) {
     let index = u32::from(e.mem.u16(list + 0xa));
     let capacity = u32::from(e.mem.u16(list + 8));
     if index >= capacity {
         let grow_by = u32::from(e.mem.u16(list + 0xe));
-        e.call(ARRAY_GROW, &args![list, grow_by + index]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(list),
+                crate::word_as(grow_by + index)
+            )
+        );
     }
     e.with_stack(4, |e, value| {
         e.mem.set_u32(value.addr(), text);

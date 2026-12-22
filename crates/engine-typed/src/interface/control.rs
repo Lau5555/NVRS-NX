@@ -18,6 +18,7 @@ use super::framed::component_first_word;
 use super::framed::component_hud_set_text;
 use super::framed::component_user_trait;
 use crate::native::Real;
+use engine_core::x87::x87_step;
 use engine_core::{args, entry, AbiFn, Engine, Ptr};
 
 fn component_tile_menu_id(e: &mut Engine, tile: u32) -> i32 {
@@ -91,7 +92,7 @@ fn component_add_hud_fade(e: &mut Engine, hud_tile: u32) {
         0x0040_3e20,
         crate::game_update::readers::setting_float(e, crate::word_as(RECORD))
     );
-    let alpha = crate::native::to_float(f64::from(e.mem.f32(fade_setting)) * e.mem.f64(GLOBAL));
+    let alpha = (x87_step(f64::from(e.mem.f32(fade_setting))) * e.mem.f64(GLOBAL)).single();
     let duration = e.mem.f32(GLOBAL_2);
     engine_core::typed_call!(
         crate::dispatch::FAMILY,
@@ -111,7 +112,16 @@ fn component_add_hud_fade(e: &mut Engine, hud_tile: u32) {
         0x0082_5c00,
         crate::scene::frame::word_at_14(e, crate::word_as(RECORD_2))
     );
-    e.call(0x0071_5c60, &args![hud_tile, ARGUMENT_2, now]);
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0071_5c60,
+        crate::interface::interface_manager::fn_00715c60(
+            e,
+            crate::word_as(hud_tile),
+            crate::word_as(ARGUMENT_2),
+            crate::word_as(now)
+        )
+    );
 }
 
 pub(super) fn component_hud_set_float(e: &mut Engine, hud_tile: u32, trait_id: u32, value: f32) {
@@ -246,9 +256,9 @@ fn component_slider_ratio(e: &mut Engine, option: Ptr) -> f32 {
     let value = f64::from(i32::from_ne_bytes(
         (e.mem.u32(option.addr() + FIELD_14)).to_ne_bytes(),
     ));
-    crate::native::to_float(
-        value / (f64::from((e.mem.u32(option.addr() + FIELD_20)).wrapping_sub(1))),
-    )
+    (engine_core::x87::x87_step(value)
+        / f64::from(e.mem.u32(option.addr() + FIELD_20).wrapping_sub(1)))
+    .single()
 }
 
 pub(super) fn component_setting_float(e: &mut Engine, setting: u32) -> f32 {
@@ -277,7 +287,7 @@ fn component_slider_step_index(e: &mut Engine, scaled: f32) -> u32 {
 fn component_store_slider_step_f64(e: &mut Engine, option: Ptr, offset: u32, ratio: f64) {
     const FIELD_20: u32 = 0x20;
     let last = f64::from((e.mem.u32(option.addr() + FIELD_20)).wrapping_sub(1));
-    let step = component_slider_step_index(e, crate::native::to_float(last * ratio));
+    let step = component_slider_step_index(e, (x87_step(last) * ratio).single());
     e.mem.set_u32(option.addr() + offset, step);
 }
 
@@ -289,11 +299,11 @@ fn component_store_slider_steps(e: &mut Engine, option: Ptr, first: f32, second:
 }
 
 fn component_range_value(min: f32, max: f32, ratio: f32) -> f32 {
-    crate::native::to_float(((f64::from(max) - f64::from(min)) * f64::from(ratio)) + f64::from(min))
+    (((x87_step(f64::from(max)) - f64::from(min)) * f64::from(ratio)) + f64::from(min)).single()
 }
 
 fn component_range_ratio(value: f64, min: f32, max: f32) -> f32 {
-    crate::native::to_float((value - f64::from(min)) / (f64::from(max) - f64::from(min)))
+    ((x87_step(value) - f64::from(min)) / (x87_step(f64::from(max)) - f64::from(min))).single()
 }
 
 fn component_audio_level_slider(
@@ -414,7 +424,7 @@ fn component_show_points(e: &mut Engine, base: u32) {
     );
 }
 
-fn component_gamepad_in_use(e: &mut Engine) -> bool {
+pub(crate) fn component_gamepad_in_use(e: &mut Engine) -> bool {
     engine_core::typed_call!(
         crate::game_update::FAMILY,
         0x004b_7210,
@@ -483,7 +493,7 @@ pub fn tes_object_weap_get_ammo_regen_rate(e: &mut Engine, weapon: Ptr, include_
         let modifier = e
             .call(0x004b_cf60, &engine_core::args![weapon, ARGUMENT, 0u32])
             .f64();
-        f64::from(crate::native::to_float(modifier + f64::from(base)))
+        f64::from((x87_step(modifier) + f64::from(base)).single())
     } else {
         f64::from(base)
     }
@@ -559,9 +569,16 @@ pub fn interface_manager_clear_over_tile_target(e: &mut Engine, this: Ptr, leave
         component_set_int(e, tile, ARGUMENT, 0);
         component_set_int(e, tile, ARGUMENT_2, 0);
         let id = component_tile_menu_id(e, tile);
-        e.call(
+        engine_core::typed_call!(
+            crate::interface::FAMILY,
             0x0071_7ef0,
-            &args![this, menu, u32::from_ne_bytes(id.to_ne_bytes()), tile],
+            crate::interface::interface_manager_p2::interface_manager_do_leave(
+                e,
+                crate::word_as(this),
+                crate::word_as(menu),
+                crate::word_as(u32::from_ne_bytes(id.to_ne_bytes())),
+                crate::word_as(tile)
+            )
         );
     }
     e.mem.set_u32(this.byte_add(P_OVER_TILE_TARGET).addr(), 0);
@@ -1144,7 +1161,16 @@ pub fn chargenmenu_invoke_player_set_value(e: &mut Engine, tile: u32, value: u32
             .to_bits(),
         );
         let player = e.mem.u32(PLAYER);
-        e.call(0x0093_a850, &args![player, value, sum]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0093_a850,
+            crate::ai::player_character::fn_0093a850(
+                e,
+                crate::word_as(player),
+                crate::word_as(value),
+                crate::word_as(sum)
+            )
+        );
     }
 }
 
@@ -1585,7 +1611,15 @@ pub fn container_menu_pickpocket_check(e: &mut Engine, this: Ptr, target: u32, v
         ))
         .u32();
         let player = e.mem.u32(PLAYER);
-        e.call(0x0094_fd30, &args![player, reward]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0094_fd30,
+            crate::ai::player_character_p2::player_character_reward_karma(
+                e,
+                crate::word_as(player),
+                crate::word_as(reward)
+            )
+        );
     }
     passed
 }
@@ -1683,10 +1717,9 @@ pub fn hudmainmenu_update_offset(e: &mut Engine, player: Ptr, target: Ptr) -> f6
             0x005e_58f0,
             &args![ARGUMENT_3, target, player, form, storage.addr() + FIELD_4],
         );
-        let adjusted = crate::native::to_float(
-            (f64::from(base) - f64::from(e.mem.f32(storage.addr())))
-                + (f64::from(e.mem.f32(storage.addr() + FIELD_4))),
-        );
+        let adjusted = ((x87_step(f64::from(base)) - f64::from(e.mem.f32(storage.addr())))
+            + f64::from(e.mem.f32(storage.addr() + FIELD_4)))
+        .single();
         let clamped = engine_core::typed_call!(
             crate::draw_f::FAMILY,
             0x0040_4010,
@@ -2006,7 +2039,7 @@ pub fn hud_main_menu_update_radiation_meter_conditions(
             e,
             meter,
             ARGUMENT_2,
-            crate::native::to_float(f64::from(now) + delay),
+            (x87_step(f64::from(now)) + delay).single(),
         );
         component_hud_set_float(e, meter, ARGUMENT_3, sum);
         component_hud_trait(e, meter, ARGUMENT_4, 1);
@@ -2163,7 +2196,7 @@ pub fn hudmainmenu_invoke_global(e: &mut Engine, this: Ptr) {
             engine_core::typed::leaf::word_at_68(e, player)
         );
         let elapsed = e.vcall(saved, SLOT_2, &args![]).f64();
-        crate::native::to_float(elapsed / f64::from(breath_time))
+        (x87_step(elapsed) / f64::from(breath_time)).single()
     };
     let tile = e.mem.u32(this.addr() + FIELD_148);
     let alpha = engine_core::typed_call!(
@@ -2208,7 +2241,7 @@ pub fn hudmainmenu_invoke_global(e: &mut Engine, this: Ptr) {
             let controller = e.mem.u32(this.addr() + FIELD_200);
             let current = engine_core::typed_call!(crate::forms::FAMILY, 0x0050_8100, crate::forms::fields::read_f32_at_30(e, crate::word_as(controller)); registers controller).f64();
             let phase =
-                crate::native::to_float(((destination - current) * f64::from(phase_scale)) + from);
+                (((x87_step(destination) - current) * f64::from(phase_scale)) + from).single();
             let controller = e.mem.u32(this.addr() + FIELD_200);
             engine_core::typed_call!(crate::animation::FAMILY, 0x00a3_28b0, crate::animation::sequence_update::set_phase(e, crate::word_as(controller), crate::word_as(phase), 0u8); words controller, phase, 0u32);
             let tile = e.mem.u32(this.addr() + FIELD_148);
@@ -2602,7 +2635,7 @@ pub fn race_sex_menu_on_face_slider_change(e: &mut Engine, this: Ptr, option: u3
         let player_base = e.mem.u32(base + FIELD_D8);
         engine_core::typed_call!(crate::forms::FAMILY, 0x0060_3ad0, crate::forms::methods::tesnpc_get_face_coord(e, crate::word_as(player_base), crate::word_as(coords)));
         let value = engine_core::typed_call!(crate::interface::FAMILY, 0x007b_3740, crate::interface::control::menu_option_get_value(e, crate::word_as(Ptr::<()>::new(option))); inline);
-        let scaled = crate::native::to_float(f64::from(value) / e.mem.f64(TENTH_DIVISOR));
+        let scaled = (x87_step(f64::from(value)) / e.mem.f64(TENTH_DIVISOR)).single();
         let word = engine_core::typed_call!(
             engine_core::typed::leaf::FAMILY,
             0x0044_ddc0,
@@ -2734,13 +2767,11 @@ pub fn menu_option_list_add_slider_option(
     if (f64::from(fraction)) > one {
         fraction = 1.0f32;
     }
-    let option = e
-        .inline_helper()
-        .call(
-            0x007b_4650,
-            &args![this, caption, SLIDER_TEMPLATE, id, 0u32],
-        )
-        .ptr::<()>();
+    let option = engine_core::typed_call!(
+        super::FAMILY,
+        0x007b_4650,
+        super::option_list::add_option(e, this, caption, SLIDER_TEMPLATE, id, 0)
+    );
     engine_core::typed_call!(
         crate::interface::FAMILY,
         0x007b_3890,
@@ -3319,7 +3350,11 @@ pub fn start_menu_waiting_for_control_remap_button_press(e: &mut Engine, this: P
     }
     let list = this.byte_add(FIELD_114);
     let highlighted = e.vcall(list.addr(), SLOT, &args![]).u32();
-    e.call(0x007d_7aa0, &args![list, highlighted]).bool()
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x007d_7aa0,
+        crate::interface::menu_lists::option_selected(e, list, Ptr::new(highlighted))
+    )
 }
 
 // Typed from 007cf7e0
@@ -3384,13 +3419,20 @@ pub fn start_menu_do_enter(e: &mut Engine, this: Ptr, _unused_1: u32, tile: Ptr)
                 0x004b_7210,
                 crate::game_update::readers::platform_swap_word(e)
             );
-            let rows = e.call(0x0073_b020, &args![manager]).i32();
+            let rows = engine_core::typed_call!(crate::interface::FAMILY,0x0073_b020,crate::interface::book::cursor_y(e,crate::word_as(manager)); registers manager).i32();
             let list_tile = e.mem.u32(this.addr() + FIELD_40);
             let position = engine_core::typed_call!(crate::dispatch::FAMILY, 0x00a0_1440, crate::dispatch::tile::absolute_y(e, crate::word_as(list_tile)); registers list_tile).f64();
             position <= f64::from(rows)
         };
         if update {
-            e.call(0x007d_4df0, &args![this]);
+            engine_core::typed_call!(
+                crate::interface::FAMILY,
+                0x007d_4df0,
+                crate::interface::startmenu_p2::start_menu_update_highlighted_save_game_info(
+                    e,
+                    crate::word_as(this)
+                )
+            );
         }
     }
     if engine_core::typed_call!(
@@ -3513,7 +3555,7 @@ pub fn startmenu_update_float_slot(e: &mut Engine, option: Ptr) {
         let ratio = component_slider_ratio(e, option);
         let scale = e.mem.f64(DOUBLE_SLIDER_SCALE);
         let offset = e.mem.f64(DOUBLE_SLIDER_OFFSET);
-        let value = (f64::from(ratio) * scale) + offset;
+        let value = ((x87_step(f64::from(ratio)) * scale) + offset).value();
         let slot = engine_core::typed_call!(
             crate::game_update::FAMILY,
             0x0040_3e20,
@@ -3529,7 +3571,7 @@ pub fn startmenu_update_float_slot(e: &mut Engine, option: Ptr) {
         let current = f64::from(e.mem.f32(slot));
         let scale = e.mem.f64(DOUBLE_SLIDER_SCALE);
         let offset = e.mem.f64(DOUBLE_SLIDER_OFFSET);
-        let first = crate::native::to_float((current - offset) / scale);
+        let first = ((x87_step(current) - offset) / scale).single();
         let full = e.mem.f32(FLOAT_SLIDER_FULL);
         component_store_slider_steps(e, option, first, full);
     }
@@ -3880,15 +3922,7 @@ pub fn surgerymenu_invoke_fixed_string_construct_2(
         let c = crate::native::to_float(-component_setting_float_2(e, SETTING_3)).to_bits();
         let fixed = engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0043_8170, crate::cell_refs::methods::fixed_string_construct(e, crate::word_as(name), crate::word_as(BIP01_NAME))).addr();
         let bone = e.vcall(skin, SLOT, &args![fixed]).u32();
-        e.call(
-            0x004b_c1f0,
-            &args![
-                bone,
-                c,
-                engine_core::x87::x87_quiet_bits(b),
-                engine_core::x87::x87_quiet_bits(a)
-            ],
-        );
+        engine_core::typed_call!(crate::forms::FAMILY, 0x004b_c1f0, crate::forms::run_004baf10::fn_004bc1f0(e, crate::word_as(bone), crate::word_as(c), crate::word_as(engine_core::x87::x87_quiet_bits(b)), crate::word_as(engine_core::x87::x87_quiet_bits(a))));
         engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0043_81b0, crate::cell_refs::operations::fixed_string_destruct(e, crate::word_as(name)));
         let skin = engine_core::typed_call!(
             engine_core::typed::leaf::FAMILY,
@@ -3951,7 +3985,15 @@ pub fn surgery_menu_shutdown_3d_elements(e: &mut Engine) {
         );
     }
     let player = e.mem.u32(PLAYER);
-    e.call(0x0095_0c20, &args![player, 0u32]);
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0095_0c20,
+        crate::ai::player_character_p2::player_character_clone_inventory_3d(
+            e,
+            crate::word_as(player),
+            crate::word_as(0u32)
+        )
+    );
     let property = engine_core::typed_call!(
         crate::scripts::FAMILY,
         0x005d_9660,
@@ -4221,7 +4263,15 @@ pub fn is_desired_attack_control_pressed(e: &mut Engine, attack: u32, held: u8, 
             CASE_2 => VALUE_2,
             _ => VALUE_3,
         };
-        let result = e.call(0x0071_7a40, &args![button, 1u32]).i32();
+        let result = engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0071_7a40,
+            crate::interface::interface_manager_p2::interface_manager_check_menu_button(
+                e,
+                crate::word_as(button),
+                crate::word_as(1u32)
+            )
+        );
         if held != 0 {
             result == 0
         } else {
@@ -4241,9 +4291,14 @@ pub fn invoke_get_milliseconds(e: &mut Engine, this: Ptr) {
     );
     let now = crate::native::to_float(f64::from(now)).to_bits();
     if (e.mem.u8(this.addr() + FIELD_28)) != 0 {
-        e.call(
+        engine_core::typed_call!(
+            crate::interface::FAMILY,
             0x007f_7970,
-            &args![this, engine_core::x87::x87_quiet_bits(now)],
+            crate::interface::run_007f7770::fn_007f7970(
+                e,
+                crate::word_as(this),
+                crate::word_as(engine_core::x87::x87_quiet_bits(now))
+            )
         );
     }
 }
@@ -4281,13 +4336,22 @@ pub fn update_offset(e: &mut Engine, this: Ptr, duration: f32, amplitude: f32, f
 
 // Typed from 007f7ee0
 pub fn fo_rendered_menu_on_idle(e: &mut Engine, this: Ptr) -> bool {
-    if !e.call(0x007f_af10, &args![this]).bool() {
+    if !engine_core::typed_call!(
+        super::FAMILY,
+        0x007f_af10,
+        super::rendered::on_idle(e, Ptr::new(this.addr()))
+    ) {
         return false;
     }
     let now = component_milliseconds_as_float(e);
-    e.call(
+    engine_core::typed_call!(
+        super::FAMILY,
         0x007f_8320,
-        &args![this, engine_core::x87::x87_quiet_bits(now)],
+        super::pipboy::update_knobs(
+            e,
+            this,
+            f32::from_bits(engine_core::x87::x87_quiet_bits(now))
+        )
     );
     engine_core::typed_call!(
         crate::interface::FAMILY,
@@ -4642,7 +4706,12 @@ pub fn fo_rendered_menu_do_effect(
         crate::interface::interface_cpp::interface_get_pipboy(e)
     );
     let height = if base == pipboy {
-        e.call(0x0071_7860, &args![]).f64()
+        engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0071_7860,
+            crate::interface::interface_manager_p2::interface_manager_get_menu_height(e)
+        ))
+        .f64()
     } else {
         let tile = e.mem.u32(base + FIELD_18);
         engine_core::typed_call!(crate::dispatch::FAMILY, 0x00a0_11b0, crate::dispatch::tile::get_float(e, crate::word_as(tile), crate::word_as(ARGUMENT)); registers tile, ARGUMENT).f64()
@@ -4663,7 +4732,12 @@ pub fn fo_rendered_menu_do_effect(
         }
     }
     if e.mem.u8(this.byte_add(B_VERT_HOLD_ACTIVE).addr()) != 0 {
-        let height = e.call(0x0071_7860, &args![]).f64();
+        let height = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0071_7860,
+            crate::interface::interface_manager_p2::interface_manager_get_menu_height(e)
+        ))
+        .f64();
         let value = (crate::native::Main24::narrow(height)
             * crate::native::Main24::narrow(engine_core::x87::x87_m32(e.mem.u32(base + FIELD_70))))
         .wide();
@@ -4673,7 +4747,12 @@ pub fn fo_rendered_menu_do_effect(
         );
     }
     if e.mem.u8(this.byte_add(B_SHUDDER_ACTIVE).addr()) != 0 {
-        let height = e.call(0x0071_7860, &args![]).f64();
+        let height = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0071_7860,
+            crate::interface::interface_manager_p2::interface_manager_get_menu_height(e)
+        ))
+        .f64();
         let value = (crate::native::Main24::narrow(height)
             * crate::native::Main24::narrow(engine_core::x87::x87_m32(e.mem.u32(base + FIELD_88))))
         .wide();
@@ -4744,9 +4823,19 @@ pub fn fo_rendered_menu_do_effect(
             engine_core::typed::leaf::word_at_0(e, base + FIELD_C)
         )) == 0)
     {
-        let first = e.call(0x0071_7860, &args![]).f64();
+        let first = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0071_7860,
+            crate::interface::interface_manager_p2::interface_manager_get_menu_height(e)
+        ))
+        .f64();
         let first = crate::native::to_float(first).to_bits();
-        let second_height = e.call(0x0071_7860, &args![]).f64();
+        let second_height = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0071_7860,
+            crate::interface::interface_manager_p2::interface_manager_get_menu_height(e)
+        ))
+        .f64();
         let second_height = crate::native::to_float(second_height).to_bits();
         let manager = engine_core::typed_call!(
             crate::game_update::FAMILY,
@@ -4905,7 +4994,15 @@ pub fn fo_rendered_menu_prepare_geometry(e: &mut Engine, this: Ptr, geometry: u3
         )
     );
     if property != 0 {
-        e.call(0x004b_c450, &args![property, BASE_LIGHT_COLOR]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004b_c450,
+            crate::forms::run_004bc3d0::fn_004bc450(
+                e,
+                crate::word_as(property),
+                crate::word_as(BASE_LIGHT_COLOR)
+            )
+        );
     }
     engine_core::typed_call!(
         crate::scene::FAMILY,
@@ -5025,7 +5122,11 @@ pub fn fo_rendered_terminal_on_idle(e: &mut Engine, this: Ptr) -> bool {
             crate::native::to_float(fade).to_bits(),
         );
     }
-    e.call(0x007f_af10, &args![this]).bool()
+    engine_core::typed_call!(
+        super::FAMILY,
+        0x007f_af10,
+        super::rendered::on_idle(e, Ptr::new(this.addr()))
+    )
 }
 
 // Typed from 007ffaf0
@@ -5095,7 +5196,6 @@ pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x0077_00f0, hudmainmenu_update_offset(Ptr, Ptr) -> f64),
         entry!(0x0077_28f0, hud_main_menu_set_region_text(Ptr)),
         entry!(0x0077_2aa0, hudmainmenu_update_global(Ptr)),
-        entry!(0x0077_2c30, hud_main_menu_set_worldspace_text(Ptr)),
         entry!(0x0077_3050, hudmainmenu_initialize_globals()),
         entry!(
             0x0077_37c0,

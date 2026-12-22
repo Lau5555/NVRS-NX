@@ -12,8 +12,6 @@ use engine_core::x87;
 /// `pDepthMapRenderPassList` +0x40.
 const PASSES: u32 = 0x3c;
 const DEPTH_PASSES: u32 = 0x40;
-/// The RGB equality test.
-const COLOUR_COMPARE: u32 = 0x0043_90c0;
 /// The black colour (`011f4998`: three `float`s) the light colours are
 /// compared with, and the byte at `011ad80d` that enables the material
 /// variants.
@@ -103,7 +101,15 @@ fn material_is_black(e: &mut Engine, geometry: u32) -> bool {
     if colour == 0 {
         colour = material + 0x28;
     }
-    e.call(COLOUR_COMPARE, &args![colour, BLACK]).bool()
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_90c0,
+        crate::cell_refs::multiboundmarkerdata::multi_bound_marker_data_extents_equal(
+            e,
+            crate::word_as(colour),
+            crate::word_as(BLACK)
+        )
+    )
 }
 
 /// `1.0 > value` as `FLD1; FCOMP [value]; TEST AH,0x41; JZ` tests it.

@@ -12,8 +12,6 @@ const STREAM_OUTPUT: u32 = 0x250;
 const BINARY_STREAM_POSITION: u32 = 0x04;
 const BINARY_STREAM_READ: u32 = 0x08;
 const BINARY_STREAM_WRITE: u32 = 0x0c;
-/// The viewer-string array's grow (`0096ad30`) and store (`0096ae90`).
-const STRINGS_GROW: u32 = 0x0096_ad30;
 
 /// Appends `text` to the viewer-string array (the inlined `Add`): grown to size plus step when the
 /// 16-bit size (+0xa) has reached the capacity (+8), then stored at the old size through a stack
@@ -22,7 +20,15 @@ pub(super) fn push_viewer_string(e: &mut Engine, strings: Ptr, text: u32) {
     let size = u32::from(e.mem.u16(strings.addr() + 0xa));
     if size >= u32::from(e.mem.u16(strings.addr() + 8)) {
         let step = u32::from(e.mem.u16(strings.addr() + 0xe));
-        e.call(STRINGS_GROW, &args![strings, step + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step + size)
+            )
+        );
     }
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), text);

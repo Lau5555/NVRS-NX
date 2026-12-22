@@ -32,8 +32,6 @@ const ZERO_POINT: u32 = 0x011f_426c;
 
 /// `0.0` (`double`, `0x01012060`).
 const ZERO: u32 = 0x0101_2060;
-/// `00979840` (unnamed): `thiscall`, one word (`RET 4`); a float in `ST0`.
-const GEOMETRY_SIZE: u32 = 0x0097_9840;
 
 /// `*address *= factor` as `FLD dword; FMUL dword; FSTP dword`.
 fn scale_float(e: &mut Engine, address: u32, factor: f32) {
@@ -442,7 +440,12 @@ pub fn fit_tree(e: &mut Engine, this: Ptr, node: u32, length: f32, size: f32) {
         let divisor = if x87_load32(size.to_bits()) > zero {
             x87_quiet_bits(size.to_bits())
         } else {
-            let value = e.call(GEOMETRY_SIZE, &args![this, node]).f64();
+            let value = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x0097_9840,
+                crate::ai::run_00979510::fn_00979840(e, crate::word_as(this), crate::word_as(node))
+            ))
+            .f64();
             x87_store32(value)
         };
         let divisor = x87_quiet_bits(divisor);

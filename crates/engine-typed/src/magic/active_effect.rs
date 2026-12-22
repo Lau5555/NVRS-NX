@@ -85,8 +85,6 @@ const SCALE_OWNER: u32 = 0x011d_17dc;
 const TES_CONDITION_IS_TRUE: u32 = 0x0068_0c30;
 /// The player pointer (`011dea3c`).
 const PLAYER_POINTER: u32 = 0x011d_ea3c;
-/// `MagicHitEffect::InstantiateHitEffects` (`0081b8e0`, cdecl: the effect).
-const MAGIC_HIT_EFFECT_INSTANTIATE: u32 = 0x0081_b8e0;
 /// `BSSoundHandle::IsValid` (`00ad8ce0`).
 /// `BSSoundHandle::Stop` (`00ad88f0`).
 /// `BSSoundHandle::Release` (`00ad8d10`).
@@ -1025,7 +1023,14 @@ pub fn fn_00804560(e: &mut Engine, this: Ptr<ActiveEffect>, seconds: f32) {
                             )
                         );
                     } else {
-                        let hit_effects = e.call(MAGIC_HIT_EFFECT_INSTANTIATE, &args![this]).u32();
+                        let hit_effects = engine_core::typed_call!(
+                            crate::magic::FAMILY,
+                            0x0081_b8e0,
+                            crate::magic::magichiteffect::magic_hit_effect_instantiate_hit_effects(
+                                e,
+                                crate::word_as(this)
+                            )
+                        );
                         e.set(this, ActiveEffect::pHitEffects, hit_effects);
                     }
                 }
@@ -1089,7 +1094,14 @@ pub fn fn_00804560(e: &mut Engine, this: Ptr<ActiveEffect>, seconds: f32) {
             {
                 if hit_effects_due {
                     release_hit_effects(e, this);
-                    let hit_effects = e.call(MAGIC_HIT_EFFECT_INSTANTIATE, &args![this]).u32();
+                    let hit_effects = engine_core::typed_call!(
+                        crate::magic::FAMILY,
+                        0x0081_b8e0,
+                        crate::magic::magichiteffect::magic_hit_effect_instantiate_hit_effects(
+                            e,
+                            crate::word_as(this)
+                        )
+                    );
                     e.set(this, ActiveEffect::pHitEffects, hit_effects);
                     typed_call!(FAMILY, 0x0080_4ba0, fn_00804ba0(e, this, 0x40));
                 }

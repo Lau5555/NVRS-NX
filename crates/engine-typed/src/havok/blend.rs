@@ -26,13 +26,6 @@ const RTTI_CHILD_OWNER: u32 = 0x011f_4428;
 const RTTI_UPDATE_TARGET: u32 = 0x0120_43f8;
 const RTTI_MOTION_OBJECT: u32 = 0x0126_81c0;
 const RTTI_CONTROLLER: u32 = 0x0126_81f0;
-/// `bhkRigidBody::GetPosition` and `GetRotation` (Xbox PDB, `00560bc0` and `00560c20`,
-/// `this` = the Havok object, `(out)`), the predicate `008cffa0` (`this` = the Havok object,
-/// answers a byte), `NiQuaternion::ToRotation` (Xbox PDB, `004f0180`, `this` = the
-/// quaternion, `(matrix out)`), `NiQuaternion::FromRotation` (Xbox PDB, `00a6df40`, `this` =
-/// the quaternion out, `(matrix)`) and the vector subtraction `004578c0` (`this -= argument`
-/// for three floats).
-const RIGID_BODY_GET_POSITION: u32 = 0x0056_0bc0;
 const INTERN_STRING: u32 = 0x00a5_b690;
 const EMPTY_STRING: u32 = 0x0109_b220;
 const INTERLOCKED_DECREMENT: u32 = 0x00fd_f1c4;
@@ -140,7 +133,6 @@ fn cast_field(e: &mut Engine, object: u32) -> u32 {
 const NI_GET_VIEWER_STRING_FLOAT: u32 = 0x00a7_d550;
 const NI_GET_VIEWER_STRING_BOOL: u32 = 0x00a7_d370;
 const FORMAT_TEXT: u32 = 0x0040_6d00;
-const STRINGS_GROW: u32 = 0x0096_ad30;
 /// The prefix texts of the five lines (`010c54e0`, `010c54d4`, `010c54c8`, `010c54b8`,
 /// `010c54a0`) and the format of the sixth (`010c54b0`).
 const PREFIX_FIRST_FLOAT: u32 = 0x010c_54e0;
@@ -157,7 +149,15 @@ pub(super) fn append_viewer_string(e: &mut Engine, strings: u32, text: u32) {
     let capacity = u32::from(e.mem.u16(strings + 8));
     if size >= capacity {
         let step = u32::from(e.mem.u16(strings + 0xe));
-        e.call(STRINGS_GROW, &args![strings, step + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step + size)
+            )
+        );
     }
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), text);
@@ -697,7 +697,15 @@ pub fn bhk_blend_collision_object_set_bip_transform(
                 crate::ai::run_008cfbc0::object_byte(e, crate::word_as(body))
             ) != 0)
         {
-            e.call(RIGID_BODY_GET_POSITION, &args![body, new_position]);
+            engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0056_0bc0,
+                crate::cell_refs::object_refr::bhk_rigid_body_get_position(
+                    e,
+                    crate::word_as(body),
+                    crate::word_as(new_position)
+                )
+            );
             engine_core::typed_call!(
                 crate::cell_refs::FAMILY,
                 0x0056_0c20,

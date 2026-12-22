@@ -918,6 +918,9 @@ const START_MENU_FLOAT: u32 = 0x007d_1d00;
 
 /// The other families' typed callees, by address in these tests.
 const BY_ADDRESS: &[u32] = &[
+    0x0062_40d0,
+    0x0062_2570,
+    0x0062_1ad0,
     0x00c8_dac0,
     0x00c7_c150,
     START_MENU_FLOAT,
@@ -1051,6 +1054,7 @@ fn move_mobile_object() {
     .goes_by_address(NATIVES_BY_ADDRESS)
     .goes_by_address(&[0x0052_4ac0])
     .goes_by_address(&[0x004b_1480, 0x0057_5d70, 0x0057_b0a0])
+    .goes_by_address(&[0x004a_0c90, 0x0056_20e0, 0x0057_5830])
     .run()
     .assert_same();
 }
@@ -1082,6 +1086,7 @@ fn move_actor() {
     .goes_by_address(&[0x0052_4ac0])
     .goes_by_address(&[0x004b_1480, 0x0057_5d70, 0x0057_b0a0])
     .goes_by_address(&[0x00ad_8830])
+    .goes_by_address(&[0x004a_0c90, 0x0056_20e0, 0x0057_5830])
     .run()
     .assert_same();
 }
@@ -1117,6 +1122,7 @@ fn move_step() {
         .goes_by_address(&[0x0052_4ac0, 0x0055_32a0, 0x00c8_04d0])
         .goes_by_address(&[0x00b4_e030])
         .goes_by_address(&[0x0062_1480])
+        .goes_by_address(&[0x004a_0c90, 0x004a_3f10, 0x0057_5830])
         .run()
         .assert_same();
 }
@@ -1175,6 +1181,7 @@ fn move_step_helpers() {
         let w = world(e, case.word(0), case.word(1) != 0);
         vec![w.actor, w.input]
     })
+    .goes_by_address(&[0x004a_0c90])
     .run()
     .assert_same();
     // The constraint handle's target: a proxy (tag 0x7a), a link, or neither.
@@ -1229,6 +1236,7 @@ fn move_step_helpers() {
         movement_step::set_proxy_value(Ptr<_>, u32)
     ))
     .on_handle(&WORDS)
+    .goes_by_address(&[0x004a_3f10])
     .run()
     .assert_same();
     Diff::new(entry!(
@@ -1236,6 +1244,7 @@ fn move_step_helpers() {
         movement_step::set_value_40(Ptr<_>, u32)
     ))
     .on_handle(&WORDS)
+    .goes_by_address(&[0x004a_3f10])
     .run()
     .assert_same();
     Diff::new(entry!(0x0088_7b70, movement_step::set_byte_5c(Ptr<_>, u8)))
@@ -1698,6 +1707,7 @@ fn move_pass_with_the_step_in_its_slot() {
     ])
     .goes_by_address(&[0x00b4_e030])
     .goes_by_address(&[0x0062_1480])
+    .goes_by_address(&[0x004a_0c90, 0x004a_3f10, 0x0057_5830])
     .run()
     .assert_same();
 }

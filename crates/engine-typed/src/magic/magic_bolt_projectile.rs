@@ -25,13 +25,6 @@ use engine_core::{args, entry, typed_call, AbiFn, Engine};
 /// `MagicBoltProjectile`'s two vtables (`0107a8f4` at +0, `0107a8e8` at +0x18).
 const MAGIC_BOLT_PROJECTILE_VTABLE: u32 = 0x0107_a8f4;
 const MAGIC_BOLT_PROJECTILE_SECOND_VTABLE: u32 = 0x0107_a8e8;
-/// `MagicProjectile::MagicProjectile` (`0081dd00`, `RET 0x28`) and `~MagicProjectile`
-/// (`0081de70`).
-const MAGIC_PROJECTILE_CONSTRUCTOR: u32 = 0x0081_dd00;
-/// `MagicProjectile::Clone3D` (`0081e440`, `cdecl`, one word), `CheckShotBehindWall`
-/// (`0081eba0`), `SaveGame` (`0081e8c0`, `RET 4`), the load body (`0081e980`, `RET 8`),
-/// `InitLoadGame` (`0081ea40`, `RET 8`) and the save size body (`0081e830`, `RET 4`).
-const CHECK_SHOT_BEHIND_WALL: u32 = 0x0081_eba0;
 const MAGIC_PROJECTILE_SAVE_SIZE: u32 = 0x0081_e830;
 const SOUND_HANDLE_SET_POSITION: u32 = 0x00ad_8b60;
 /// Settings: the speed scale (`011d16f8`), the running-total part (`011d1758`), the
@@ -53,15 +46,10 @@ const BOLT_GLOBAL: u32 = 0x011a_e61c;
 const AIM_DISABLED: u32 = 0x011d_c55c;
 /// The player (`011dea3c`).
 const PLAYER: u32 = 0x011d_ea3c;
-/// `00570f70` (`RET 4`), `TESObjectREFR::SetLocationOnReference` (`00575830`, `RET 4`) and
-/// `00436aa0` (the reference's position, +0x30).
-const SET_LOCATION_ON_REFERENCE: u32 = 0x0057_5830;
 /// The process lists (`011e0e80`): `004610f0` its list at +0x70, `005ae3d0` adds (`RET 4`),
 /// `00905330` removes (`RET 4`).
 const PROCESS_LISTS: u32 = 0x011e_0e80;
 const CONTROLLER_FILTER: u32 = 0x0070_c440;
-const CONTROLLER_WORLD: u32 = 0x0062_1ad0;
-const CONTROLLER_SET_POSITION: u32 = 0x0056_20e0;
 const COLOR_SET: u32 = 0x0041_4430;
 const SHADER_SET_821620: u32 = 0x0082_1620;
 const SHADER_SET_507780: u32 = 0x0050_7780;
@@ -71,7 +59,6 @@ const SHADER_SET_5077A0: u32 = 0x0050_77a0;
 const SHADER_SET_B50: u32 = 0x0080_3b50;
 const TRANSFORM_APPLY: u32 = 0x004b_4500;
 const EXPLOSION_OFFSET: u32 = 0x011a_9478;
-const TEMP_EFFECT_SET_IDLE: u32 = 0x0068_9920;
 /// `"Bip01 Spine2"`, `"SpecialIdle_AreaEffect"`; fixed strings (`00438170` / `004381b0`).
 const TEXT_SPINE: u32 = 0x0101_f618;
 const TEXT_SPECIAL_IDLE_AREA_EFFECT: u32 = 0x0102_054c;
@@ -545,12 +532,23 @@ pub fn magic_bolt_projectile_constructor(
     second_z: u32,
 ) -> Ptr {
     let base = this.addr();
-    e.call(
-        MAGIC_PROJECTILE_CONSTRUCTOR,
-        &args![
-            this, caster, word_2, word_3, word_4, first_x, first_y, first_z, second_x, second_y,
-            second_z
-        ],
+    engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0081_dd00,
+        crate::magic::magicprojectile::magic_projectile_magic_projectile(
+            e,
+            crate::word_as(this),
+            crate::word_as(caster),
+            crate::word_as(word_2),
+            crate::word_as(word_3),
+            crate::word_as(word_4),
+            crate::word_as(first_x),
+            crate::word_as(first_y),
+            crate::word_as(first_z),
+            crate::word_as(second_x),
+            crate::word_as(second_y),
+            crate::word_as(second_z)
+        )
     );
     e.mem.set_u32(base, MAGIC_BOLT_PROJECTILE_VTABLE);
     e.mem
@@ -631,7 +629,15 @@ pub fn magic_bolt_projectile_constructor(
             let z = x87_store32(x87_add(x87_load32(z), x87_m32(e.mem.u32(height))));
             e.with_stack(0x0c, |e, point| {
                 write_point(e, point.addr(), [x, y, z]);
-                e.call(SET_LOCATION_ON_REFERENCE, &args![this, point]);
+                engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0057_5830,
+                    crate::cell_refs::object_refr_p4::tes_object_refr_set_location_on_reference(
+                        e,
+                        crate::word_as(this),
+                        crate::word_as(point)
+                    )
+                );
             });
         }
     }
@@ -745,7 +751,7 @@ pub fn magic_bolt_projectile_constructor(
                 start_flight_sound(e, this, id, false);
             }
         }
-        e.call(CHECK_SHOT_BEHIND_WALL, &args![this]);
+        engine_core::typed_call!(crate::magic::FAMILY, 0x0081_eba0, crate::magic::magicprojectile::magic_projectile_check_shot_behind_wall(e, crate::word_as(this)));
         if caster_reference(e, this) != e.mem.u32(PLAYER) {
             let value = setting_bits(e, COUNT_SETTING);
             typed_call!(
@@ -2158,9 +2164,14 @@ pub fn fn_008133f0(
             )
         ))
         .u32();
-        e.call(
-            TEMP_EFFECT_SET_IDLE,
-            &args![effect, TEXT_SPECIAL_IDLE_AREA_EFFECT],
+        engine_core::typed_call!(
+            crate::magic::FAMILY,
+            0x0068_9920,
+            crate::magic::temp_effects::bs_temp_effect_particle_play_sequence(
+                e,
+                crate::word_as(effect),
+                crate::word_as(TEXT_SPECIAL_IDLE_AREA_EFFECT)
+            )
         );
     });
     let form = typed_call!(
@@ -2405,7 +2416,11 @@ pub fn fn_00813f30(e: &mut Engine, this: Ptr) {
             )
         );
     }
-    let old_world = e.call(CONTROLLER_WORLD, &args![controller]).u32();
+    let old_world = engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x0062_1ad0,
+        crate::havok::camera_caster::controller_world(e, crate::word_as(controller))
+    );
     typed_call!(
         crate::havok::FAMILY,
         0x00c7_0c90,
@@ -2487,7 +2502,15 @@ pub fn fn_00813f30(e: &mut Engine, this: Ptr) {
     }
     e.with_stack(0x0c, |e, position| {
         write_point(e, position.addr(), [x, y, z]);
-        e.call(CONTROLLER_SET_POSITION, &args![controller, position]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0056_20e0,
+            crate::cell_refs::object_refr::bhk_character_controller_set_position(
+                e,
+                crate::word_as(controller),
+                crate::word_as(position)
+            )
+        );
     });
     if changed {
         let layer = e.with_stack(4, |e, filter| {

@@ -10,20 +10,18 @@ use super::actions::count_up as increment_count;
 use super::bshavok::{add_viewer_string, enter_scope, havok_allocate, leave_scope};
 use super::convex_shape::cinfo_of;
 use engine_core::ptr::Ptr;
+use engine_core::x87::x87_step;
 use engine_core::x87::{
     rsqrt_estimate, x87_add, x87_load32, x87_mul, x87_quiet_bits, x87_store32, x87_sub,
 };
 use engine_core::{args, Engine};
 
-/// The construction info constructor (`00622490`, `ECX` = the block).
-const CINFO_CONSTRUCT: u32 = 0x0062_2490;
 /// `hkReferencedObject::removeReference` (`00c905b0`).
 const REMOVE_REFERENCE: u32 = 0x00c9_05b0;
 /// The base constructor the object constructor starts with (`00c87c30`).
 /// The Havok constructors `Init` uses, all with `ECX` = the block: the height field
 /// `(source, 2)` (`00d248a0`), the sampled collection `(height field, float)` (`00d26700`)
 /// and the bounding-volume tree shape `(collection, flag)` (`00d26b50`).
-const HK_HEIGHT_FIELD_CONSTRUCT: u32 = 0x00d2_48a0;
 const HK_COLLECTION_CONSTRUCT: u32 = 0x00d2_6700;
 const HK_TREE_CONSTRUCT: u32 = 0x00d2_6b50;
 /// `NiGetViewerString` (`00a7d330`, cdecl).
@@ -444,7 +442,12 @@ pub fn create_cinfo(e: &mut Engine, this: Ptr, created: Ptr) -> u32 {
         let heap = allocator(e);
         let block = e.vcall(heap, 4, &args![0x50u32]).u32();
         let cinfo = if block != 0 {
-            e.call(CINFO_CONSTRUCT, &args![block]).u32()
+            engine_core::typed_call!(
+                super::FAMILY,
+                0x0062_2490,
+                super::cell_mopp::construct_shape_info(e, crate::word_as(block))
+            )
+            .addr()
         } else {
             0
         };
@@ -482,11 +485,11 @@ pub fn init(e: &mut Engine, this: Ptr, cinfo: u32) {
     let saved = enter_scope(e);
     let field = havok_allocate(e, 0x70);
     let source = if cinfo != 0 { cinfo + 0x10 } else { 0 };
-    e.call(HK_HEIGHT_FIELD_CONSTRUCT, &args![field, source, 2u32]);
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00d2_48a0, crate::havok::pair_sorting_helpers::support_92_builds_the_height_field_constants_query::builds_the_height_field_constants(e,crate::word_as(field),crate::word_as(source),crate::word_as(2u32)));
     let rows = f64::from(e.mem.i32(field + 0x14));
     e.mem.set_u32(field, VTABLE_HK_HEIGHT_FIELD);
     let word = e.mem.u32(source + 0x30);
-    let rows_less_one = rows - e.global::<f64>(ONE_DOUBLE);
+    let rows_less_one = (x87_step(rows) - e.global::<f64>(ONE_DOUBLE)).value();
     e.mem.set_u32(field + 0x60, word);
     let truncated = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::crt::FAMILY,

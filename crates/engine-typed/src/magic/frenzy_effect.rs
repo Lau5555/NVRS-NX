@@ -29,9 +29,6 @@ const CHARACTER_TYPE: u32 = 0x011a_0f14;
 
 /// `ValueModifierEffect::GetSaveSize` (`00802d90`, thiscall: one word; returns `AX`).
 const VALUE_MODIFIER_EFFECT_GET_SAVE_SIZE: u32 = 0x0080_2d90;
-/// `BaseProcess::GetActorPackageThatIsRunning` (map name, `00717e50`, thiscall on the
-/// process lists, no stack words; the body here gives a list of actors).
-const ACTOR_LIST: u32 = 0x0071_7e50;
 /// The `ProcessLists` object (`011e0e80`).
 const PROCESS_LISTS: u32 = 0x011e_0e80;
 
@@ -158,7 +155,11 @@ pub fn frenzy_effect_finish(e: &mut Engine, this: Ptr) {
         return;
     }
     e.vcall(actor, 0x434, &args![0u32]);
-    let list = e.call(ACTOR_LIST, &args![PROCESS_LISTS]).u32();
+    let list = engine_core::typed_call!(
+        engine_core::typed::shared::FAMILY,
+        0x0071_7e50,
+        engine_core::typed::shared::address_plus_4(e, PROCESS_LISTS)
+    );
     let mut index = 0u32;
     while index
         < typed_call!(

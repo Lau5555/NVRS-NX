@@ -9,6 +9,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 /// The `double` 0.0 at `01012060` the comparisons test against.
 const ZERO_01012060: u32 = 0x0101_2060;
@@ -148,11 +149,11 @@ pub fn fn_00507e30(
         let w = e.mem.u32(s + 0x2c + 4 * i);
         e.mem.set_u32(s + 0xc + 4 * i, w);
     }
-    let factor = fn_00508240(e, this, span);
+    let factor = e.call(0x0050_8240, &args![this, span]).f32();
     let field = e.mem.f32(s + 0x18);
     e.mem.set_f32(
         s + 0x18,
-        (f64::from(factor) * f64::from(field) + f64::from(field)) as f32,
+        (x87_step(f64::from(factor)) * f64::from(field) + f64::from(field)).single(),
     );
     clamp_unit(e, s + 0x18);
 
@@ -168,11 +169,11 @@ pub fn fn_00507e30(
         let w = e.mem.u32(s + 0x3c + 4 * i);
         e.mem.set_u32(s + 0x1c + 4 * i, w);
     }
-    let factor = fn_005081d0(e, this, span);
+    let factor = e.call(0x0050_81d0, &args![this, span]).f32();
     let field = e.mem.f32(s + 0x28);
     e.mem.set_f32(
         s + 0x28,
-        (f64::from(factor) * f64::from(field) + f64::from(field)) as f32,
+        (x87_step(f64::from(factor)) * f64::from(field) + f64::from(field)).single(),
     );
     clamp_unit(e, s + 0x28);
 
@@ -180,12 +181,14 @@ pub fn fn_00507e30(
     let field = e.mem.f32(s + 0x4c);
     e.mem.set_f32(
         s + 0x4c,
-        (f64::from(rate) * f64::from(step) + f64::from(field)) as f32,
+        (x87_step(f64::from(rate)) * f64::from(step) + f64::from(field)).single(),
     );
     let rate = e.call(0x0063_9aa0, &args![this]).f64();
     let field = e.mem.f32(s + 0x50);
-    e.mem
-        .set_f32(s + 0x50, (rate * f64::from(step) + f64::from(field)) as f32);
+    e.mem.set_f32(
+        s + 0x50,
+        (x87_step(rate) * f64::from(step) + f64::from(field)).single(),
+    );
 
     let limit = e.call(0x0050_8070, &engine_core::args![this]).f32();
     let low = e
@@ -337,11 +340,11 @@ fn scaled_factor(e: &mut Engine, this: Ptr, span: f32, gate_fn: u32, rate_fn: u3
         return 1.0;
     }
     let gate = e.call(gate_fn, &args![this]).f64();
-    let scaled = f64::from(span) * f64::from(e.global::<f32>(SCALE_011C84F8));
+    let scaled = (x87_step(f64::from(span)) * f64::from(e.global::<f32>(SCALE_011C84F8))).value();
     let rate = e.call(rate_fn, &args![this]).f64();
-    let argument = (rate * scaled) as f32;
+    let argument = (x87_step(rate) * scaled).single();
     let result = e.call(0x004e_44b0, &args![argument.to_bits()]).f64();
-    x87_quiet((result * gate) as f32)
+    x87_quiet((x87_step(result) * gate).single())
 }
 
 // Translated from 005081d0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -394,18 +397,24 @@ pub fn fn_005082b0(
     let mut value = x87_quiet(value);
     let mut active = active;
     if active {
-        let held = f64::from(first_span) + f64::from(second_span);
+        let held = (x87_step(f64::from(first_span)) + f64::from(second_span)).value();
         if !parity_even(fcom(f64::from(time), held), 0x05) {
             active = false;
         } else {
             let mut factor = 0.0f32;
             if fcom(f64::from(decay_span), zero) & 0x41 == 0
-                && parity_even(fcom(f64::from(upper) - f64::from(lower), zero), 0x44)
+                && parity_even(
+                    fcom(
+                        (x87_step(f64::from(upper)) - f64::from(lower)).value(),
+                        zero,
+                    ),
+                    0x44,
+                )
             {
-                let inverse = 1.0 / f64::from(decay_span);
+                let inverse = (x87_step(1.0) / f64::from(decay_span)).value();
                 let range = (f64::from(upper) - f64::from(lower)) as f32;
                 let curve = e.call(0x0040_8840, &args![range.to_bits()]).f64();
-                factor = (curve * inverse) as f32;
+                factor = (x87_step(curve) * inverse).single();
             }
             if !parity_even(
                 fcom(f64::from(factor), e.global::<f64>(FACTOR_FLOOR_01026998)),
@@ -414,7 +423,7 @@ pub fn fn_005082b0(
                 factor = x87_quiet(e.global::<f32>(FACTOR_RAISED_01026994));
             }
             let ticks = e.call(0x00ba_52d0, &args![]).u32();
-            let drop = (f64::from(ticks) * f64::from(step) * f64::from(factor)) as f32;
+            let drop = (x87_step(f64::from(ticks)) * f64::from(step) * f64::from(factor)).single();
             let lowered = (f64::from(value) - f64::from(drop)) as f32;
             value = e
                 .call(0x0040_4010, &args![0.0f32.to_bits(), lowered.to_bits()])
@@ -425,28 +434,29 @@ pub fn fn_005082b0(
         return x87_quiet(value);
     }
     if fcom(f64::from(first_span), f64::from(time)) & 0x41 == 0 {
-        let raised =
-            (f64::from(step) / f64::from(first_span) * f64::from(upper) + f64::from(value)) as f32;
+        let raised = (x87_step(f64::from(step)) / f64::from(first_span) * f64::from(upper)
+            + f64::from(value))
+        .single();
         value = e
             .call(0x0040_ebd0, &args![upper.to_bits(), raised.to_bits()])
             .f32();
     } else if fcom(
         f64::from(second_span),
-        f64::from(time) - f64::from(first_span),
+        (x87_step(f64::from(time)) - f64::from(first_span)).value(),
     ) & 0x41
         == 0
     {
         value = x87_quiet(upper);
     } else if fcom(
         f64::from(decay_span),
-        f64::from(time) - f64::from(first_span) - f64::from(second_span),
+        (x87_step(f64::from(time)) - f64::from(first_span) - f64::from(second_span)).value(),
     ) & 0x41
         == 0
     {
-        let rate = f64::from(step) / f64::from(decay_span);
+        let rate = (x87_step(f64::from(step)) / f64::from(decay_span)).value();
         let range = (f64::from(upper) - f64::from(lower)) as f32;
         let curve = e.call(0x0040_8840, &args![range.to_bits()]).f64();
-        let lowered = (f64::from(value) - curve * rate) as f32;
+        let lowered = (x87_step(f64::from(value)) - x87_step(curve) * rate).single();
         value = e
             .call(0x0040_4010, &args![lower.to_bits(), lowered.to_bits()])
             .f32();

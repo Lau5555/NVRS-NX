@@ -20,7 +20,6 @@ const PENDING_LOCK: u32 = 0x011c_a1a0;
 /// (`0054a070`, `thiscall(cell, reference, 1, 0)`); the smart pointer's copy (`00559a40`) and
 /// `TESObjectREFR::FindReferenceFor3D` (`0056f930`) are [`helpers`].
 const PARENT_CELL: u32 = 0x008d_6f30;
-const CELL_UPDATE_FOR_REFERENCE: u32 = 0x0054_a070;
 /// An object's flag bits set or cleared (`0043b370`, `thiscall(object, set, mask)`).
 const SET_FLAG_BITS: u32 = 0x0043_b370;
 /// The flag of a node whose reference waits for its cell's update.
@@ -86,9 +85,16 @@ pub fn run_queued(e: &mut Engine) {
                             typed_call!(FAMILY, 0x0056_f930, helpers::reference_for_3d(e, node));
                         if reference != 0 && e.call(PARENT_CELL, &args![reference]).u32() != 0 {
                             let cell = e.call(PARENT_CELL, &args![reference]).u32();
-                            e.call(
-                                CELL_UPDATE_FOR_REFERENCE,
-                                &args![cell, reference, 1u32, 0u32],
+                            engine_core::typed_call!(
+                                crate::cell_refs::FAMILY,
+                                0x0054_a070,
+                                crate::cell_refs::cell_updates::fn_0054a070(
+                                    e,
+                                    crate::word_as(cell),
+                                    crate::word_as(reference),
+                                    crate::word_as(1u32),
+                                    crate::word_as(0u32)
+                                )
                             );
                             let node =
                                 typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, slot));

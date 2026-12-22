@@ -28,7 +28,6 @@ const REMOVE_REFERENCE: u32 = 0x00c9_05b0;
 /// `NiGetViewerString` with a float and with a bool; the string array's resize and store.
 const GET_VIEWER_STRING_FLOAT: u32 = 0x00a7_d550;
 const GET_VIEWER_STRING_BOOL: u32 = 0x00a7_d370;
-const STRING_ARRAY_SET_SIZE: u32 = 0x0096_ad30;
 /// `"Threshold"` and `"RemIfBroke"`.
 const THRESHOLD_LABEL: u32 = 0x010c_9a04;
 const REMOVE_IF_BROKEN_LABEL: u32 = 0x010c_99f8;
@@ -122,7 +121,15 @@ pub(super) fn store_text(e: &mut Engine, array: u32, text: u32) {
     let size = u32::from(e.mem.u16(array + 0xa));
     if size >= u32::from(e.mem.u16(array + 8)) {
         let grow_by = u32::from(e.mem.u16(array + 0xe));
-        e.call(STRING_ARRAY_SET_SIZE, &args![array, grow_by + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(array),
+                crate::word_as(grow_by + size)
+            )
+        );
     }
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), text);

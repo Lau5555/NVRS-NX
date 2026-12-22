@@ -9,13 +9,7 @@ use engine_core::x87::{
     x87_store32, x87_sub, X87Ext,
 };
 use engine_core::{args, entry, typed_call, AbiFn, Engine, Ptr};
-
-const PICK_DATA_CONSTRUCT: u32 = 0x004a_3c20;
-const PICK_DATA_SET_START: u32 = 0x004a_3da0;
-const PICK_DATA_SET_END: u32 = 0x004a_3eb0;
 const GET_UNCLAMPED_Z_ANGLE_FROM_VECTOR: u32 = 0x004b_1550;
-const COLLECTOR_BASE_CONSTRUCT: u32 = 0x0062_a220;
-const COLLECTOR_INIT: u32 = 0x0062_a3b0;
 
 /// Global constants and settings in static memory.
 const PLAYER_CHARACTER: u32 = 0x011d_ea3c;
@@ -49,8 +43,16 @@ fn projectile_los_segment(
     picked: u32,
     hit_slot: u32,
 ) {
-    e.call(PICK_DATA_SET_START, &args![pick, start]);
-    e.call(PICK_DATA_SET_END, &args![pick, end]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3da0,
+        crate::cell_refs::decal_picks::fn_004a3da0(e, crate::word_as(pick), crate::word_as(start))
+    );
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3eb0,
+        crate::cell_refs::decal_picks::fn_004a3eb0(e, crate::word_as(pick), crate::word_as(end))
+    );
     let cell = typed_call!(
         ai_queries::FAMILY,
         0x008d_6f30,
@@ -191,7 +193,7 @@ pub fn calculate_projectile_los(
         let collector = local(0x360);
         let pick = local(0x410);
         typed_call!(crate::cell_refs::FAMILY, 0x004a_3a70, crate::cell_refs::operations::bgsdecalmanager_construct(e, crate::word_as(collector)));
-        e.call(PICK_DATA_CONSTRUCT, &args![pick]);
+        engine_core::typed_call!(crate::cell_refs::FAMILY, 0x004a_3c20, crate::cell_refs::decal_picks::fn_004a3c20(e, crate::word_as(pick)));
         engine_core::typed_call!(crate::cell_refs::FAMILY, 0x004a_3f70, crate::cell_refs::reference_lifecycle::initialize_frame_bytes(e, crate::word_as(pick), crate::word_as(e.mem.u32(filter))));
         typed_call!(
             crate::cell_refs::FAMILY,
@@ -703,7 +705,11 @@ pub fn calculate_los(
         }
         let pick = local(0xe0);
         let filter = local(0xe4);
-        e.call(PICK_DATA_CONSTRUCT, &args![pick]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_3c20,
+            crate::cell_refs::decal_picks::fn_004a3c20(e, crate::word_as(pick))
+        );
         typed_call!(
             FAMILY,
             0x0093_1ed0,
@@ -756,8 +762,24 @@ pub fn calculate_los(
                 crate::word_as(e.mem.u32(filter))
             )
         );
-        e.call(PICK_DATA_SET_START, &args![pick, start]);
-        e.call(PICK_DATA_SET_END, &args![pick, end]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_3da0,
+            crate::cell_refs::decal_picks::fn_004a3da0(
+                e,
+                crate::word_as(pick),
+                crate::word_as(start)
+            )
+        );
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_3eb0,
+            crate::cell_refs::decal_picks::fn_004a3eb0(
+                e,
+                crate::word_as(pick),
+                crate::word_as(end)
+            )
+        );
         let cell = typed_call!(
             ai_queries::FAMILY,
             0x008d_6f30,
@@ -799,14 +821,22 @@ pub fn calculate_los(
 // Typed from 009a7bc0
 /// Constructs `CalculateLOS`'s ray collector at `this` with vtable `0104e1dc` and `layer`/`filter`.
 pub fn construct_los_collector(e: &mut Engine, this: Ptr, layer: u32, filter: Ptr) -> Ptr {
-    e.call(COLLECTOR_BASE_CONSTRUCT, &args![this]);
+    typed_call!(
+        crate::havok::FAMILY,
+        0x0062_a220,
+        crate::havok::ray_collector::construct_collector(e, crate::word_as(this))
+    );
     e.mem.set_u32(this.addr(), LOS_COLLECTOR_VTABLE);
     typed_call!(
         dispatch::FAMILY,
         0x008c_71b0,
         dispatch::refs::store_word(e, this.byte_add(0x70), 0)
     );
-    e.call(COLLECTOR_INIT, &args![this, layer, filter]);
+    typed_call!(
+        crate::havok::FAMILY,
+        0x0062_a3b0,
+        crate::havok::ray_collector::configure_layer(e, this, layer as i32, filter)
+    );
     this
 }
 

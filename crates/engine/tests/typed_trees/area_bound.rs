@@ -340,6 +340,7 @@ fn area_bound_copy_box() {
             }
             vec![dirty(e, 0x30), from]
         })
+        .goes_by_address(&[0x004a_3f10])
         .run()
         .assert_same();
 }
@@ -738,6 +739,7 @@ fn area_bound_loaded_bounds() {
     .translation_calls_plainly(COLLIDABLE_LOCK)
     .max_cases(MAX_CASES)
     .setup(boxes)
+    .goes_by_address(&[0x004a_3f10, 0x0056_ded0])
     .run()
     .assert_same();
 }
@@ -1171,6 +1173,7 @@ fn area_bound_update() {
     .with(update_locals)
     .trees()
     .family(&CELL_REFS)
+    .goes_by_address(&[0x0062_b4e0])
     .goes_by_address(&[
         MAP_REMOVE,
         MAP_CONSTRUCT,
@@ -1188,7 +1191,7 @@ fn area_bound_update() {
         0x0062_9ab0,
         0x0062_9f10,
     ])
-    .goes_by_address(&[0x005d_be10, 0x005d_bf20, 0x0062_86d0])
+    .goes_by_address(&[0x005d_be10, 0x005d_bf20, 0x0062_86d0, 0x0062_e120])
     .goes_by_address(&[0x007c_b2e0])
     .inputs(UPDATE_INPUTS)
     .float_sweep(FLOAT_SWEEP)

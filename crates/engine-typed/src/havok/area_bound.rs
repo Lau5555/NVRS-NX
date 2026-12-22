@@ -13,14 +13,7 @@ use engine_core::x87::{
     x87_add, x87_load32, x87_m32, x87_mul, x87_quiet, x87_quiet_bits, x87_store32, x87_sub,
 };
 use engine_core::{args, typed_call, Engine};
-
-/// `hkVector4::set`, `setAll` and its copy; `hkAabb`'s constructor.
-const VECTOR_COPY: u32 = 0x004a_3f10;
 const PHANTOM_SIZE: u32 = 0x18;
-const TRANSFORM_CONSTRUCT: u32 = 0x0056_ded0;
-const ARRAY_IS_EMPTY: u32 = 0x0062_e120;
-/// `TESHavokUtilities::FindCollidableRef` and a body's motion type.
-const FIND_COLLIDABLE_REF: u32 = 0x0062_b4e0;
 /// The floats the box's maximum and minimum start at, and the doubles that say neither moved.
 const MAXIMUM_START: u32 = 0x0104_e148;
 const MINIMUM_START: u32 = 0x0104_da48;
@@ -229,7 +222,7 @@ pub fn update(e: &mut Engine, this: Ptr<LoadedAreaBound>, cell: u32, grid: Ptr<G
                 crate::cell_refs::tes_p2::fn_0045c650(e, crate::word_as(phantom))
             )
             .addr();
-            let empty = e.call(ARRAY_IS_EMPTY, &args![overlaps, frame + local::EMPTY]);
+            let empty = engine_core::typed_call!(crate::env::FAMILY, 0x0062_e120, crate::env::trap::store_empty(e, crate::word_as(overlaps), crate::word_as(frame + local::EMPTY)); registers overlaps, frame + local::EMPTY);
             if !typed_call!(
                 crate::cell_refs::FAMILY,
                 0x0056_09f0,
@@ -359,7 +352,11 @@ fn touch_wall(
         let body = e.mem.u32(at);
         // The reference is found and not used.
         let of = collidable(e, body);
-        e.call(FIND_COLLIDABLE_REF, &args![of]);
+        engine_core::typed_call!(
+            crate::env::FAMILY,
+            0x0062_b4e0,
+            crate::env::shape::collidable_reference(e, crate::word_as(of))
+        );
         if body == 0
             || MOTIONS_LEFT_ALONE.into_iter().any(|motion| {
                 typed_call!(
@@ -417,7 +414,12 @@ fn warp_character(e: &mut Engine, this: Ptr<LoadedAreaBound>, index: i32, frame:
     );
     let phantom = element(e, phantoms, index);
     let of = collidable(e, phantom);
-    let actor = e.call(FIND_COLLIDABLE_REF, &args![of]).u32();
+    let actor = engine_core::typed_call!(
+        crate::env::FAMILY,
+        0x0062_b4e0,
+        crate::env::shape::collidable_reference(e, crate::word_as(of))
+    )
+    .addr();
     let layer = typed_call!(FAMILY, 0x0043_b4d0, filter::layer_of(e, filter_word));
     if layer == LAYER_CHARACTER && actor != 0 && e.vcall(actor, SLOT_IS_ACTOR, &args![]).bool() {
         typed_call!(
@@ -801,8 +803,24 @@ pub fn build_walls(e: &mut Engine, this: Ptr<LoadedAreaBound>, cell: u32, bounds
                     )
                 );
             }
-            e.call(VECTOR_COPY, &args![aabb + AABB_MAXIMUM, corners[0]]);
-            e.call(VECTOR_COPY, &args![aabb, corners[1]]);
+            engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x004a_3f10,
+                crate::cell_refs::decal_picks::fn_004a3f10(
+                    e,
+                    crate::word_as(aabb + AABB_MAXIMUM),
+                    crate::word_as(corners[0])
+                )
+            );
+            engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x004a_3f10,
+                crate::cell_refs::decal_picks::fn_004a3f10(
+                    e,
+                    crate::word_as(aabb),
+                    crate::word_as(corners[1])
+                )
+            );
             typed_call!(
                 FAMILY,
                 0x0062_81a0,
@@ -873,13 +891,19 @@ fn assign(e: &mut Engine, at: u32, object: u32) {
 // Typed from 006281a0
 /// `hkAabb`'s assignment (`thiscall(this, from)`, `RET 4`).
 pub fn copy_box(e: &mut Engine, this: Ptr, from: Ptr) -> Ptr {
-    e.call(VECTOR_COPY, &args![this, from]);
-    e.call(
-        VECTOR_COPY,
-        &args![
-            this.addr().wrapping_add(AABB_MAXIMUM),
-            from.addr().wrapping_add(AABB_MAXIMUM)
-        ],
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3f10,
+        crate::cell_refs::decal_picks::fn_004a3f10(e, crate::word_as(this), crate::word_as(from))
+    );
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3f10,
+        crate::cell_refs::decal_picks::fn_004a3f10(
+            e,
+            crate::word_as(this.addr().wrapping_add(AABB_MAXIMUM)),
+            crate::word_as(from.addr().wrapping_add(AABB_MAXIMUM))
+        )
     );
     this
 }
@@ -983,9 +1007,9 @@ pub fn loaded_bounds(
             }
         }
 
-        e.call(VECTOR_COPY, &args![out, minimum]);
+        engine_core::typed_call!(crate::cell_refs::FAMILY, 0x004a_3f10, crate::cell_refs::decal_picks::fn_004a3f10(e, crate::word_as(out), crate::word_as(minimum)));
         let out_maximum = out.addr().wrapping_add(AABB_MAXIMUM);
-        e.call(VECTOR_COPY, &args![out_maximum, maximum]);
+        engine_core::typed_call!(crate::cell_refs::FAMILY, 0x004a_3f10, crate::cell_refs::decal_picks::fn_004a3f10(e, crate::word_as(out_maximum), crate::word_as(maximum)));
         let x = component(e, maximum, 0);
         if x87_load32(e.mem.u32(x)) == e.global::<f64>(MAXIMUM_EMPTY) {
             return false;
@@ -1041,7 +1065,11 @@ fn mopp_boxes(e: &mut Engine, world: u32, cell: u32, boxes: Boxes) {
             if e.vcall(wrapper, SLOT_HAVOK_WORLD, &args![]).u32() != 0 {
                 collidable_box(e, world, Ptr::new(of), boxes);
             } else {
-                e.call(TRANSFORM_CONSTRUCT, &args![boxes.transform]);
+                engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0056_ded0,
+                    crate::cell_refs::refr_updates::fn_0056ded0(e, crate::word_as(boxes.transform))
+                );
                 let wrapper = body(e, index);
                 e.vcall(wrapper, SLOT_TRANSFORM, &args![boxes.transform]);
                 let wrapper = body(e, index);

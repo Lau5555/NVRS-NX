@@ -19,7 +19,6 @@ const USER_NAME_BUF: u32 = 0x011c_5fa0;
 const FMT_PERCENT_S: u32 = 0x0101_9f08;
 const FMT_COMPUTER_NAME: u32 = 0x0101_ffa8;
 const COMPONENT_SCALE_ADDR: u32 = 0x011c_6294;
-const MOTION_GET_MASS: u32 = 0x00c8_6430;
 const DEFAULT_F30: u32 = 0x0101_6248;
 const DEFAULT_F34: u32 = 0x0101_7870;
 const DEFAULT_F38: u32 = 0x0101_b2d0;
@@ -163,7 +162,7 @@ fn report_user_computer_name() {
     Diff::new(entry!(0x004b_4a30, u4::report_user_computer_name(u32)))
         .family(&SCENE)
         .family(&leaf::LEAVES)
-        .family(&forms::FORMS)
+        .family_with_doubles(&forms::FORMS)
         .family_with_doubles(&crt::CRT)
         .inputs(&[Input::Flag])
         .setup(|e, case| {
@@ -313,16 +312,15 @@ fn motion_get_mass() {
     Diff::new(entry!(0x004b_4ea0, u4::motion_get_mass(Ptr) -> Ret))
         .family(&SCENE)
         .family(&dispatch::DISPATCH)
+        .family(&engine_typed::havok::HAVOK)
         .control_words(ROUNDING_BY_THREAD)
-        .setup(|e, _| {
+        // No inverse mass, one whose reciprocal is inexact, and one that is not a number.
+        .inputs(&[Input::Of(&[0, 0x3e99_999a, 0xc12b_3333, 0x7fa1_2345])])
+        .setup(|e, case| {
             let body = patterned(e, 0x100);
-            let motion = patterned(e, 0x40);
+            let motion = patterned(e, 0x100);
+            e.mem.set_u32(motion + 0xcc, case.word(0));
             e.mem.set_u32(body + 0xe0, motion);
-            e.register(MOTION_GET_MASS, |_, a| Ret {
-                eax: a[0] ^ 0x55,
-                edx: 0,
-                st0: 13.375,
-            });
             vec![body]
         })
         .run()
@@ -761,6 +759,7 @@ fn test_point_in_frustum() {
             case.word(1),
         ]
     })
+    .goes_by_address(&[0x0062_40d0])
     .run()
     .assert_same();
 }
@@ -776,7 +775,7 @@ fn lookup_text_key_time() {
     .family_with_doubles(&cell_refs::CELL_REFS)
     .family_with_doubles(&interface::INTERFACE)
     .family_with_doubles(&animation::ANIMATION)
-    .family(&forms::FORMS)
+    .family_with_doubles(&forms::FORMS)
     .family(&crt::CRT)
     .family(&pathing::PATHING)
     .control_words(ROUNDING_BY_THREAD)
@@ -839,6 +838,7 @@ fn lookup_text_key_time() {
         }
         vec![obj, name, text]
     })
+    .goes_by_address(&[0x0071_7e50])
     .run()
     .assert_same();
 }
@@ -1594,6 +1594,7 @@ fn splatter_add() {
             };
             vec![5, duration]
         })
+        .goes_by_address(&[0x004e_08a0])
         .run()
         .assert_same();
 }
@@ -1640,6 +1641,7 @@ fn list_push_item() {
             e.mem.set_u32(item, 0xface_b00c);
             vec![patterned(e, 0x10), item]
         })
+        .goes_by_address(&[0x0055_9a70])
         .run()
         .assert_same();
 }
@@ -1680,6 +1682,7 @@ impl MapDestructorCases for Diff {
 fn map_destruct_31f4() {
     Diff::new(entry!(0x004e_d9d0, u4::map_destruct_31f4(Ptr)))
         .map_destructor()
+        .goes_by_address(&[0x0043_8af0])
         .run()
         .assert_same();
 }
@@ -1688,6 +1691,7 @@ fn map_destruct_31f4() {
 fn map_base_destruct_3254() {
     Diff::new(entry!(0x004e_da30, u4::map_base_destruct_3254(Ptr)))
         .map_destructor()
+        .goes_by_address(&[0x0043_8af0])
         .run()
         .assert_same();
 }
@@ -1696,6 +1700,7 @@ fn map_base_destruct_3254() {
 fn map_destruct_3214() {
     Diff::new(entry!(0x004e_dad0, u4::map_destruct_3214(Ptr)))
         .map_destructor()
+        .goes_by_address(&[0x0043_8af0])
         .run()
         .assert_same();
 }
@@ -1704,6 +1709,7 @@ fn map_destruct_3214() {
 fn map_base_destruct_3274() {
     Diff::new(entry!(0x004e_db30, u4::map_base_destruct_3274(Ptr)))
         .map_destructor()
+        .goes_by_address(&[0x0043_8af0])
         .run()
         .assert_same();
 }
@@ -1712,6 +1718,7 @@ fn map_base_destruct_3274() {
 fn wading_water_map_destruct() {
     Diff::new(entry!(0x004e_dbd0, u4::wading_water_map_destruct(Ptr)))
         .map_destructor()
+        .goes_by_address(&[0x0043_8af0])
         .run()
         .assert_same();
 }
@@ -1720,6 +1727,7 @@ fn wading_water_map_destruct() {
 fn wading_water_map_base_destruct() {
     Diff::new(entry!(0x004e_dc30, u4::wading_water_map_base_destruct(Ptr)))
         .map_destructor()
+        .goes_by_address(&[0x0043_8af0])
         .run()
         .assert_same();
 }

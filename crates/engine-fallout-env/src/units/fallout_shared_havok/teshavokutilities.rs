@@ -3,6 +3,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 /// Thiscall getter (`00403e20`): the address of the value word at `this + 4`
 /// (a zeroed scratch word when `this` is null). The objects passed here sit
@@ -125,7 +126,7 @@ pub fn fn_0062b520(e: &mut Engine, value: f32, body: Ptr, limited: bool) -> f32 
         let limit = value_at(e, 0x011d_1284);
         if amount < limit {
             let limit = value_at(e, 0x011d_1284);
-            factor = (amount as f64 / limit as f64 * factor as f64) as f32;
+            factor = (x87_step(amount as f64) / limit as f64 * factor as f64).single();
         }
     }
     factor = (factor as f64 * value_at(e, 0x011d_070c) as f64) as f32;
@@ -198,7 +199,8 @@ pub fn tes_havok_utilities_add_explosion_impulse(
         while index < child_count(e, children) {
             let child = child_at(e, children, index);
             let force = f32::from_bits(x87_quiet_bits(force.to_bits()));
-            tes_havok_utilities_add_explosion_impulse(e, child, origin, force, source);
+            e.inline_helper()
+                .call(0x0062_b660, &args![child, origin, force, source]);
             index += 1;
         }
     }
@@ -213,7 +215,8 @@ pub fn tes_havok_utilities_add_velocity(e: &mut Engine, node: Ptr, velocity: Ptr
     e.with_stack(0x10, |e, vector| {
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, vector));
         e.call(0x004a_3e00, &args![vector, velocity]);
-        fn_0062b930(e, node, vector, keep);
+        e.inline_helper()
+            .call(0x0062_b930, &args![node, vector, keep]);
     });
 }
 
@@ -270,7 +273,8 @@ pub fn fn_0062b930(e: &mut Engine, node: Ptr, vector: Ptr, keep: bool) {
         let mut index = 0;
         while index < child_count(e, children) {
             let child = child_at(e, children, index);
-            fn_0062b930(e, child, vector, keep);
+            e.inline_helper()
+                .call(0x0062_b930, &args![child, vector, keep]);
             index += 1;
         }
     }
@@ -284,7 +288,8 @@ pub fn fn_0062ba80(e: &mut Engine, node: Ptr, vector: Ptr, keep: bool) {
     e.with_stack(0x10, |e, converted| {
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, converted));
         e.call(0x004a_3e00, &args![converted, vector]);
-        fn_0062bae0(e, node, converted, keep);
+        e.inline_helper()
+            .call(0x0062_bae0, &args![node, converted, keep]);
     });
 }
 
@@ -315,7 +320,8 @@ pub fn fn_0062bae0(e: &mut Engine, node: Ptr, vector: Ptr, keep: bool) {
         let mut index = 0;
         while index < child_count(e, children) {
             let child = child_at(e, children, index);
-            fn_0062bae0(e, child, vector, keep);
+            e.inline_helper()
+                .call(0x0062_bae0, &args![child, vector, keep]);
             index += 1;
         }
     }
@@ -331,13 +337,13 @@ pub fn tes_havok_utilities_remove_havok_from_scene_graph(e: &mut Engine, node: P
         return;
     }
     if e.call(0x0068_38b0, &args![node]).u32() != 0 {
-        ni_av_object_set_collision_object(e, node, Ptr::new(0));
+        e.inline_helper().call(0x0062_bc90, &args![node, 0u32]);
     }
     if e.vcall(node.addr(), 0xc, &[]).u32() != 0 {
         let mut index = 0;
         while index < child_count(e, node.addr()) {
             let child = child_at(e, node.addr(), index);
-            tes_havok_utilities_remove_havok_from_scene_graph(e, child);
+            e.inline_helper().call(0x0062_bc10, &args![child]);
             index += 1;
         }
     }
@@ -391,7 +397,7 @@ pub fn tes_havok_utilities_inspect_havok_objects(
                 let total = count.wrapping_add(e.mem.u32(first.addr()));
                 e.mem.set_u32(first.addr(), total);
             } else if e.call(0x0043_b230, &args![object]).u32() == 10 {
-                let inner = fn_0062be70(e, Ptr::new(object));
+                let inner = e.inline_helper().call(0x0062_be70, &args![object]).u32();
                 if inner != 0 {
                     let count = e.vcall(inner + 0x10, 4, &[]).u32();
                     let total = count.wrapping_add(e.mem.u32(second.addr()));
@@ -404,7 +410,8 @@ pub fn tes_havok_utilities_inspect_havok_objects(
         let mut index = 0;
         while index < child_count(e, node.addr()) {
             let child = child_at(e, node.addr(), index);
-            tes_havok_utilities_inspect_havok_objects(e, child, first, second);
+            e.inline_helper()
+                .call(0x0062_bd00, &args![child, first, second]);
             index += 1;
         }
     }
@@ -447,7 +454,7 @@ pub fn fn_0062be90(e: &mut Engine, a: f32, b: f32) -> f32 {
     let level = if threshold < b {
         let offset = value_at(e, 0x011c_f2fc);
         let slope = value_at(e, 0x011c_e984);
-        (b as f64 * slope as f64 + offset as f64) as f32
+        (x87_step(b as f64) * slope as f64 + offset as f64).single()
     } else {
         0.0
     };
@@ -534,8 +541,11 @@ pub fn tes_havok_utilities_get_local_point_within_collision(
                 e.call(TRANSFORM_CONSTRUCTOR, &args![inverse]);
                 let world = e.call(0x0046_1130, &args![node]).u32();
                 e.call(0x004b_4880, &args![world, inverse]);
-                let combined =
-                    fn_0062c250(e, Ptr::new(inverse), Ptr::new(at(0x198)), Ptr::new(local));
+                let combined = Ptr::<()>::new(
+                    e.inline_helper()
+                        .call(0x0062_c250, &args![inverse, at(0x198), local])
+                        .u32(),
+                );
                 let moved = e
                     .call(0x0052_4c40, &args![combined, at(0x164), point])
                     .u32();
@@ -590,14 +600,14 @@ pub fn fn_0062c300(e: &mut Engine, node: Ptr) -> f32 {
     let body = node_rigid_body(e, node);
     if body != 0 {
         let value = e.call(0x004b_5400, &args![body]).f64();
-        total = (value + total as f64) as f32;
+        total = (x87_step(value) + total as f64).single();
     }
     let children = e.vcall(node.addr(), 0xc, &[]).u32();
     if children != 0 && child_count(e, children) != 0 {
         let mut index = 0;
         while index < child_count(e, children) {
             let child = child_at(e, children, index);
-            let value = fn_0062c300(e, child);
+            let value = e.inline_helper().call(0x0062_c300, &args![child]).f32();
             total = (value as f64 + total as f64) as f32;
             index += 1;
         }
@@ -915,7 +925,8 @@ mod tests {
         let convert = calls(&e, 0x004a_3e00);
         assert_eq!(convert[0][1], 0x44);
         assert_eq!(calls(&e, VECTOR_CONSTRUCTOR)[0][0], convert[0][0]);
-        assert_eq!(e.call_log.as_ref().unwrap().len(), 3);
+        assert_eq!(calls(&e, 0x0062_b930), vec![vec![0, convert[0][0], 1]]);
+        assert_eq!(e.call_log.as_ref().unwrap().len(), 4);
     }
 
     fn velocity_doubles(e: &mut Engine) -> u32 {
@@ -973,7 +984,9 @@ mod tests {
         e.call_log = Some(vec![]);
         e.call(0x0062_ba80, &args![0u32, 0x45u32, false]);
         assert_eq!(calls(&e, 0x004a_3e00)[0][1], 0x45);
-        assert_eq!(e.call_log.as_ref().unwrap().len(), 3);
+        let vector = calls(&e, 0x004a_3e00)[0][0];
+        assert_eq!(calls(&e, 0x0062_bae0), vec![vec![0, vector, 0]]);
+        assert_eq!(e.call_log.as_ref().unwrap().len(), 4);
     }
 
     #[test]

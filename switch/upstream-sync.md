@@ -12,6 +12,36 @@ experimental. b183 suma main hasta `f1284d87b`. b184 incorpora los PR hasta
 Ver [cambios de Codex](CAMBIOS-CODEX.md). Los resultados de consola figuran en
 [el plan del hilo principal](PLAN-HILO-PRINCIPAL.md).
 
+## Revisión antes de integrar (regla del 22/12)
+
+`git merge --no-commit` en una rama nueva y, antes del commit:
+
+1. **Código nuestro tapado.** Una función que cambiamos en `crates/engine-*/src/units/` deja de correr cuando
+   Phase la trae nativa en `engine-typed`, sin conflicto de git. Por cada archivo de `units/` del inventario,
+   buscar su dirección y sus constantes en `engine-typed` y repetir ahí el cambio.
+2. **Símbolos movidos** que usa nuestro código (git no los marca).
+3. **Uniones del hilo de dibujo**: todo `draw_thread::finish_at` de una traducción tiene que estar en su nativa.
+4. **Costo**: cruzar las funciones tocadas con el último perfil del hilo principal.
+5. Arreglos del `.ini`, direcciones interceptadas (`overridable.tsv`), dependencias y tamaño del NRO.
+
+## b209 — Phase `bf261ed7d` → `06c427623` (22/12)
+
+284 commits, 2.871 archivos; +577.000 líneas, de ellas unas 127.000 de pruebas. 3.075 direcciones nativas nuevas.
+
+| Punto | Resultado |
+|---|---|
+| Conflictos | 1, `mem.rs`: un contador sólo de pruebas. Quedan las dos partes |
+| Símbolos | `approx_equal` pasó a `typed::shared`; adaptado en `topic_order::buscar_lugar` (bloque 107) |
+| Tapado, ya antes | Tabla de textos (`009ff970`, bloque 82): nativa en `dispatch/tile_graph.rs` desde `ad1128971`, en nuestras builds desde b194, con las letras de Xbox. Letras de la Switch repuestas |
+| Tapado, nuevo | Aviso de acción del HUD (bloque 83): nativo en `interface/hud_main_menu.rs`. Repuesto |
+| Hilo de dibujo | Ninguna unión perdida |
+| Costo | Las funciones tocadas suman 1,9 ms propios de los 75,8 ms de b207; las traducciones, 1,2 ms. No se espera un cambio grande de FPS |
+| Redondeo | Phase redondea cada paso como el exe. En la culling y las cajas (~0,6 ms) puede costar algo |
+| Cierre al cambiar de zona | Phase corrige una cuenta de referencias sin protección entre hilos (`182cd13fd`, datos de celda 3D y Havok). Puede tener relación con nuestro `_purecall`; sin comprobar |
+| Dependencias | Sin cambios |
+
+`engine-core`: 351 pruebas pasan y fallan las mismas 2 de `typed` que en b208.
+
 ## Bases históricas del 15/12
 
 | Base | Remoto | Commit | Fecha | Notas |

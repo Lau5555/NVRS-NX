@@ -21,9 +21,6 @@ const RTTI_TES_FORM: u32 = 0x0118_3028;
 const RTTI_TES_RECIPE: u32 = 0x0118_64b0;
 const RTTI_BGS_RAGDOLL: u32 = 0x0118_614c;
 
-/// Non-native callees kept as `e.call`.
-const LIST_COUNT: u32 = 0x005a_e380;
-
 /// Recipe record tags.
 const TAG_EDID: u32 = 0x4449_4445;
 const TAG_OBND: u32 = 0x444e_424f;
@@ -670,9 +667,21 @@ pub fn recipe_compare(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
         recipe_outputs_list,
     ] {
         let mine_list = list_of(e, this);
-        let mine_count = e.call(LIST_COUNT, &args![mine_list]).u32();
+        let mine_count = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x005a_e380,
+            crate::ai::vats::vats_get_count(e, crate::word_as(mine_list))
+        ))
+        .u32();
         let their_list = list_of(e, other_ptr);
-        if mine_count != e.call(LIST_COUNT, &args![their_list]).u32() {
+        if mine_count
+            != engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x005a_e380,
+                crate::ai::vats::vats_get_count(e, crate::word_as(their_list))
+            ))
+            .u32()
+        {
             return true;
         }
     }
@@ -724,10 +733,7 @@ pub fn ragdoll_copy(e: &mut Engine, this: Ptr, source: u32) {
         (0xd0, 0x005e_cfd0),
         (0xf4, 0x005e_d360),
     ] {
-        e.call(
-            callee,
-            &args![base.wrapping_add(offset), other.wrapping_add(offset)],
-        );
+        crate::call_one_of!(e, callee, (base.wrapping_add(offset), other.wrapping_add(offset)); (crate::forms::FAMILY, 0x005e_cb30, crate::forms::ragdoll::copy_foot), (crate::forms::FAMILY, 0x005e_cfd0, crate::forms::ragdoll::copy_look), (crate::forms::FAMILY, 0x005e_d360, crate::forms::ragdoll::copy_grab));
     }
     typed_call!(
         FAMILY,
@@ -776,10 +782,7 @@ pub fn ragdoll_compare(e: &mut Engine, this: Ptr, other: u32) -> bool {
         (0xd0, 0x005e_ce50),
         (0xf4, 0x005e_d1e0),
     ] {
-        if e.call(
-            callee,
-            &args![base.wrapping_add(offset), ragdoll.wrapping_add(offset)],
-        )
+        if crate::call_one_of!(e, callee, (base.wrapping_add(offset), ragdoll.wrapping_add(offset)); (crate::forms::FAMILY, 0x005e_c920, crate::forms::ragdoll::foot_differs), (crate::forms::FAMILY, 0x005e_ce50, crate::forms::ragdoll::look_differs), (crate::forms::FAMILY, 0x005e_d1e0, crate::forms::ragdoll::grab_differs))
         .bool()
         {
             return true;

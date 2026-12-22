@@ -22,10 +22,6 @@ const LAST_TIME: u32 = 0x8;
 const INITIAL_LAST_TIME: u32 = 0x0101_5f5c;
 /// The class's `NiRTTI` record.
 const RTTI: u32 = 0x011f_4200;
-/// `NiObject`'s constructor (`00a5d3a0`), destructor (`00a5d3d0`), `Clone` (`00a5d680`) and
-/// `GetViewerStrings` (`00a5d6e0`); the sized delete (`00aa1460`); `NiGetViewerString`
-/// (`00a7d330`) and the viewer-string array's grow (`0096ad30`) and store (`0096ae90`).
-const VIEWER_STRINGS_GROW: u32 = 0x0096_ad30;
 const VIEWER_STRINGS_SET_AT: u32 = 0x0096_ae90;
 /// `SetUpDependencies`, the slot the cloned interpolator runs, and the class's size.
 const SLOT_SET_UP_DEPENDENCIES: u32 = 0xd0;
@@ -109,9 +105,14 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     let size = u32::from(e.mem.u16(strings.wrapping_add(0xa)));
     if size >= u32::from(e.mem.u16(strings.wrapping_add(8))) {
         let step = u32::from(e.mem.u16(strings.wrapping_add(0xe)));
-        e.call(
-            VIEWER_STRINGS_GROW,
-            &args![strings, step.wrapping_add(size)],
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step.wrapping_add(size))
+            )
         );
     }
     e.with_stack(4, |e, slot| {

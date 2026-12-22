@@ -19,6 +19,7 @@ use crate::culling::layout::{NiPoint3, NiPoint3Image};
 use crate::image;
 use crate::native::{float_precision, Real};
 use engine_core::ptr::{Inline, Ptr};
+use engine_core::x87::x87_step;
 use engine_core::{args, typed_call, Engine};
 
 image! {
@@ -91,7 +92,6 @@ const WORD_AT_8: u32 = 0x0044_ddc0;
 const ARRAY_ELEMENT: u32 = 0x0087_7a30;
 const LOCK_CAN_UNLOCK: u32 = 0x0050_2450;
 const WORD_AT_20: u32 = 0x007a_f430;
-const LINK_POSITION: u32 = 0x0071_7e50;
 const FREE_BLOCK: u32 = 0x0040_1030;
 
 /// The `double` 0.0 (`01012060`).
@@ -1110,7 +1110,7 @@ pub fn get_node_connections(e: &mut Engine, this: Ptr, node: u32, neighbours: Pt
                 }
                 float::<f32>(sum + real::<f32>(penalty))
             } else {
-                let sum = real::<f64>(node_cost) + real::<f64>(distance);
+                let sum = (x87_step(real::<f64>(node_cost)) + real::<f64>(distance)).value();
                 if real::<f64>(cost_limit).wide() != zero && real::<f64>(cost_limit) < sum {
                     typed_call!(
                         crate::door_lock::FAMILY,
@@ -1119,7 +1119,7 @@ pub fn get_node_connections(e: &mut Engine, this: Ptr, node: u32, neighbours: Pt
                     );
                     continue;
                 }
-                float::<f64>(sum + real::<f64>(penalty))
+                float::<f64>((x87_step(sum) + real::<f64>(penalty)).value())
             };
             teleport_cell(e, door);
             let found = local(0x1c);
@@ -1155,7 +1155,11 @@ pub fn get_node_connections(e: &mut Engine, this: Ptr, node: u32, neighbours: Pt
                         crate::word_as(door)
                     )
                 );
-                let position = e.call(LINK_POSITION, &args![data]).u32();
+                let position = engine_core::typed_call!(
+                    engine_core::typed::shared::FAMILY,
+                    0x0071_7e50,
+                    engine_core::typed::shared::address_plus_4(e, data)
+                );
                 let target = found_node + DoorNode::position.off;
                 for i in 0..3 {
                     let value = e.mem.u32(position + 4 * i);

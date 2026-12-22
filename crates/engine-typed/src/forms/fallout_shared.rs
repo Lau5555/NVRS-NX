@@ -18,6 +18,7 @@
 
 use super::actor_base::cast_form;
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::x87::{
     x87_add, x87_div, x87_load32, x87_m32, x87_mul, x87_quiet, x87_quiet_bits, x87_store32, x87_sub,
 };
@@ -1121,7 +1122,12 @@ pub fn append_item(e: &mut Engine, this: u32, item: u32) {
         let built = if node == 0 {
             0
         } else {
-            e.call(0x0063_17f0, &args![node, item]).u32()
+            typed_call!(
+                crate::env::FAMILY,
+                0x0063_17f0,
+                crate::env::water::construct_link(e, crate::word_as(node), item)
+            )
+            .addr()
         };
         e.mem.set_u32(at(last, 4), built);
     } else {
@@ -2100,9 +2106,17 @@ pub fn member_outputs(e: &mut Engine, this: u32, first: u32, second: u32, flag: 
 /// clear, `00540c20(allocator, buffer, capacity)` with the capacity from `0062a100`. Then the
 /// buffer word is cleared and the word at +8 becomes `0x80000000`.
 pub fn release_buffer(e: &mut Engine, this: u32, allocator: u32) {
-    e.call(0x0062_a120, &args![this]);
+    typed_call!(
+        crate::havok::FAMILY,
+        0x0062_a120,
+        crate::havok::arrays::clear_words(e, crate::word_as(this))
+    );
     if e.mem.u32(at(this, 8)) & 0x8000_0000 == 0 {
-        let capacity = e.call(0x0062_a100, &args![this]).u32();
+        let capacity = typed_call!(
+            crate::havok::FAMILY,
+            0x0062_a100,
+            crate::havok::arrays::word_capacity(e, crate::word_as(this))
+        );
         let buffer = e.mem.u32(this);
         typed_call!(
             crate::forms::FAMILY,
@@ -2260,7 +2274,7 @@ fn seen_distance(e: &mut Engine) -> f64 {
 /// The step toward a neighbouring cell along one axis: -1 when `position` is within the seen
 /// distance of the low edge, 1 when it is within it of the high edge (the exe's compares, NaN
 /// included), else 0.
-fn edge_step(e: &mut Engine, position: u32, low: u32, high: u32) -> i32 {
+pub(crate) fn edge_step(e: &mut Engine, position: u32, low: u32, high: u32) -> i32 {
     let below = x87_sub(x87_load32(position), seen_distance(e));
     let low = x87_load32(low);
     if !(low < below || low.is_nan() || below.is_nan()) {
@@ -2884,7 +2898,11 @@ pub fn release_havok_array(e: &mut Engine, this: u32, allocator: u32) {
         crate::havok::bodies::clear_count(e, crate::word_as(this))
     );
     if e.mem.u32(at(this, 8)) & 0x8000_0000 == 0 {
-        let size = e.call(0x0062_a100, &args![this]).u32();
+        let size = typed_call!(
+            crate::havok::FAMILY,
+            0x0062_a100,
+            crate::havok::arrays::word_capacity(e, crate::word_as(this))
+        );
         let data = e.mem.u32(this);
         typed_call!(
             crate::forms::FAMILY,
@@ -3324,7 +3342,8 @@ fn place_cell_points(e: &mut Engine, ebp: u32) {
         crate::dispatch::math::normalize(e, crate::word_as(ebp + 0x1c))
     );
     let bias = f64::from(e.mem.f32(ebp + 0x30));
-    e.mem.set_f32(ebp + 0x30, narrow(bias + bias));
+    e.mem
+        .set_f32(ebp + 0x30, narrow((x87_step(bias) + bias).value()));
 
     let frustum = at_signed(ebp, -0x28);
     typed_call!(
@@ -3352,9 +3371,9 @@ fn place_cell_points(e: &mut Engine, ebp: u32) {
         0x004d_ee10,
         crate::scene::frame::renderer_width(e, crate::word_as(renderer))
     )));
-    let ratio = f64::from(width) / f64::from(height);
+    let ratio = (x87_step(f64::from(width)) / f64::from(height)).value();
     let aspect = narrow(ratio);
-    let scale = narrow(e.global::<f64>(THREE_QUARTERS) / ratio);
+    let scale = narrow((x87_step(e.global::<f64>(THREE_QUARTERS)) / ratio).value());
     let camera = typed_call!(
         crate::game_update::FAMILY,
         0x0045_c670,
@@ -3366,21 +3385,26 @@ fn place_cell_points(e: &mut Engine, ebp: u32) {
         crate::ai::fields::combatstate_read_f32_at_bc(e, crate::word_as(camera))
     ));
     let angle = narrow(
-        fov * e.global::<f64>(DEGREES_TO_RADIANS) * e.global::<f64>(HALF)
-            + f64::from(e.mem.f32(ebp + 0x30)),
+        (x87_step(fov) * e.global::<f64>(DEGREES_TO_RADIANS) * e.global::<f64>(HALF)
+            + f64::from(e.mem.f32(ebp + 0x30)))
+        .value(),
     );
     let t = f64::from(typed_call!(
         crate::forms::FAMILY,
         0x0057_dd70,
         crate::forms::fallout_shared::sqrt_estimate(e, crate::word_as(x87_quiet(angle)))
     ));
-    e.mem.set_f32(frustum, narrow(-t * f64::from(scale)));
+    e.mem
+        .set_f32(frustum, narrow((-x87_step(t) * f64::from(scale)).value()));
     let t = f64::from(typed_call!(
         crate::forms::FAMILY,
         0x0057_dd70,
         crate::forms::fallout_shared::sqrt_estimate(e, crate::word_as(x87_quiet(angle)))
     ));
-    e.mem.set_f32(frustum + 4, narrow(t * f64::from(scale)));
+    e.mem.set_f32(
+        frustum + 4,
+        narrow((x87_step(t) * f64::from(scale)).value()),
+    );
     let t = f64::from(typed_call!(
         crate::forms::FAMILY,
         0x0057_dd70,
@@ -3388,7 +3412,7 @@ fn place_cell_points(e: &mut Engine, ebp: u32) {
     ));
     e.mem.set_f32(
         frustum + 0xc,
-        narrow(-t * f64::from(aspect) * f64::from(scale)),
+        narrow((-x87_step(t) * f64::from(aspect) * f64::from(scale)).value()),
     );
     let t = f64::from(typed_call!(
         crate::forms::FAMILY,
@@ -3397,7 +3421,7 @@ fn place_cell_points(e: &mut Engine, ebp: u32) {
     ));
     e.mem.set_f32(
         frustum + 8,
-        narrow(t * f64::from(aspect) * f64::from(scale)),
+        narrow((x87_step(t) * f64::from(aspect) * f64::from(scale)).value()),
     );
     let camera = typed_call!(
         crate::game_update::FAMILY,
@@ -3498,7 +3522,7 @@ fn place_cell_points(e: &mut Engine, ebp: u32) {
                 0x0084_d030,
                 crate::scripts::run::float_at_c(e, crate::word_as(bound_copy))
             );
-            let gap = narrow(length - radius);
+            let gap = narrow((x87_step(length) - radius).value());
             let children = typed_call!(
                 crate::multibound::FAMILY,
                 0x0045_6fc0,
@@ -3704,9 +3728,9 @@ fn place_cell_points(e: &mut Engine, ebp: u32) {
 /// Moves a grid point's x and y by -256 (the `double` at `0x0102_31d8`).
 fn shift_to_quad_center(e: &mut Engine, point: u32) {
     let half = e.global::<f64>(QUAD_HALF_SIZE);
-    let value = narrow(f64::from(e.mem.f32(point)) - half);
+    let value = narrow((x87_step(f64::from(e.mem.f32(point))) - half).value());
     e.mem.set_f32(point, value);
-    let value = narrow(f64::from(e.mem.f32(point + 4)) - half);
+    let value = narrow((x87_step(f64::from(e.mem.f32(point + 4))) - half).value());
     e.mem.set_f32(point + 4, value);
 }
 
@@ -3857,20 +3881,21 @@ fn scatter_points(e: &mut Engine, ebp: u32) {
         leaf::same_word(e, at_signed(ebp, -0x20))
     );
     let degrees = e.global::<f64>(DEGREES_TO_RADIANS);
-    let upper_angle = narrow(f64::from(e.mem.u8(ebp + 0x4c)) * degrees);
+    let upper_angle = narrow((x87_step(f64::from(e.mem.u8(ebp + 0x4c))) * degrees).value());
     let upper = typed_call!(
         crate::forms::FAMILY,
         0x0057_e960,
         crate::forms::fallout_shared::table_value(e, crate::word_as(x87_quiet(upper_angle)))
     );
-    let lower_angle = narrow(f64::from(e.mem.u8(ebp + 0x50)) * degrees);
+    let lower_angle = narrow((x87_step(f64::from(e.mem.u8(ebp + 0x50))) * degrees).value());
     let lower = typed_call!(
         crate::forms::FAMILY,
         0x0057_e960,
         crate::forms::fallout_shared::table_value(e, crate::word_as(x87_quiet(lower_angle)))
     );
     let range = f64::from(e.mem.f32(ebp + 0x3c));
-    e.mem.set_f32(ebp + 0x3c, narrow(range * range));
+    e.mem
+        .set_f32(ebp + 0x3c, narrow((x87_step(range) * range).value()));
     let key = e.mem.u32(ebp + 0x18);
     let land = e.mem.u32(ebp + 0x14);
     let entry = e.mem.u32(ebp + 0x30);
@@ -3896,7 +3921,10 @@ fn scatter_points(e: &mut Engine, ebp: u32) {
     .i32()
         << 8) as f32;
     let spacing = e.mem.f32(entry + 8);
-    let mut steps = low_16(ftol(e, f64::from(span) / f64::from(spacing)));
+    let mut steps = low_16(ftol(
+        e,
+        (x87_step(f64::from(span)) / f64::from(spacing)).value(),
+    ));
     let total = engine_core::abi::RetVal::into_ret(typed_call!(
         crate::forms::FAMILY,
         0x0057_ce60,
@@ -3928,8 +3956,10 @@ fn scatter_points(e: &mut Engine, ebp: u32) {
     for r in 0..i32::from(steps) {
         for c in 0..i32::from(steps) {
             let n = f64::from(steps);
-            let along_y = narrow(f64::from(c) * (f64::from(span) / n));
-            let along_x = narrow(f64::from(r) * (f64::from(span) / n));
+            let along_y =
+                narrow((x87_step(f64::from(c)) * (x87_step(f64::from(span)) / n)).value());
+            let along_x =
+                narrow((x87_step(f64::from(r)) * (x87_step(f64::from(span)) / n)).value());
             let offset = typed_call!(
                 leaf::FAMILY,
                 0x0041_6870,
@@ -3953,8 +3983,8 @@ fn scatter_points(e: &mut Engine, ebp: u32) {
                 )
             );
             let three = e.global::<f64>(THREE);
-            let mut v = narrow(f64::from(c) * (three / n));
-            let mut u = narrow(f64::from(r) * (three / n));
+            let mut v = narrow((x87_step(f64::from(c)) * (x87_step(three) / n)).value());
+            let mut u = narrow((x87_step(f64::from(r)) * (x87_step(three) / n)).value());
             let col = typed_call!(
                 crate::crt::FAMILY,
                 0x0040_6d90,
@@ -3965,11 +3995,11 @@ fn scatter_points(e: &mut Engine, ebp: u32) {
                 0x0040_6d90,
                 crate::crt::game_wrappers::round_to_int(e, crate::word_as(x87_quiet(v)))
             );
-            u = narrow(f64::from(u) - f64::from(col));
-            v = narrow(f64::from(v) - f64::from(row));
+            u = narrow((x87_step(f64::from(u)) - f64::from(col)).value());
+            v = narrow((x87_step(f64::from(v)) - f64::from(row)).value());
             let chance = interpolate_chance(e, ebp, row, col, u, v);
             let chance = low_32(truncate_to_i64(
-                f64::from(chance) * e.global::<f64>(CHANCE_SCALE),
+                (x87_step(f64::from(chance)) * e.global::<f64>(CHANCE_SCALE)).value(),
             ));
             if chance == 0 {
                 continue;
@@ -3993,8 +4023,9 @@ fn scatter_points(e: &mut Engine, ebp: u32) {
                 crate::scene::unplaced_a_004::random_signed_unit(e)
             )));
             let px = narrow(
-                f64::from(jitter) * f64::from(e.mem.f32(entry + 8))
-                    + f64::from(e.mem.f32(position)),
+                (x87_step(f64::from(jitter)) * f64::from(e.mem.f32(entry + 8))
+                    + f64::from(e.mem.f32(position)))
+                .value(),
             );
             e.mem.set_f32(position, px);
             let jitter = narrow(f64::from(engine_core::typed_call!(
@@ -4003,8 +4034,9 @@ fn scatter_points(e: &mut Engine, ebp: u32) {
                 crate::scene::unplaced_a_004::random_signed_unit(e)
             )));
             let py = narrow(
-                f64::from(jitter) * f64::from(e.mem.f32(entry + 8))
-                    + f64::from(e.mem.f32(position + 4)),
+                (x87_step(f64::from(jitter)) * f64::from(e.mem.f32(entry + 8))
+                    + f64::from(e.mem.f32(position + 4)))
+                .value(),
             );
             e.mem.set_f32(position + 4, py);
             let px = x87_quiet(e.mem.f32(position));
@@ -4133,7 +4165,7 @@ fn scatter_points(e: &mut Engine, ebp: u32) {
             let ceiling = e.global::<f64>(NORMAL_LIMIT);
             for i in 0..3 {
                 let slot = normal + 4 * i;
-                let value = narrow(f64::from(e.mem.f32(slot)) * half + half);
+                let value = narrow((x87_step(f64::from(e.mem.f32(slot))) * half + half).value());
                 e.mem.set_f32(slot, value);
                 // TEST AH,1; JNZ: NaN keeps its value (0057e715).
                 if f64::from(e.mem.f32(slot)) >= ceiling {
@@ -4143,7 +4175,9 @@ fn scatter_points(e: &mut Engine, ebp: u32) {
             }
             for i in 0..3 {
                 let value = narrow(
-                    f64::from(e.mem.f32(position + 4 * i)) + f64::from(e.mem.f32(normal + 4 * i)),
+                    (x87_step(f64::from(e.mem.f32(position + 4 * i)))
+                        + f64::from(e.mem.f32(normal + 4 * i)))
+                    .value(),
                 );
                 e.mem.set_f32(position + 4 * i, value);
             }
@@ -4184,9 +4218,10 @@ fn scatter_points(e: &mut Engine, ebp: u32) {
                 );
             }
             let brightness = narrow(
-                f64::from(e.mem.f32(colour)) * e.global::<f64>(RED_WEIGHT)
-                    + f64::from(e.mem.f32(colour + 4)) * e.global::<f64>(GREEN_WEIGHT)
-                    + f64::from(e.mem.f32(colour + 8)) * e.global::<f64>(BLUE_WEIGHT),
+                (x87_step(f64::from(e.mem.f32(colour))) * e.global::<f64>(RED_WEIGHT)
+                    + x87_step(f64::from(e.mem.f32(colour + 4))) * e.global::<f64>(GREEN_WEIGHT)
+                    + x87_step(f64::from(e.mem.f32(colour + 8))) * e.global::<f64>(BLUE_WEIGHT))
+                .value(),
             );
             let moved = typed_call!(
                 crate::pathing::FAMILY,
@@ -4281,9 +4316,9 @@ fn interpolate_chance(e: &mut Engine, ebp: u32, row: i32, col: i32, u: f32, v: f
         };
     }
     let (u, v) = (f64::from(u), f64::from(v));
-    let top = (1.0 - u) * f64::from(h00) + f64::from(h10) * u;
-    let bottom = (1.0 - u) * f64::from(h01) + f64::from(h11) * u;
-    narrow(top * (1.0 - v) + bottom * v)
+    let top = ((x87_step(1.0) - u) * f64::from(h00) + x87_step(f64::from(h10)) * u).value();
+    let bottom = ((x87_step(1.0) - u) * f64::from(h01) + x87_step(f64::from(h11)) * u).value();
+    narrow((x87_step(top) * (x87_step(1.0) - v) + x87_step(bottom) * v).value())
 }
 
 /// The `kind` test of `0057de00` on the height `h` against `water` (`EBP + 0x48`) and the depth
@@ -4293,12 +4328,18 @@ fn passes_kind_test(e: &mut Engine, ebp: u32, h: f32) -> bool {
     let depth = f64::from(e.mem.u16(ebp + 0x40));
     let h = f64::from(h);
     match e.mem.u32(ebp + 0x44) {
-        0 => not_below(h, water - depth),
-        1 => not_above(water, h) && not_above(h, water + depth),
-        2 => not_above(h, water - depth),
-        3 => not_below(water, h) && not_below(h, water - depth),
-        4 => not_below(h, water + depth) || not_above(h, water - depth),
-        5 => not_above(h, water + depth) && not_below(h, water - depth),
+        0 => not_below(h, (x87_step(water) - depth).value()),
+        1 => not_above(water, h) && not_above(h, (x87_step(water) + depth).value()),
+        2 => not_above(h, (x87_step(water) - depth).value()),
+        3 => not_below(water, h) && not_below(h, (x87_step(water) - depth).value()),
+        4 => {
+            not_below(h, (x87_step(water) + depth).value())
+                || not_above(h, (x87_step(water) - depth).value())
+        }
+        5 => {
+            not_above(h, (x87_step(water) + depth).value())
+                && not_below(h, (x87_step(water) - depth).value())
+        }
         _ => true,
     }
 }
@@ -4403,7 +4444,6 @@ pub fn word_source(e: &mut Engine) -> u32 {
 // ---------------------------------------------------------------------------
 
 const MSG_CONDITIONS_DIFFER: u32 = 0x0068_0b70;
-const LIST_COUNT: u32 = 0x005a_e380;
 
 /// The music type's formatter calls: `sprintf_s` (`00406d00`, `cdecl`), the path format at
 /// `0101dcc4`, the music folder at `01033acc`, `".mp3"` (`01033ad8`), the concatenation format
@@ -4750,7 +4790,12 @@ pub fn music_init_item(e: &mut Engine, this: u32) {
     let index = if typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, list)) {
         0
     } else {
-        let count = e.call(LIST_COUNT, &args![list]).u32();
+        let count = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x005a_e380,
+            crate::ai::vats::vats_get_count(e, crate::word_as(list))
+        ))
+        .u32();
         engine_core::abi::RetVal::into_ret(typed_call!(
             crate::ai::FAMILY,
             0x0094_4460,
@@ -5011,7 +5056,12 @@ pub fn music_scan_folder(e: &mut Engine, this: u32) {
 /// an empty slot.
 pub fn music_file_to_play(e: &mut Engine, this: u32) -> u32 {
     let list = at(this, 0x28);
-    let count = e.call(LIST_COUNT, &args![list]).u32();
+    let count = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x005a_e380,
+        crate::ai::vats::vats_get_count(e, crate::word_as(list))
+    ))
+    .u32();
     if typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, list)) && count == 0 {
         return typed_call!(
             crate::cell_refs::FAMILY,
@@ -5024,7 +5074,12 @@ pub fn music_file_to_play(e: &mut Engine, this: u32) -> u32 {
         return e.mem.u32(slot);
     }
     let mut node = list;
-    let count = e.call(LIST_COUNT, &args![list]).u32();
+    let count = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x005a_e380,
+        crate::ai::vats::vats_get_count(e, crate::word_as(list))
+    ))
+    .u32();
     let mut index = engine_core::abi::RetVal::into_ret(typed_call!(
         crate::ai::FAMILY,
         0x0094_4460,
@@ -5131,28 +5186,7 @@ pub fn radiation_stage_init_item(e: &mut Engine, this: u32) {
             );
             e.mem.u32(slot.addr())
         });
-        let form = typed_call!(
-            crate::forms::FAMILY,
-            0x0048_39c0,
-            crate::forms::tesform::form_by_id(e, crate::word_as(id))
-        );
-        let spell = typed_call!(
-            crate::crt::FAMILY,
-            0x00ec_43fb,
-            crate::crt::rtti::rt_dyn_cast(
-                e,
-                crate::word_as(form),
-                0u32,
-                crate::word_as(TYPE_TES_FORM),
-                crate::word_as(TYPE_SPELL_ITEM),
-                0u32
-            )
-        );
-        typed_call!(
-            crate::forms::FAMILY,
-            0x0050_f9a0,
-            crate::forms::object::set_previous(e, crate::word_as(this), crate::word_as(spell))
-        );
+        resolve_stage_spell(e, this, id);
     }
     typed_call!(
         crate::forms::FAMILY,
@@ -5173,13 +5207,17 @@ pub fn radiation_stage_init_item(e: &mut Engine, this: u32) {
 /// `+0x18` when the file asks for swapped words), `EDID` (vtable +0x134 with the text) and
 /// `OBND` (vtable +0xE0). Returns true.
 pub fn radiation_stage_load(e: &mut Engine, this: u32, file: u32) -> bool {
+    read_threshold_record(e, this, file, 0x5a)
+}
+
+fn read_threshold_record(e: &mut Engine, this: u32, file: u32, record_type: u8) -> bool {
     if engine_core::abi::RetVal::into_ret(typed_call!(
         crate::forms::FAMILY,
         0x0047_2660,
         crate::forms::operations::tes_file_get_tes_form(e, crate::word_as(file))
     ))
     .u8()
-        != 0x5a
+        != record_type
     {
         return false;
     }
@@ -5231,7 +5269,13 @@ pub fn radiation_stage_load(e: &mut Engine, this: u32, file: u32) -> bool {
                         crate::word_as(file)
                     )
                 );
-                e.with_stack((size.wrapping_add(15) & !15).max(16), |e, text| {
+                // Only the radiation loader models the alignment padding.
+                let capacity = if record_type == 0x5a {
+                    (size.wrapping_add(15) & !15).max(16)
+                } else {
+                    size
+                };
+                e.with_stack(capacity, |e, text| {
                     engine_core::typed_call!(crate::forms::FAMILY, 0x0047_2890, crate::forms::plugin_loading::read_sized_chunk(e, crate::word_as(file), crate::word_as(text.addr()), crate::word_as(0x200u32)); registers file, text.addr(), 0x200u32);
                     e.vcall(this, 0x134, &args![text.addr()]);
                 });
@@ -5376,6 +5420,55 @@ pub fn remove_radiation_stage(e: &mut Engine, stage: u32) {
     );
     e.set_global(RADIATION_STAGE_COUNT, new_count);
     e.set_global(RADIATION_STAGES, array);
+}
+
+fn remove_threshold(e: &mut Engine, stage: u32, count_addr: u32, table_addr: u32) {
+    if e.global::<u32>(count_addr) == 0 {
+        return;
+    }
+    let mut found = false;
+    let mut i = 0u32;
+    while !found && i < e.global::<u32>(count_addr) {
+        let entry = e
+            .mem
+            .u32(e.global::<u32>(table_addr).wrapping_add(i.wrapping_mul(4)));
+        if entry == stage {
+            found = true;
+        }
+        i = i.wrapping_add(1);
+    }
+    if !found {
+        return;
+    }
+    let new_count = e.global::<u32>(count_addr).wrapping_sub(1);
+    let array = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0040_24e0,
+        crate::forms::unplaced_a_001::alloc_zeroed_word_array(e, new_count)
+    );
+    if array != 0 {
+        let mut out = 0u32;
+        let mut i = 0u32;
+        while i < e.global::<u32>(count_addr) {
+            let entry = e
+                .mem
+                .u32(e.global::<u32>(table_addr).wrapping_add(i.wrapping_mul(4)));
+            if entry != stage {
+                e.mem
+                    .set_u32(array.wrapping_add(out.wrapping_mul(4)), entry);
+                out = out.wrapping_add(1);
+            }
+            i = i.wrapping_add(1);
+        }
+    }
+    let old = e.global::<u32>(table_addr);
+    typed_call!(
+        crate::draw_f::FAMILY,
+        0x0040_1030,
+        crate::draw_f::memory::operator_delete(e, crate::word_as(old))
+    );
+    e.set_global(count_addr, new_count);
+    e.set_global(table_addr, array);
 }
 
 // Typed from 00590d20
@@ -5593,8 +5686,20 @@ pub fn compare_messages(e: &mut Engine, this: u32, form: u32) -> bool {
         crate::dispatch::refs::position(e, crate::word_as(other))
     )
     .addr();
-    let count = e.call(LIST_COUNT, &args![mine]).u32();
-    if count != e.call(LIST_COUNT, &args![theirs]).u32() {
+    let count = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x005a_e380,
+        crate::ai::vats::vats_get_count(e, crate::word_as(mine))
+    ))
+    .u32();
+    if count
+        != engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x005a_e380,
+            crate::ai::vats::vats_get_count(e, crate::word_as(theirs))
+        ))
+        .u32()
+    {
         return true;
     }
     while theirs != 0
@@ -5724,7 +5829,11 @@ pub fn file_entry_rejected(e: &mut Engine, this: u32) -> bool {
 
 // Typed from 00591d30
 pub fn copy_radiation_stage(e: &mut Engine, this: u32, source: u32) {
-    let other = cast_form(e, source, TYPE_RADIATION_STAGE);
+    copy_stage_fields(e, this, source, TYPE_RADIATION_STAGE)
+}
+
+fn copy_stage_fields(e: &mut Engine, this: u32, source: u32, kind: u32) {
+    let other = cast_form(e, source, kind);
     if other == 0 {
         return;
     }
@@ -5752,7 +5861,11 @@ pub fn copy_radiation_stage(e: &mut Engine, this: u32, source: u32) {
 
 // Typed from 00591d90
 pub fn compare_radiation_stage(e: &mut Engine, this: u32, form: u32) -> bool {
-    let other = cast_form(e, form, TYPE_RADIATION_STAGE);
+    compare_stage_fields(e, this, form, TYPE_RADIATION_STAGE)
+}
+
+fn compare_stage_fields(e: &mut Engine, this: u32, form: u32, kind: u32) -> bool {
+    let other = cast_form(e, form, kind);
     if other == 0 {
         return true;
     }
@@ -5860,10 +5973,91 @@ pub fn save_radiation_stage(e: &mut Engine, this: u32) {
         crate::forms::tesform::close_form(e, crate::word_as(this))
     );
 }
-/// This unit's functions, by exe address.
-#[rustfmt::skip]
+
+fn reached_stage(
+    e: &mut Engine,
+    count_addr: u32,
+    bits: u32,
+    entry_at: fn(&mut Engine, u32) -> u32,
+) -> u32 {
+    let value = engine_core::x87::x87_load32(bits);
+    let mut index = 0;
+    while index < e.global::<u32>(count_addr) {
+        let record = entry_at(e, index);
+        if record != 0 {
+            let threshold = typed_call!(
+                crate::ai::FAMILY,
+                0x0096_11e0,
+                crate::ai::actor_frame::word_at_18(e, engine_core::Ptr::new(record))
+            );
+            if value >= f64::from(threshold) {
+                return record;
+            }
+        }
+        index += 1;
+    }
+    0
+}
+
+const DEHYDRATION_COUNT: u32 = 0x011c_3180;
+const DEHYDRATION_TABLE: u32 = 0x011c_3184;
+
+// Typed from 00401510
+pub fn load_dehydration_stage(
+    e: &mut Engine,
+    form: engine_core::Ptr,
+    file: engine_core::Ptr,
+) -> bool {
+    read_threshold_record(e, form.addr(), file.addr(), 0x76)
+}
+
+// Typed from 004017a0
+pub fn remove_dehydration_stage(e: &mut Engine, form: engine_core::Ptr) {
+    remove_threshold(e, form.addr(), DEHYDRATION_COUNT, DEHYDRATION_TABLE);
+}
+
+// Typed from 004018b0
+pub fn dehydration_for_value(e: &mut Engine, limit: f32) -> engine_core::Ptr {
+    let stage = reached_stage(e, DEHYDRATION_COUNT, limit.to_bits(), |e, index| {
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0040_1930,
+            super::components::get_sorted_form_count(e, index)
+        )
+        .addr()
+    });
+    engine_core::Ptr::new(stage)
+}
+
+fn resolve_stage_spell(e: &mut Engine, this: u32, id: u32) {
+    let form = typed_call!(
+        crate::forms::FAMILY,
+        0x0048_39c0,
+        crate::forms::tesform::form_by_id(e, crate::word_as(id))
+    );
+    let spell = typed_call!(
+        crate::crt::FAMILY,
+        0x00ec_43fb,
+        crate::crt::rtti::rt_dyn_cast(
+            e,
+            crate::word_as(form),
+            0u32,
+            crate::word_as(TYPE_TES_FORM),
+            crate::word_as(TYPE_SPELL_ITEM),
+            0u32
+        )
+    );
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0050_f9a0,
+        crate::forms::object::set_previous(e, crate::word_as(this), crate::word_as(spell))
+    );
+}
 pub fn funcs() -> Vec<(u32, engine_core::AbiFn)> {
     vec![
+        entry!(0x0040_1510,load_dehydration_stage(engine_core::Ptr,engine_core::Ptr)->bool),
+        entry!(0x0040_17a0, remove_dehydration_stage(engine_core::Ptr)),
+        entry!(0x0040_18b0,dehydration_for_value(f32)->engine_core::Ptr),
         entry!(0x0051_b5f0, copy_from(u32, u32)),
         entry!(0x0051_b650, differs_from(u32, u32) -> bool),
         entry!(0x0051_b6d0, thunk_to_deleting_destructor_1(u32, u32) -> u32),
@@ -5911,7 +6105,10 @@ pub fn funcs() -> Vec<(u32, engine_core::AbiFn)> {
         entry!(0x0052_b780, set_image_space_defaults(u32)),
         entry!(0x0052_b6a0, copy_image_space(u32, u32)),
         entry!(0x0052_b700, image_space_differs(u32, u32) -> bool),
-        entry!(0x0053_2220, blend_modifiers(u32, u32, u32, u32, u32, u32, u32)),
+        entry!(
+            0x0053_2220,
+            blend_modifiers(u32, u32, u32, u32, u32, u32, u32)
+        ),
         entry!(0x0053_2e40, add_four(u32, u32, u32) -> u32),
         entry!(0x0053_2ec0, subtract_four(u32, u32, u32) -> u32),
         entry!(0x0053_2f60, multiply_four(u32, u32, u32) -> u32),
@@ -5950,11 +6147,20 @@ pub fn funcs() -> Vec<(u32, engine_core::AbiFn)> {
         entry!(0x0057_ce90, release_user(u32)),
         entry!(0x0057_cd10, make_user(u32) -> u32),
         entry!(0x0057_d090, word_source() -> u32),
-        entry!(0x0057_d4f0, place_cell(u32, u32, u32, u32, u32, u32, u32, u32, f32, f32, f32)),
+        entry!(
+            0x0057_d4f0,
+            place_cell(u32, u32, u32, u32, u32, u32, u32, u32, f32, f32, f32)
+        ),
         entry!(0x0057_dd70, sqrt_estimate(f32) -> f32),
         entry!(0x0057_dd90, sqrt_rounded(f32) -> f32),
         entry!(0x0057_ddb0, point_key(u32) -> u32),
-        entry!(0x0057_de00, scatter_points_entry(u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, f32, f32, u16, u32, f32, u8, u8)),
+        entry!(
+            0x0057_de00,
+            scatter_points_entry(
+                u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, f32, f32, u16, u32,
+                f32, u8, u8
+            )
+        ),
         entry!(0x0057_e960, table_value(f32) -> f32),
         entry!(0x0057_e9c0, water_shader_defaults(u32)),
         entry!(0x0059_0d00, message_flag_0(u32) -> bool),

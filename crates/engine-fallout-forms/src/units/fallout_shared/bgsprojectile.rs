@@ -21,6 +21,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 // ---- Layout --------------------------------------------------------------------------
 
@@ -985,7 +986,9 @@ pub fn fn_004fdf40(e: &mut Engine, this: Ptr<BGSProjectile>) -> bool {
 pub fn fn_004fdf60(e: &mut Engine, this: Ptr<BGSProjectile>) -> bool {
     let chance = e.call(GET_FLOAT_78, &args![this]).f64();
     let scale: f64 = e.global(TRACER_CHANCE_SCALE);
-    let threshold = e.call(FTOL, &args![chance * scale]).u32();
+    let threshold = e
+        .call(FTOL, &args![(x87_step(chance) * scale).value()])
+        .u32();
     let random = e.call(RANDOM, &[]).u32();
     random % 100 < threshold
 }
@@ -1069,7 +1072,9 @@ pub fn bgs_projectile_get_pre_clone_count(
         .u8();
     let mut count = truncated.wrapping_mul(projectiles as i32).wrapping_mul(3);
     if e.call(PROJECTILE_TYPE, &args![this]).u32() != TYPE_0X20000 {
-        let clip = tes_object_weap_get_form_clip_rounds(e, Ptr::new(weapon), 0);
+        let clip = e
+            .call(0x004f_e160, &args![Ptr::<()>::new(weapon), 0u8])
+            .i32();
         count = e.call(MIN_INT, &args![count, clip]).i32();
     }
     if e.call(FLAGS_TEST, &args![this, FLAG_0X100]).bool() {

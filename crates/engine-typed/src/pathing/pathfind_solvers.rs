@@ -28,6 +28,7 @@ use crate::native::{float_precision, to_float, Real};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::x87::x87_mul;
+use engine_core::x87::x87_step;
 use engine_core::{args, typed_call, Engine};
 
 /// The scope timer every solver opens (`ECX` = the timer, stack: kind, 1, source file name,
@@ -94,8 +95,6 @@ const SOLUTION_CLEAR: u32 = 0x006e_77b0;
 const SOLUTION_COPY_TO: u32 = 0x006e_8ab0;
 /// `ECX` = solution: its destructor.
 const SOLUTION_DESTRUCT: u32 = 0x006e_7720;
-/// `ECX` = pathing node: the address of its location (+4).
-const NODE_LOCATION: u32 = 0x0071_7e50;
 /// `ECX` = pathing node, stack (position): stores the position at +0x2C.
 const NODE_SET_POSITION: u32 = 0x006b_0570;
 /// `ECX` = avoid-node array, stack (position, out): the sum of the pushes the avoid nodes give
@@ -189,7 +188,7 @@ fn scaled_to_float(distance: f64, scale: f64) -> f32 {
     if float_precision() {
         to_float(x87_mul(distance, scale))
     } else {
-        to_float(distance * scale)
+        (x87_step(distance) * scale).single()
     }
 }
 
@@ -601,7 +600,11 @@ pub fn fn_006d0be0(
             let first_node = e.call(SOLUTION_NODE_AT, &args![solution, 0u32]).u32();
             let second_node = e.call(SOLUTION_NODE_AT, &args![solution, 1u32]).u32();
             if first_node != 0 && second_node != 0 {
-                let first_location = e.call(NODE_LOCATION, &args![first_node]).u32();
+                let first_location = engine_core::typed_call!(
+                    engine_core::typed::shared::FAMILY,
+                    0x0071_7e50,
+                    engine_core::typed::shared::address_plus_4(e, first_node)
+                );
                 let first_copy = at(-0x42f8);
                 typed_call!(
                     FAMILY,
@@ -612,7 +615,11 @@ pub fn fn_006d0be0(
                         Ptr::<PathingLocation>::new(first_location)
                     )
                 );
-                let second_location = e.call(NODE_LOCATION, &args![second_node]).u32();
+                let second_location = engine_core::typed_call!(
+                    engine_core::typed::shared::FAMILY,
+                    0x0071_7e50,
+                    engine_core::typed::shared::address_plus_4(e, second_node)
+                );
                 let second_copy = at(-0x42c4);
                 typed_call!(
                     FAMILY,
@@ -1994,7 +2001,7 @@ pub fn fn_006d23d0(
         let slack_squared = if float_precision() {
             (real::<f32>(slack) * real::<f32>(slack)).wide()
         } else {
-            (real::<f64>(slack) * real::<f64>(slack)).wide()
+            ((x87_step(real::<f64>(slack)) * real::<f64>(slack)).value()).wide()
         };
         if slack_squared < gap_squared {
             typed_call!(
@@ -2205,8 +2212,8 @@ pub fn fn_006d23d0(
             0x004a_7290,
             super::point::length_squared(e, Ptr::<NiPoint3>::new(direction))
         ));
-        let far_squared = f64::from(far_bound) * f64::from(far_bound);
-        let near_squared = f64::from(near_bound) * f64::from(near_bound);
+        let far_squared = (x87_step(f64::from(far_bound)) * f64::from(far_bound)).value();
+        let near_squared = (x87_step(f64::from(near_bound)) * f64::from(near_bound)).value();
         let too_close = offset_squared < far_squared;
         let too_far = offset_squared > near_squared;
         if too_close || too_far {
@@ -2405,7 +2412,11 @@ pub fn fn_006d2c80(
         let mut index = 1u32;
         while e.call(SOLUTION_NODE_COUNT, &args![solution]).u32() > index {
             let node = e.call(SOLUTION_NODE_AT, &args![solution, index]).u32();
-            let node_location = e.call(NODE_LOCATION, &args![node]).u32();
+            let node_location = engine_core::typed_call!(
+                engine_core::typed::shared::FAMILY,
+                0x0071_7e50,
+                engine_core::typed::shared::address_plus_4(e, node)
+            );
             let next = at(-0x188);
             typed_call!(
                 FAMILY,

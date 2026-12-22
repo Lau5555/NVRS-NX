@@ -80,6 +80,7 @@ mod bhkrigidbody_dispatch {
             });
             args![if case.word(0) == 0 { body } else { Ptr::NULL }].to_vec()
         })
+        .goes_by_address(&[0x00ca_9360])
         .run()
         .assert_same();
     }
@@ -130,6 +131,7 @@ mod bhkrigidbody_dispatch {
             args![strings, c.word(0)].to_vec()
         })
         .goes_by_address(&[0x0096_ae90, 0x0096_a610])
+        .goes_by_address(&[0x0096_ad30])
         .run()
         .assert_same();
     }
@@ -214,7 +216,7 @@ mod bhkrigidbody_link {
             quiet_lock(e);
             e.register(RIGID_BODY_SET_MOTION_TYPE, |_, _| Ret::default());
             e.register(FIX_LAYER, |_, _| Ret::default());
-            e.register(GET_DYNAMIC_MASS, |_, _| float_ret(0.0));
+            e.register_double(GET_DYNAMIC_MASS, |_, _| float_ret(0.0));
             let (body, hk) = rigid_body(e, &[]);
 
             e.mem.set_u32(hk + 0x2c, 0x0300 | 8);
@@ -222,6 +224,7 @@ mod bhkrigidbody_link {
 
             args![body, 2i32 + case.word(0) as i32].to_vec()
         })
+        .goes_by_address(&[0x0062_ab20])
         .goes_by_address(&[0x00a2_9680])
         .run()
         .assert_same();

@@ -1,5 +1,6 @@
 //! World construction, batch updates and broad phase movement.
 use crate::havok::box_contacts::hkpboxboxagent_collection::rounded;
+use engine_core::x87::x87_step;
 const PROFILE_END: u32 = 0x010c_41f8;
 
 use super::hkpworld_f::{
@@ -42,8 +43,6 @@ const CTOR_VERSION_TEXT_LAST: u32 = 0x010c_68c0;
 const CTOR_SOURCE_FILE: u32 = 0x010c_6864;
 const CTOR_VERSION_MESSAGE_ID: u32 = 0x53c9_4b42;
 const CTOR_VERSION_MESSAGE_LINE: u32 = 0xbb5;
-const CTOR_SOLVER_TABLES: u32 = 0x00d1_0890;
-const CTOR_BROAD_PHASE_DISPATCHER: u32 = 0x00cf_6f90;
 const CTOR_DEFAULT_AGENT_FUNCTION: u32 = 0x00d1_0790;
 const CTOR_PHANTOM_LISTENER_VTABLE: u32 = 0x010c_63f0;
 const CTOR_PHANTOM_LISTENER_TABLE: u32 = 0x010c_63e0;
@@ -127,7 +126,7 @@ pub fn add_entity_batch(e: &mut Engine, this: Ptr, entities: u32, count: i32, mo
         };
         let input = e.mem.u32(world + 0x78);
         let half: f64 = e.global(HALF);
-        let half_time = crate::native::to_float(f64::from(x87_quiet(e.mem.f32(input + 8))) * half);
+        let half_time = (x87_step(f64::from(x87_quiet(e.mem.f32(input + 8)))) * half).single();
         let mut index = 0i32;
         while index < count {
             let entity = e
@@ -442,7 +441,7 @@ pub fn construct(e: &mut Engine, this: Ptr, cinfo: Ptr, version: u32) -> Ptr {
         // The two snap thresholds as floats through the stack (cdecl).
         let convex_snap = x87_quiet_bits(e.mem.u32(c + 0x90));
         let concave_snap = x87_quiet_bits(e.mem.u32(c + 0x94));
-        e.call(CTOR_SOLVER_TABLES, &args![convex_snap, concave_snap]);
+        engine_core::typed_call!(crate::havok::FAMILY, 0x00d1_0890, crate::havok::pair_sorting_helpers::support_92_fills_the_table_for_both_signs_of_the_angle_link::fills_the_table_for_both_signs_of_the_angle(e,crate::word_as(convex_snap),crate::word_as(concave_snap)));
         copy_float(e, c + 0x90, w + 0xcc);
         copy_float(e, c + 0x90, w + 0xd0);
         copy_byte(e, c + 0x98, w + 0xd4);
@@ -463,17 +462,17 @@ pub fn construct(e: &mut Engine, this: Ptr, cinfo: Ptr, version: u32) -> Ptr {
         copy_word(e, c + 0x80, w + DYNAMICS_WORD_2F4);
         let iterations = f64::from(e.mem.u32(c + 0x80) as i32);
         e.mem
-            .set_u32(w + 0x300, store_float(rounded(1.0 / iterations)));
+            .set_u32(w + 0x300, store_float(rounded((x87_step(1.0) / iterations).value())));
         // m_numMicroSteps, m_maxConstraintViolationSqrd, m_invNumMicroSteps (FDIVR).
         copy_word(e, c + 0x84, w + DYNAMICS_WORD_2F8);
         let violation = x87_load32(e.mem.u32(c + 0x88));
         e.mem.set_u32(
             w + DYNAMICS_FLOAT_308,
-            store_float(rounded(violation * violation)),
+            store_float(rounded((x87_step(violation) * violation).value())),
         );
         let micro_steps = f64::from(e.mem.u32(c + 0x84) as i32);
         e.mem
-            .set_u32(w + 0x2fc, store_float(rounded(1.0 / micro_steps)));
+            .set_u32(w + 0x2fc, store_float(rounded((x87_step(1.0) / micro_steps).value())));
         // m_forceCoherentConstraintOrderingInSolver, the two inactive-frame flags and the
         // integrate counter; m_deltaTime and m_invDeltaTime are 0.
         copy_byte(e, c + 0x8c, w + DYNAMICS_BYTE_304);
@@ -513,7 +512,7 @@ pub fn construct(e: &mut Engine, this: Ptr, cinfo: Ptr, version: u32) -> Ptr {
         // m_broadPhaseDispatcher.
         let block = router_alloc(e, 0x10c);
         let dispatcher = if block != 0 {
-            e.call(CTOR_BROAD_PHASE_DISPATCHER, &args![block]).u32()
+            engine_core::typed_call!(crate::havok::FAMILY, 0x00cf_6f90, crate::havok::handle_and_word_helpers::support_91_initialiser_fills_the_pointer_table_and_the_tables_dispatch::initialiser_fills_the_pointer_table_and_the_tables(e,crate::word_as(block)); registers block).u32()
         } else {
             0
         };
@@ -787,12 +786,12 @@ pub fn construct(e: &mut Engine, this: Ptr, cinfo: Ptr, version: u32) -> Ptr {
         let step_end = store_float(x87_load32(e.global::<u32>(CTOR_STEP_TIME)));
         e.mem.set_u32(w + 0x1d4, step_end);
         let step = x87_load64(e.global::<u64>(CTOR_STEP_DOUBLE));
-        let delta = x87_load32(store_float(rounded(step - 0.0)));
+        let delta = x87_load32(store_float(rounded((x87_step(step) - 0.0).value())));
         e.mem.set_u32(w + 0x1d8, store_float(delta));
         if delta == 0.0 {
             e.mem.set_u32(w + 0x1dc, store_float(0.0));
         } else {
-            e.mem.set_u32(w + 0x1dc, store_float(rounded(1.0 / delta)));
+            e.mem.set_u32(w + 0x1dc, store_float(rounded((x87_step(1.0) / delta).value())));
         }
         let input = e.mem.u32(w + 0x78);
         e.mem.set_u32(input + 0x68, w + 0x1d0);
@@ -1040,8 +1039,10 @@ fn ctor_collision_input_extents(e: &mut Engine, input: u32, cinfo: u32) {
     if delta == zero {
         e.mem.set_u32(input + 0x5c, store_float(zero));
     } else {
-        e.mem
-            .set_u32(input + 0x5c, store_float(rounded(one / delta)));
+        e.mem.set_u32(
+            input + 0x5c,
+            store_float(rounded((x87_step(one) / delta).value())),
+        );
     }
     let lane_filler = e.global::<f32>(CTOR_LANE_FILLER);
     let mut min = [0f32; 4];
@@ -1053,9 +1054,15 @@ fn ctor_collision_input_extents(e: &mut Engine, input: u32, cinfo: u32) {
         span[lane as usize] = high - low;
     }
     // FLD dword (x and y) and FDIVR; FDIV dword (z), all with the stack's 1.0.
-    let inverse_x = f32::from_bits(store_float(rounded(one / x87_load32(span[0].to_bits()))));
-    let inverse_y = f32::from_bits(store_float(rounded(one / x87_load32(span[1].to_bits()))));
-    let inverse_z = f32::from_bits(store_float(rounded(one / x87_m32(span[2].to_bits()))));
+    let inverse_x = f32::from_bits(store_float(rounded(
+        (x87_step(one) / x87_load32(span[0].to_bits())).value(),
+    )));
+    let inverse_y = f32::from_bits(store_float(rounded(
+        (x87_step(one) / x87_load32(span[1].to_bits())).value(),
+    )));
+    let inverse_z = f32::from_bits(store_float(rounded(
+        (x87_step(one) / x87_m32(span[2].to_bits())).value(),
+    )));
     let scale = e.global::<f32>(CTOR_EXTENT_SCALE);
     let scaled = [
         inverse_x * scale,
@@ -1085,7 +1092,7 @@ fn ctor_deactivation_levels(e: &mut Engine, world: u32, cinfo: u32, gravity: f64
     let zero = 0.0f64;
     // FLD double 0.1; FMUL ST0,ST1 (D8 C9); FSTP: the angular scale.
     let tenth = x87_load64(e.global::<u64>(CTOR_TENTH));
-    let angular_scale = store_float(rounded(tenth * gravity));
+    let angular_scale = store_float(rounded((x87_step(tenth) * gravity).value()));
     let frame_factor = x87_load64(e.global::<u64>(CTOR_FRAME_FACTOR));
     for level in 0..6u32 {
         // The switch on the level (jump table `00c96a0c` for 0..4, default above 4).
@@ -1110,27 +1117,32 @@ fn ctor_deactivation_levels(e: &mut Engine, world: u32, cinfo: u32, gravity: f64
         };
         let row = world + 0x244 + 0x1c * level;
         // 00c95f8a: the linear factor times the gravity (FMUL ST0,ST2).
-        let linear = store_float(rounded(x87_load32(linear_bits) * gravity));
+        let linear = store_float(rounded(
+            (x87_step(x87_load32(linear_bits)) * gravity).value(),
+        ));
         let angular = x87_load32(angular_bits);
-        let angular_gravity = rounded(angular * gravity);
+        let angular_gravity = rounded((x87_step(angular) * gravity).value());
         let linear = x87_load32(linear);
         // FDIVP ST2,ST0: the angular product over the linear one, through a float.
         let ratio = x87_load32(store_float(rounded(angular_gravity / linear)));
         // m_invNumSteps (+0x300) times the frame factor (FMUL ST0,ST6), times the ratio.
         let inverse_steps = x87_load32(e.mem.u32(world + 0x300));
-        let product = rounded(ratio * rounded(inverse_steps * frame_factor));
+        let product = rounded(ratio * rounded((x87_step(inverse_steps) * frame_factor).value()));
         // +8 (m_slowObjectVelocityMultiplier): FSUBR ST0,ST6.
         e.mem.set_u32(row + 8, store_float(rounded(one - product)));
         // +0 (m_linearVelocityThresholdInv): FDIVR ST0,ST6.
-        e.mem.set_u32(row, store_float(rounded(one / linear)));
+        e.mem
+            .set_u32(row, store_float(rounded((x87_step(one) / linear).value())));
         // +4 (m_angularVelocityThresholdInv): FMUL dword (the angular scale), FDIVR ST0,ST5.
-        let scaled = rounded(linear * x87_m32(angular_scale));
+        let scaled = rounded((x87_step(linear) * x87_m32(angular_scale)).value());
         e.mem.set_u32(row + 4, store_float(rounded(one / scaled)));
         // +0xc (m_relativeSleepVelocityThreshold): FCOM with 0.0; the jump (C0 or C3) takes
         // a negative, zero or unordered factor to the large constant.
         let threshold = if angular > zero {
             let inverse_steps = x87_load32(e.mem.u32(world + 0x300));
-            store_float(rounded(rounded(inverse_steps * frame_factor) / angular))
+            store_float(rounded(
+                rounded((x87_step(inverse_steps) * frame_factor).value()) / angular,
+            ))
         } else {
             store_float(x87_load32(e.global::<u32>(CTOR_NO_THRESHOLD)))
         };
@@ -1138,16 +1150,19 @@ fn ctor_deactivation_levels(e: &mut Engine, world: u32, cinfo: u32, gravity: f64
         // m_deactivationReferenceDistance (cinfo +0xa8) through a float slot.
         let distance = x87_load32(x87_quiet_bits(e.mem.u32(cinfo + 0xa8)));
         // +0x10 / +0x14 (m_maxDistSqrd): d * d and (4 d)^2.
-        e.mem
-            .set_u32(row + 0x10, store_float(rounded(distance * distance)));
+        e.mem.set_u32(
+            row + 0x10,
+            store_float(rounded((x87_step(distance) * distance).value())),
+        );
         let four = rounded(x87_load64(e.global::<u64>(CTOR_FOUR)) * distance);
         e.mem.set_u32(row + 0x14, store_float(rounded(four * four)));
         // +0x18 / +0x1a (m_maxRotSqrd, hkHalf): the top 16 bits of (2 d)^2 and (8 d)^2.
-        let twice = rounded(distance + distance);
+        let twice = rounded((x87_step(distance) + distance).value());
         let twice_bits = store_float(rounded(twice * twice));
         e.mem
             .set_u16(row + 0x18, u16::try_from(twice_bits >> 16).unwrap());
-        let eight = rounded(distance * f64::from_bits(e.global::<u64>(CTOR_EIGHT)));
+        let eight =
+            rounded((x87_step(distance) * f64::from_bits(e.global::<u64>(CTOR_EIGHT))).value());
         let eight_bits = store_float(rounded(eight * eight));
         e.mem
             .set_u16(row + 0x1a, u16::try_from(eight_bits >> 16).unwrap());
@@ -1214,6 +1229,4 @@ fn ctor_vector_length(e: &Engine, at: u32) -> f32 {
     (zz + (yy + xx)).sqrt()
 }
 
-fn store_float(v: f64) -> u32 {
-    crate::native::to_float(v).to_bits()
-}
+use engine_core::x87::x87_store32 as store_float;

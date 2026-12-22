@@ -41,6 +41,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 use super::pathfind::{PathingRequest, PathingSolution};
 use crate::types::BSSimpleArray;
@@ -591,7 +592,7 @@ fn on_tasklet_thread(e: &mut Engine) -> bool {
 /// `reach * reach > |offset.xy|^2` and `|offset.z| <` the high height limit.
 fn within_reach(e: &mut Engine, reach: f32, offset: u32) -> bool {
     let planar = e.call(POINT2_LENGTH_SQUARED, &[offset]).f64();
-    let inside = f64::from(reach) * f64::from(reach) > planar;
+    let inside = (x87_step(f64::from(reach)) * f64::from(reach)).value() > planar;
     if !inside {
         return false;
     }
@@ -1469,7 +1470,7 @@ pub fn fn_006cac90(
                     let first = e.call(REQUEST_TARGET_RADIUS, &[req]).f64();
                     let second = e.call(REQUEST_TARGET_RADIUS, &[req]).f64();
                     let height = f64::from(e.mem.f32(f.at(-0x70)));
-                    if second * first > planar
+                    if (x87_step(second) * first).value() > planar
                         && height > e.global::<f64>(HEIGHT_LOW_0106B9F0)
                         && height < e.global::<f64>(HEIGHT_HIGH_0104ED58)
                     {
@@ -1577,7 +1578,13 @@ pub fn path_builder_build_path_to_valid_nav_mesh_triangle(
             e.call(LOCATION_CONSTRUCT, &[closest]);
             let found = e.with_stack(PATHING_LOCATION_SIZE, |e, argument| {
                 e.call(LOCATION_COPY_CONSTRUCT, &[argument.addr(), location]);
-                fn_006cdb40(e, this, argument.addr(), closest, flag)
+                // By value: the location's ten words.
+                let mut words = vec![this.addr()];
+                for at in (0..PATHING_LOCATION_SIZE).step_by(4) {
+                    words.push(e.mem.u32(argument.addr() + at));
+                }
+                words.extend([closest, u32::from(flag)]);
+                e.call(0x006c_db40, &words).bool()
             });
             let result = if found {
                 e.call(0x006cf1b0, &args![out, location]);
@@ -1731,7 +1738,7 @@ pub fn fn_006cb6a0(
             let req = request(e, this);
             let first_radius = e.call(REQUEST_TARGET_RADIUS, &[req]).f64();
             let second_radius = e.call(REQUEST_TARGET_RADIUS, &[req]).f64();
-            if second_radius * first_radius > planar {
+            if (x87_step(second_radius) * first_radius).value() > planar {
                 let offset = call_u32(e, POINT3_SUBTRACT, &[f.at(-0x4c), f.at(-0xa4), f.at(-0x58)]);
                 let height = f64::from(e.mem.f32(offset + 8));
                 if height > e.global::<f64>(HEIGHT_LOW_0106B9F0) {
@@ -1928,8 +1935,9 @@ pub fn fn_006cb950(e: &mut Engine, this: Ptr<PathBuilder>, first: u32, last: u32
         let offset = call_u32(e, POINT3_SUBTRACT, &[start_point, f.at(-0x140), end_point]);
         let span = f64::from(e.call(POINT2_LENGTH, &[offset]).f32());
         let mut straight = false;
-        let limit =
-            (f64::from(start_gap) + f64::from(end_gap)) * e.global::<f64>(GAP_FACTOR_01011590);
+        let limit = ((x87_step(f64::from(start_gap)) + f64::from(end_gap))
+            * e.global::<f64>(GAP_FACTOR_01011590))
+        .value();
         if span < limit {
             straight = true;
         }
@@ -2443,8 +2451,9 @@ fn below_ground(e: &mut Engine, location: u32, point_out: u32, height_out: u32) 
     let cell = call_u32(e, LOCATION_GET_CELL, &[location]);
     let point = location_point(e, location, point_out);
     let tes = e.global::<u32>(TES_POINTER);
-    let ground = e.call(TES_GROUND_HEIGHT, &[tes, point, cell]).f64()
-        + e.global::<f64>(GROUND_OFFSET_0104F2F0);
+    let ground = (x87_step(e.call(TES_GROUND_HEIGHT, &[tes, point, cell]).f64())
+        + e.global::<f64>(GROUND_OFFSET_0104F2F0))
+    .value();
     let point = location_point(e, location, height_out);
     f64::from(e.mem.f32(point + 8)) < ground
 }
@@ -3163,7 +3172,9 @@ fn lift_to_ground(e: &mut Engine, holder: u32, point: u32, height_slot: u32) {
     let tes = e.global::<u32>(TES_POINTER);
     let ground = e.call(TES_GROUND_HEIGHT, &[tes, point, cell]).f32();
     e.mem.set_f32(height_slot, ground);
-    let limit = f64::from(e.mem.f32(height_slot)) + e.global::<f64>(GROUND_OFFSET_0104F2F0);
+    let limit = (x87_step(f64::from(e.mem.f32(height_slot)))
+        + e.global::<f64>(GROUND_OFFSET_0104F2F0))
+    .value();
     if f64::from(e.mem.f32(point + 8)) < limit {
         let bits = x87_quiet_bits(e.mem.u32(height_slot));
         e.mem.set_u32(point + 8, bits);

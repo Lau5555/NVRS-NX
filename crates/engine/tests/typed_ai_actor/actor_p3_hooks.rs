@@ -103,7 +103,7 @@ fn compare_sites(entry: (u32, AbiFn), expected: &[u32], seed: fn(&mut Engine) ->
     let at = entry.0;
     for mode in [OFF, PASS, REPLACE, ADJUST] {
         Diff::new(entry)
-            .family(&engine_typed::ai::AI)
+            .family_with_doubles(&engine_typed::ai::AI)
             .goes_by_address(GOES_BY_ADDRESS)
             .setup(move |e, _| {
                 quiet(e, at);
@@ -114,6 +114,7 @@ fn compare_sites(entry: (u32, AbiFn), expected: &[u32], seed: fn(&mut Engine) ->
             })
             .goes_by_address(&[0x0055_32a0])
             .goes_by_address(&[0x004c_8c10])
+            .goes_by_address(&[0x0057_b0a0, 0x005f_5950, 0x0070_14e0])
             .goes_by_address(&[0x0057_b0a0])
             .goes_by_address(&[
                 0x00ad_8930,
@@ -123,6 +124,7 @@ fn compare_sites(entry: (u32, AbiFn), expected: &[u32], seed: fn(&mut Engine) ->
                 0x00ad_8830,
             ])
             .goes_by_address(&[0x0057_4900])
+            .goes_by_address(&[0x0043_5e00, 0x0055_d520, 0x005d_8a70])
             .run()
             .assert_same();
         let wanted = if mode == OFF { &[][..] } else { expected };

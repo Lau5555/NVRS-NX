@@ -36,7 +36,6 @@ const ITEM_NODE: u32 = 4;
 const ITEM_COUNT: u32 = 8;
 const ITEM_MODE: u32 = 0xc;
 const COMPARE_NO_CASE: u32 = 0x0040_4dc0;
-const WEATHER_LIST_MERGE: u32 = 0x0058_25a0;
 const VIRTUAL_DELETE: u32 = 0x0300_1020;
 const VIRTUAL_NAME: u32 = 0x0300_1030;
 const RECORD_SIZE: u32 = 0x20;
@@ -75,7 +74,6 @@ const ACTUAL_CHUNK_SIZE: u32 = 0x25c;
 const FILE_SWAPPED_AT: u32 = 0x299;
 const ICON: u32 = 0x4e4f_4349;
 const MAP_CHUNK: u32 = 0x504d_4452;
-const LOAD_TEXTURE: u32 = 0x0048_e3d0;
 const FORM_MAP: u32 = 0x011c_54c0;
 const FORM_MAP_VTABLE: u32 = 0x0300_2000;
 const MAP_HASH_FN: u32 = 0x0300_1080;
@@ -94,7 +92,6 @@ const REGION_PAIR_COUNT: u32 = 9;
 const REGION_PAIR_SIZE: u32 = 8;
 const SWAP_WORD: u32 = 0x0050_3210;
 const HEADER_PRIORITY: u32 = 0x005b_b4d0;
-const SAVE_WEATHER: u32 = 0x0058_2380;
 const CAST_FORM: u32 = 0x0118_3028;
 const CAST_LIST_FORM: u32 = 0x0118_6350;
 const SAVE_BUFFER: u32 = 0x011c_54cc;
@@ -382,13 +379,7 @@ fn grass_chance_checks_every_water_mode_parent_slope_and_scaled_thread_rounding(
         .family(&engine_typed::game_update::GAME_UPDATE)
         .family(&engine_typed::cell_refs::CELL_REFS)
         .goes_by_address(&[0x0085_3130])
-        .translation_calls_plainly(&[
-            0x00ec_a228,
-            0x00ed_9b1e,
-            0x0040_19d0,
-            0x0053_f1e0,
-            0x0053_a700,
-        ])
+        .translation_calls_plainly(&[0x0040_19d0])
         .ignore_calls(&[0x00ed_27c5, 0x00ec_605d])
         .control_words(&ROUNDING_BY_THREAD)
         .max_cases(4000)
@@ -398,6 +389,7 @@ fn grass_chance_checks_every_water_mode_parent_slope_and_scaled_thread_rounding(
             Input::Of(&[0, 1, 2, 3, 4, 5, 6]),
         ])
         .setup(setup)
+        .translation_calls_plainly(&[0x00ec_a228])
         .run()
         .assert_same();
     let case =
@@ -1277,12 +1269,6 @@ fn data_blends_preserve_override_precedence_payloads_and_thread_rounding() {
                 e.map(BLEND_SCALE, 8);
                 e.set_global(BLEND_SCALE, f64::from(0.005f32));
                 crt_fixture::install_floor(e);
-                e.register_double(WEATHER_LIST_MERGE, |e, a| {
-                    let old = if a[2] == 0 { 0 } else { e.mem.u32(a[0]) };
-                    e.mem.set_u32(a[0], old.wrapping_add(e.mem.u32(a[1])));
-                    e.mem.set_u32(a[0] + WORD_SIZE, a[2]);
-                    Ret::default()
-                });
                 e.put_vtable(
                     OBJECT_VTABLE,
                     &[
@@ -1326,7 +1312,11 @@ fn data_blends_preserve_override_precedence_payloads_and_thread_rounding() {
                     e.mem.set_u8(object + DATA_IGNORE, ((flags >> 1) & 1) as u8);
                     e.mem.set_u8(object + DATA_PRIORITY, weight as u8);
                     e.mem.set_u32(object + KIND, kind);
-                    e.mem.set_u32(object + MEMBER, payload);
+                    if kind == 3 {
+                        weather_head(e, object + MEMBER, payload, weight);
+                    } else {
+                        e.mem.set_u32(object + MEMBER, payload);
+                    }
                     if kind == 6 {
                         let list = dirty_region(e, 0x14);
                         e.mem.set_u32(list + WORD_SIZE, 0);
@@ -1590,9 +1580,12 @@ fn weather_update_clears_stale_weather_before_lookup_and_cast() {
             e.mem.set_u32(list + WORD_SIZE, 0);
             e.mem
                 .set_u32(this + REGION_DATA, if case.word(0) == 0 { 0 } else { list });
-            e.register(0x0058_27d0, |_, _| 0x1234_5678u32.into_ret());
+            initialized_random_generator(e);
+            e.register(0x00aa_5230, |_, _| 0u32.into_ret());
+            weather_head(e, data + MEMBER, 0x1234_5678, 1);
             vec![this]
         })
+        .goes_by_address(&[0x00aa_5230])
         .run()
         .assert_same();
 }
@@ -1971,18 +1964,17 @@ fn weather_load_restores_warnings_and_reports_only_signed_count_growth_with_a_fo
             2 => (7, 6),
             _ => (i32::MAX, i32::MIN),
         };
-        // 0046e8a0 reads the thread's warning count (it runs); the weather load (00582940) sets
-        // what it reads afterwards.
+        // Model the accumulated count when the warning handler is restored.
         const TLS_WARNING_COUNT: u32 = 0x2b8;
         let count = e.tls() + TLS_WARNING_COUNT;
         e.mem
             .set_u32(count, u32::from_ne_bytes(before.to_ne_bytes()));
-        for at in [0x0043_b2b0, 0x005b_5e40] {
-            e.register(at, |_, _| Ret::default());
-        }
-        e.register_double(0x0058_2940, move |e, _| {
-            e.mem
-                .set_u32(count, u32::from_ne_bytes(after.to_ne_bytes()));
+        e.register(0x005b_5e40, |_, _| Ret::default());
+        e.register_double(0x0043_b2b0, move |e, a| {
+            if a[0] == 0 {
+                e.mem
+                    .set_u32(count, u32::from_ne_bytes(after.to_ne_bytes()));
+            }
             Ret::default()
         });
         e.put_vtable(TEST_VTABLE, &[VIRTUAL_NAME]);
@@ -1992,7 +1984,7 @@ fn weather_load_restores_warnings_and_reports_only_signed_count_growth_with_a_fo
         e.mem.set_u32(form, TEST_VTABLE);
         vec![
             dirty_region(e, RECORD_SIZE),
-            0x2345_6789,
+            region_file(e, 0),
             if case.word(0) == 0 { 0 } else { form },
         ]
     })
@@ -2602,7 +2594,16 @@ fn region_savers_keep_header_bytes_swap_order_and_optional_map_name() {
                     this + MEMBER + WORD_SIZE,
                     if case.word(0) == 0 { 0 } else { 4 },
                 );
-                e.register(SAVE_WEATHER, |_, _| Ret::default());
+                if address == 0x004f_51c0 {
+                    let head = this + MEMBER;
+                    e.mem.set_u64(head, 0);
+                    for i in 0..case.word(1) {
+                        let form = dirty_region(e, RECORD_SIZE);
+                        e.mem.set_u32(form + 0xc, 0x0100_1234 + i);
+                        let item = weather_entry(e, form, i + 1);
+                        insert_list_item(e, head, item);
+                    }
+                }
                 if address == 0x004f_20b0 {
                     region_list(e, this + MEMBER, case.word(1));
                 } else if address == 0x004f_17c0 {
@@ -2718,10 +2719,9 @@ fn map_and_landscape_loaders_keep_their_different_unknown_chunk_results() {
                     for index in 0..size {
                         e.mem.set_u8(a[1] + index, 0x41 + index as u8);
                     }
-                    Ret::default()
-                });
-                e.register(LOAD_TEXTURE, |e, a| {
-                    e.mem.set_u32(a[0], e.mem.u32(a[1]));
+                    if size != 0 && e.mem.u32(a[0]) == ICON {
+                        e.mem.set_u8(a[1] + size - 1, 0);
+                    }
                     Ret::default()
                 });
                 let this = record_source(e);
@@ -3114,6 +3114,20 @@ fn list_item(e: &mut Engine, kind: u32, copy: u32) -> u32 {
     item
 }
 
+fn weather_entry(e: &mut Engine, form: u32, chance: u32) -> u32 {
+    let entry = e.mem.alloc(12);
+    e.mem.set_u32(entry, form);
+    e.mem.set_u32(entry + WORD_SIZE, chance);
+    e.mem.set_u32(entry + MEMBER, 0);
+    entry
+}
+
+fn weather_head(e: &mut Engine, head: u32, form: u32, chance: u32) {
+    let entry = weather_entry(e, form, chance);
+    e.mem.set_u32(head, entry);
+    e.mem.set_u32(head + WORD_SIZE, 0);
+}
+
 fn region_list(e: &mut Engine, head: u32, count: u32) {
     e.mem.set_u32(head, 0);
     e.mem.set_u32(head + WORD_SIZE, 0);
@@ -3450,7 +3464,7 @@ impl RegionDiff for Diff {
             .family(&scene::SCENE)
             .family(&extra_data::EXTRA_DATA)
             .family(&magic::MAGIC)
-            .family(&ai::AI)
+            .family_with_doubles(&ai::AI)
             .family(&engine_typed::interface::INTERFACE)
     }
 
@@ -3478,13 +3492,6 @@ fn install_record_resources(e: &mut Engine, fail_on: u32) {
     });
     e.register(COMPARE_NO_CASE, |_, a| {
         (if a[0] == a[1] { 0 } else { -1i32 }).into_ret()
-    });
-    e.register(WEATHER_LIST_MERGE, |e, a| {
-        assert_eq!(a[2], 0);
-        for offset in [0, WORD_SIZE] {
-            e.mem.set_u32(a[0] + offset, e.mem.u32(a[1] + offset));
-        }
-        Ret::default()
     });
     e.register(VIRTUAL_DELETE, |e, a| {
         assert_eq!(a[1], 1);
@@ -3591,12 +3598,15 @@ fn record_constructors_initialize_only_their_own_members() {
 
 #[test]
 fn record_copy_constructors_keep_source_aliasing_and_allocation_failures() {
-    let check = |diff: Diff| {
+    let check = |diff: Diff, weather: bool| {
         diff.record()
             .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1])])
-            .setup(|e, case| {
+            .setup(move |e, case| {
                 install_texture_resources(e, case.word(0));
                 let source = record_source(e);
+                if weather {
+                    weather_head(e, source + MEMBER, 0x1234_5678, 35);
+                }
                 let this = if case.word(1) == 0 {
                     dirty_region(e, RECORD_SIZE)
                 } else {
@@ -3611,41 +3621,45 @@ fn record_copy_constructors_keep_source_aliasing_and_allocation_failures() {
             })
     };
     Diff::new(entry!(0x004f_2870, region::copy_construct_landscape_data(Ptr, Ptr) -> Ptr))
-        .with(check)
+        .with(|diff| check(diff, false))
         .goes_by_address(&[0x0040_8da0])
         .run()
         .assert_same();
     Diff::new(entry!(0x004f_3d50, region::copy_construct_map_data(Ptr, Ptr) -> Ptr))
-        .with(check)
+        .with(|diff| check(diff, false))
         .run()
         .assert_same();
     Diff::new(entry!(0x004f_5140, region::copy_construct_weather_data(Ptr, Ptr) -> Ptr))
-        .with(check)
+        .with(|diff| check(diff, true))
         .run()
         .assert_same();
 }
 
 #[test]
 fn record_copies_handle_outer_and_inner_allocation_failures() {
-    let check = |diff: Diff| {
+    let check = |diff: Diff, weather: bool| {
         diff.record()
             .inputs(&[Input::Of(&[0, 1, 2])])
-            .setup(|e, case| {
+            .setup(move |e, case| {
                 install_texture_resources(e, case.word(0));
-                vec![record_source(e)]
+                let source = record_source(e);
+                if weather {
+                    weather_head(e, source + MEMBER, 0x1234_5678, 35);
+                }
+                vec![source]
             })
     };
     Diff::new(entry!(0x004f_2b10, region::copy_landscape_data(Ptr) -> Ptr))
-        .with(check)
+        .with(|diff| check(diff, false))
         .goes_by_address(&[0x0040_8da0])
         .run()
         .assert_same();
     Diff::new(entry!(0x004f_3f80, region::copy_map_data(Ptr) -> Ptr))
-        .with(check)
+        .with(|diff| check(diff, false))
         .run()
         .assert_same();
     Diff::new(entry!(0x004f_5260, region::copy_weather_data(Ptr) -> Ptr))
-        .with(check)
+        .with(|diff| check(diff, true))
         .run()
         .assert_same();
 }
@@ -3878,8 +3892,8 @@ fn dirty_region(e: &mut Engine, size: u32) -> u32 {
 #[test]
 fn data_constructors_and_destructor_preserve_padding() {
     let check = |diff: Diff| {
-        diff.family(&FORMS)
-            .family(&ai::AI)
+        diff.family_with_doubles(&FORMS)
+            .family_with_doubles(&ai::AI)
             .family(&leaf::LEAVES)
             .family(&draw_f::DRAW_F)
             .family(&scene::SCENE)
@@ -3910,7 +3924,7 @@ fn data_constructors_and_destructor_preserve_padding() {
 #[test]
 fn copy_construct_data_copies_independent_bytes_and_allows_aliasing() {
     Diff::new(entry!(0x004f_1460, region::copy_construct_data(Ptr, Ptr) -> Ptr))
-        .family(&FORMS)
+        .family_with_doubles(&FORMS)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
             let this = dirty_region(e, DATA_SIZE);
@@ -3929,7 +3943,7 @@ fn copy_construct_data_copies_independent_bytes_and_allows_aliasing() {
 #[test]
 fn delete_data_frees_only_when_low_flag_is_set() {
     Diff::new(entry!(0x004f_1430, region::delete_data(Ptr, u32) -> Ptr))
-        .family(&FORMS)
+        .family_with_doubles(&FORMS)
         .family(&draw_f::DRAW_F)
         .inputs(&[Input::Of(&[0, 1, 2, u32::MAX])])
         .setup(|e, case| {
@@ -3943,7 +3957,7 @@ fn delete_data_frees_only_when_low_flag_is_set() {
 #[test]
 fn set_priority_includes_100_but_rejects_101_and_truncates_argument() {
     Diff::new(entry!(0x004f_15c0, region::set_priority(Ptr, u8) -> bool))
-        .family(&FORMS)
+        .family_with_doubles(&FORMS)
         .inputs(&[Input::Of(&[0, 99, 100, 101, 255, 0x100, 0xffff_ff64])])
         .setup(|e, case| vec![dirty_region(e, DATA_SIZE), case.word(0)])
         .run()
@@ -3953,7 +3967,7 @@ fn set_priority_includes_100_but_rejects_101_and_truncates_argument() {
 #[test]
 fn load_data_handles_null_header_and_override_side_effects() {
     Diff::new(entry!(0x004f_1560, region::load_data(Ptr, Ptr) -> bool))
-        .family(&FORMS)
+        .family_with_doubles(&FORMS)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
             e.register(SET_OVERRIDE, |e, a| {
@@ -3991,8 +4005,8 @@ fn load_data_handles_null_header_and_override_side_effects() {
 #[test]
 fn construct_grass_list_stores_only_the_ownership_byte() {
     Diff::new(entry!(0x004f_5db0, region::construct_grass_list(Ptr, u8) -> Ptr))
-        .family(&FORMS)
-        .family(&ai::AI)
+        .family_with_doubles(&FORMS)
+        .family_with_doubles(&ai::AI)
         .inputs(&[Input::Of(&[0, 1, 0x1ff])])
         .setup(|e, case| vec![dirty_region(e, 0x14), case.word(0)])
         .run()
@@ -4002,8 +4016,8 @@ fn construct_grass_list_stores_only_the_ownership_byte() {
 #[test]
 fn construct_grass_data_handles_allocation_failure_and_dirty_list() {
     Diff::new(entry!(0x004f_15f0, region::construct_grass_data(Ptr) -> Ptr))
-        .family(&FORMS)
-        .family(&ai::AI)
+        .family_with_doubles(&FORMS)
+        .family_with_doubles(&ai::AI)
         .family(&crt::CRT)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
@@ -4024,7 +4038,7 @@ fn construct_grass_data_handles_allocation_failure_and_dirty_list() {
 #[test]
 fn manager_casts_test_the_virtual_type_and_null_data() {
     let check = |diff: Diff| {
-        diff.family(&FORMS)
+        diff.family_with_doubles(&FORMS)
             .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, u32::MAX])])
             .setup(|e, case| {
                 e.put_vtable(TEST_VTABLE, &[0, 0, 0, 0, TYPE_FN]);
@@ -4098,7 +4112,7 @@ fn node_fixture(e: &mut Engine, mode: u32) -> Vec<u32> {
 #[test]
 fn test_node_rechecks_item_until_it_disappears_or_refuses() {
     Diff::new(entry!(0x004f_3610, region::test_node(u32) -> bool))
-        .family(&FORMS)
+        .family_with_doubles(&FORMS)
         .family(&leaf::LEAVES)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
         .max_calls(24)
@@ -4138,7 +4152,7 @@ fn dirty_point(e: &mut Engine) -> u32 {
 #[test]
 fn set_second_float_preserves_first_word_and_quiets_nan() {
     Diff::new(entry!(0x004f_5d90, region::set_second_float(Ptr, f32)))
-        .family(&FORMS)
+        .family_with_doubles(&FORMS)
         .control_words(&ROUNDING_BY_THREAD)
         .inputs(&[Input::Of(&[0x4020_0000, 0x8000_0000, 1, 0xff80_0001])])
         .setup(|e, case| vec![dirty_point(e), case.word(0)])
@@ -4149,7 +4163,7 @@ fn set_second_float_preserves_first_word_and_quiets_nan() {
 #[test]
 fn construct_point_initializes_both_coordinates() {
     Diff::new(entry!(0x004f_6fc0, region::construct_point(Ptr) -> Ptr))
-        .family(&FORMS)
+        .family_with_doubles(&FORMS)
         .family(&leaf::LEAVES)
         .control_words(&ROUNDING_BY_THREAD)
         .setup(|e, _| vec![dirty_point(e)])
@@ -4160,7 +4174,7 @@ fn construct_point_initializes_both_coordinates() {
 #[test]
 fn construct_point_from_floats_quiets_both_coordinates() {
     Diff::new(entry!(0x004f_7030, region::construct_point_from_floats(Ptr, Ptr) -> Ptr))
-        .family(&FORMS)
+        .family_with_doubles(&FORMS)
         .family(&leaf::LEAVES)
         .control_words(&ROUNDING_BY_THREAD)
         .setup(|e, _| {
@@ -4176,7 +4190,7 @@ fn construct_point_from_floats_quiets_both_coordinates() {
 #[test]
 fn construct_point_at_preserves_coordinate_order() {
     Diff::new(entry!(0x004f_7070, region::construct_point_at(Ptr, f32, f32) -> Ptr))
-        .family(&FORMS)
+        .family_with_doubles(&FORMS)
         .family(&leaf::LEAVES)
         .control_words(&ROUNDING_BY_THREAD)
         .inputs(&[Input::Of(&[0x4020_0000, 0xff80_0001])])
@@ -4188,7 +4202,7 @@ fn construct_point_at_preserves_coordinate_order() {
 #[test]
 fn copy_construct_point_copies_words_without_float_conversion() {
     Diff::new(entry!(0x004f_7000, region::copy_construct_point(Ptr, Ptr) -> Ptr))
-        .family(&FORMS)
+        .family_with_doubles(&FORMS)
         .family(&leaf::LEAVES)
         .setup(|e, _| {
             let source = dirty_point(e);
@@ -4223,7 +4237,7 @@ fn comparison_points(e: &mut Engine, case: u32) -> (u32, u32) {
 #[test]
 fn points_match_checks_x_before_y() {
     Diff::new(entry!(0x004f_70b0, region::points_match(Ptr, Ptr) -> bool))
-        .family(&FORMS)
+        .family_with_doubles(&FORMS)
         .family(&pathing::PATHING)
         .control_words(&ROUNDING_BY_THREAD)
         .inputs(&[Input::Of(&[0, 1, 2])])
@@ -4231,6 +4245,7 @@ fn points_match_checks_x_before_y() {
             let (this, other) = comparison_points(e, case.word(0));
             vec![this, other]
         })
+        .goes_by_address(&[0x0040_eb10])
         .run()
         .assert_same();
 }
@@ -4238,7 +4253,7 @@ fn points_match_checks_x_before_y() {
 #[test]
 fn point_and_value_match_rejects_null_or_mismatched_inputs() {
     Diff::new(entry!(0x004f_7620, region::point_and_value_match(Ptr, Ptr, f32) -> bool))
-        .family(&FORMS)
+        .family_with_doubles(&FORMS)
         .family(&pathing::PATHING)
         .control_words(&ROUNDING_BY_THREAD)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
@@ -4249,6 +4264,7 @@ fn point_and_value_match_rejects_null_or_mismatched_inputs() {
             let value = if case == 4 { 7.25f32 } else { 7.125 };
             vec![this, other, value.to_bits()]
         })
+        .goes_by_address(&[0x0040_eb10])
         .run()
         .assert_same();
 }

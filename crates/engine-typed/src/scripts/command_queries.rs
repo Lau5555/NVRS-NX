@@ -1,10 +1,13 @@
 //! Script commands for inventory, scene inspection, actor state and numeric queries.
+
 use super::commands::{
     cast_to_actor, console_print, echo_enabled, on_off, parse, player, ScriptArgs,
 };
 use super::run::{list_is_empty, list_item as node_item};
 use crate::native::to_float;
+use engine_core::args;
 use engine_core::prelude::*;
+use engine_core::x87::x87_step;
 struct LocalMapFrame {
     node: u32,
 
@@ -20,17 +23,14 @@ struct LocalMapFrame {
 
     scale: f32,
 }
-const ACTIVATE: u32 = 0x0057_3170;
 const ACTIVATE_DEPTH_LIMIT: u32 = 5;
 const ACTOR_AI_FLAG: u32 = 0xbc;
 const ACTOR_SET_REFRACTION_SLOT: u32 = 0x384;
 const ADD_ITEM_FLOAT: u32 = 0x0102_31e0;
-const ADD_VELOCITY: u32 = 0x0062_b8d0;
 const ALL_AI_FLAG: u32 = 0x011f_1220;
 const BLOCK_LIMIT: u32 = 0x28;
 const BS_FILE_OPEN: u32 = 0x00af_f300;
 const BS_FILE_SIZE: u32 = 0x160;
-const BS_STRING_FORMAT: u32 = 0x0040_6f60;
 const CATEGORY_ACTOR: u32 = 0x0103_95c8;
 const CATEGORY_EFFECTS: u32 = 0x0103_9590;
 const CATEGORY_LOD: u32 = 0x0103_9578;
@@ -39,7 +39,6 @@ const CATEGORY_MISCREF: u32 = 0x0103_9568;
 const CATEGORY_SKY: u32 = 0x0103_9584;
 const CATEGORY_SYSTEM: u32 = 0x0103_962c;
 const CATEGORY_WATER: u32 = 0x0102_3014;
-const CHECK_QUEST_TARGET_UPDATE: u32 = 0x0095_2c30;
 const CONSOLE_PRINT: u32 = 0x0070_3c00;
 const CUSTOM_INI_NAME: u32 = 0x011a_2ff4;
 const DATA_HANDLER: u32 = 0x011c_3f2c;
@@ -81,9 +80,6 @@ const FLAG_SET_BY_LOOP: u32 = 0x0010_0000;
 const FLOAT_HALF_PI: u32 = 0x0103_9f00;
 const FLOAT_MINUS_ONE: u32 = 0x0101_2054;
 const CONTAINER_SET_HEALTH: u32 = 0x0048_2090;
-const LOADED_AREA_TEXTURE_BYTES: u32 = 0x004a_8bb0;
-const NPC_UPDATE_BIPED: u32 = 0x0060_6540;
-const SKY_ACCELERATE_WEATHER_BLEND: u32 = 0x0063_e860;
 const PLAYER_SET_MODE: u32 = 0x0096_1e30;
 const FORMAT_BYTES: u32 = 0x0103_96d8;
 const FORMAT_IS_CODE_REDEEMED: u32 = 0x0103_d0e0;
@@ -112,7 +108,6 @@ const KEYWORD_EXPRESSION: u32 = 0x0103_d0d4;
 const KEYWORD_MODIFIER: u32 = 0x0103_d0ac;
 const KEYWORD_PHONEME: u32 = 0x0103_d0b8;
 const KEYWORD_RESET: u32 = 0x0103_d09c;
-const LIST_COUNT_NON_NULL: u32 = 0x005a_e380;
 const LOCAL_MAP_QUADS_PER_SIDE: i32 = 0x10;
 const LOCAL_MAP_QUAD_COUNT: i32 = LOCAL_MAP_QUADS_PER_SIDE * LOCAL_MAP_QUADS_PER_SIDE;
 const LOCAL_MAP_QUAD_SIZE: i32 = LOCAL_MAP_TILE_SIZE / LOCAL_MAP_QUADS_PER_SIDE;
@@ -134,7 +129,6 @@ const MESSAGE_PART_B: u32 = 0x011d_3114;
 const MINUS_ONE_DOUBLE: u32 = 0x0101_a6b0;
 const MINUS_ONE_FLOAT: u32 = 0x0101_2054;
 const MODEL_LOADER: u32 = 0x011c_3b3c;
-const MODEL_LOADER_OUTPUT_MODEL_MAP: u32 = 0x0044_3270;
 const MODIFIER_NAME: u32 = 0x005d_d840;
 const MSG_ADD_ITEM_FAILED: u32 = 0x0103_9358;
 const MSG_ALL_AI_PROCESSING_IS: u32 = 0x0103_9f70;
@@ -175,12 +169,10 @@ const MSG_VIEWER_NODE_WITHOUT_CHILDREN: u32 = 0x0103_9e08;
 const NI_ALLOC_SHORTS: u32 = 0x00aa_1070;
 const NI_COLOR_A_CONSTRUCT: u32 = 0x0041_4430;
 const NI_COLOR_A_ZERO_CONSTRUCT: u32 = 0x004a_7800;
-const NI_MATRIX_FROM_Z_ANGLE: u32 = 0x004a_0c90;
 const NI_MATRIX_MULTIPLY: u32 = 0x0043_f8d0;
 const NI_POINTER_CONSTRUCT: u32 = 0x0066_94e0;
 const NI_POINTER_DESTRUCT: u32 = 0x0045_cec0;
 const NODE_ATTACH_CHILD_SLOT: u32 = 0xdc;
-const NODE_SET_LOCAL_TRANSLATE_XYZ: u32 = 0x004b_c1f0;
 const OBJECT_MARK_SETTING: u32 = 0x011d_e29c;
 const OBJECT_COLLECT_STRINGS_SLOT: u32 = 0x60;
 const OBJECT_IS_NODE_SLOT: u32 = 0xc;
@@ -207,39 +199,31 @@ const PLAYER: u32 = 0x011d_ea3c;
 const PLAYER_GET_PERSON_OBJECT: u32 = 0x0095_0bb0;
 const PLAYER_LAST_EXT_DOOR: u32 = 0x604;
 const PLAYER_POSITION_SLOT: u32 = 0x1f4;
-const PLUS_4: u32 = 0x0071_7e50;
 const OBJECT_MARK_TARGET: u32 = 0x011d_e134;
 const PROCESS_LISTS: u32 = 0x011e_0e80;
 const QUARTER: u32 = 0x0102_90b0;
-const QUERY_CHECK_QUEST_TARGET_UPDATE: u32 = 0x0095_2c30;
 const QUERY_PLAYER: u32 = 0x011d_ea3c;
-const QUERY_PLUS_4: u32 = 0x0071_7e50;
 const QUERY_SPRINTF_S: u32 = 0x0040_6d00;
 const QUERY_TEXT_OFF: u32 = 0x0103_d034;
 const QUERY_TEXT_ON: u32 = 0x0103_d038;
 const RADIAL_BLUR_INSTANCE: u32 = 0x011c_ae48;
 const RADIANS_TO_DEGREES: u32 = 0x0102_f248;
 const REFERENCE_LIST_OWNER: u32 = 0x011e_0e80;
-const REFR_GET_NAME_TEXT: u32 = 0x0055_d520;
 const REFR_GET_TARGET_SLOT: u32 = 0x1d0;
 const RTTI_ACTOR: u32 = 0x0118_46d4;
 const RTTI_BGS_TALKING_ACTIVATOR: u32 = 0x0118_9e04;
 const RTTI_TES_BOUND_OBJECT: u32 = 0x0118_3108;
 const RTTI_TES_OBJECT_REFR: u32 = 0x0118_41cc;
 const SCENE_GRAPH_CALLBACK: u32 = 0x004d_78c0;
-const SCENE_GRAPH_WINDOW_FILL: u32 = 0x004d_65a0;
 const SEEN_DATA_DRAW_SLOT: u32 = 0x4;
 const SETTING_GRIDS_TO_LOAD: u32 = 0x011c_63cc;
 const SETTING_H_FILE: u32 = 0x0101_608c;
 const SETTING_INT_VALUE_ADDRESS: u32 = 0x0043_d4d0;
 const SETTING_LOD_DISTANCE_FAR: u32 = 0x011d_877c;
 const SETTING_LOD_DISTANCE_NEAR: u32 = 0x011d_8724;
-const SET_ACTION: u32 = 0x0057_2d50;
 const SHOW_MESSAGE: u32 = 0x0070_52f0;
 const SKY_DEFAULT_WEATHER: u32 = 0x18;
-const SKY_FORCE_WEATHER: u32 = 0x0063_d0e0;
 const SKY_OVERRIDE_WEATHER: u32 = 0x1c;
-const SKY_SET_CURRENT_CLIMATE: u32 = 0x0063_c8f0;
 const SPRINTF_S: u32 = 0x0040_6d00;
 const START_VECTOR: u32 = 0x011f_426c;
 const STRICMP: u32 = 0x0040_4dc0;
@@ -247,10 +231,6 @@ const STRING_COLLECTOR_CLEAR: u32 = 0x005e_03d0;
 const TES_GET_GRID_CELL_SLOT: u32 = 0x0045_7050;
 const TEXTURE_CLASS: u32 = 0x011f_444c;
 const TEXTURE_SLOTS: u32 = 0x800;
-const TEXTURE_USE_MAP_ADD_NODE: u32 = 0x004a_a3d0;
-const TEXTURE_USE_MAP_ADD_SCENE: u32 = 0x004a_abb0;
-const TEXTURE_USE_MAP_TOTAL_SIZE: u32 = 0x004a_a890;
-const TEXTURE_USE_MAP_WRITE_TO_FILE: u32 = 0x004a_a900;
 const TEXT_ALL: u32 = 0x0103_9efc;
 const TEXT_BUILDINGS: u32 = 0x0103_9e94;
 const TEXT_CLOSE_PAREN: u32 = 0x0103_d078;
@@ -614,13 +594,14 @@ fn local_map_tile(e: &mut Engine, frame: &LocalMapFrame, index: i32) {
         )
         .u32();
 
-    let half_tile = f64::from(LOCAL_MAP_TILE_SIZE) / e.global::<f64>(DOUBLE_TWO);
+    let half_tile =
+        (x87_step(f64::from(LOCAL_MAP_TILE_SIZE)) / e.global::<f64>(DOUBLE_TWO)).value();
     let side = LOCAL_MAP_VERTICES_PER_SIDE;
     let mut vertex = 0u32;
     for row in 0..side {
         for column in 0..side {
-            let x = to_float(f64::from(column * LOCAL_MAP_QUAD_SIZE) - half_tile);
-            let y = to_float(f64::from(row * LOCAL_MAP_QUAD_SIZE) - half_tile);
+            let x = (x87_step(f64::from(column * LOCAL_MAP_QUAD_SIZE)) - half_tile).single();
+            let y = (x87_step(f64::from(row * LOCAL_MAP_QUAD_SIZE)) - half_tile).single();
             let point = make_point(e, x, y, 0.0);
             store_point_words(e, positions + 12 * vertex, &point);
             vertex += 1;
@@ -631,7 +612,7 @@ fn local_map_tile(e: &mut Engine, frame: &LocalMapFrame, index: i32) {
         for column in 0..side {
             let up = make_point(e, 0.0, 0.0, 1.0);
             store_point_words(e, normals + 12 * vertex, &up);
-            let v = to_float(1.0 - f64::from(row) / f64::from(side));
+            let v = (x87_step(1.0) - x87_step(f64::from(row)) / f64::from(side)).single();
             let u = to_float(f64::from(column) / f64::from(side));
             let uv = e.with_stack(8, |e, block| {
                 let result = engine_core::typed_call!(
@@ -675,7 +656,7 @@ fn local_map_tile(e: &mut Engine, frame: &LocalMapFrame, index: i32) {
                     engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0055_6870, crate::cell_refs::cell_state::tes_object_cell_get_seen_value(e, crate::word_as(sample)); registers sample).i32()
                 });
                 let value = float_from_int(seen);
-                let shade = to_float(f64::from(value) / e.global::<f64>(DOUBLE_FOUR));
+                let shade = (x87_step(f64::from(value)) / e.global::<f64>(DOUBLE_FOUR)).single();
                 let colour = e.with_stack(16, |e, block| {
                     let result = e
                         .call(
@@ -742,17 +723,27 @@ fn local_map_tile(e: &mut Engine, frame: &LocalMapFrame, index: i32) {
         .u32()
     };
     e.vcall(frame.node, NODE_ATTACH_CHILD_SLOT, &args![shape, 1u32]);
-    let half_extent = f64::from(frame.extent) / e.global::<f64>(DOUBLE_TWO);
+    let half_extent = (x87_step(f64::from(frame.extent)) / e.global::<f64>(DOUBLE_TWO)).value();
     let offset = |tile: u32, e: &Engine| {
         let tile_offset = f64::from(LOCAL_MAP_TILE_SIZE.wrapping_mul(tile as i32));
-        to_float(
-            (tile_offset + f64::from(LOCAL_MAP_TILE_SIZE) / e.global::<f64>(DOUBLE_TWO))
-                - half_extent,
-        )
+        ((x87_step(tile_offset)
+            + x87_step(f64::from(LOCAL_MAP_TILE_SIZE)) / e.global::<f64>(DOUBLE_TWO))
+            - half_extent)
+            .single()
     };
     let y = offset(tile_y, e);
     let x = offset(tile_x, e);
-    e.call(NODE_SET_LOCAL_TRANSLATE_XYZ, &args![shape, x, y, 0.0f32]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004b_c1f0,
+        crate::forms::run_004baf10::fn_004bc1f0(
+            e,
+            crate::word_as(shape),
+            crate::word_as(x),
+            crate::word_as(y),
+            crate::word_as(0.0f32)
+        )
+    );
 
     if typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, texture_slot)) != 0 {
         let block = engine_core::typed_call!(
@@ -1022,7 +1013,7 @@ fn parse_text(e: &mut Engine, a: ScriptArgs) -> Option<u32> {
 }
 
 fn percent(e: &mut Engine, value: i32) -> f32 {
-    to_float(value as f64 / e.global::<f64>(HUNDRED))
+    (x87_step(value as f64) / e.global::<f64>(HUNDRED)).single()
 }
 
 fn player_removed_message(e: &mut Engine, item: u32, count: i32, silent: u32) {
@@ -1049,10 +1040,7 @@ fn player_removed_message(e: &mut Engine, item: u32, count: i32, silent: u32) {
             crate::forms::methods::tes_full_name_get_full_name(e, crate::word_as(item))
         )
         .addr();
-        e.call(
-            BS_STRING_FORMAT,
-            &args![text, FORMAT_ITEM_COUNT_MESSAGE, count, name, part_b, part_a],
-        );
+        engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, FORMAT_ITEM_COUNT_MESSAGE, count, name, part_b, part_a]); words text, FORMAT_ITEM_COUNT_MESSAGE, count, name, part_b, part_a);
     } else {
         let part_a = engine_core::typed_call!(
             crate::game_update::FAMILY,
@@ -1065,10 +1053,7 @@ fn player_removed_message(e: &mut Engine, item: u32, count: i32, silent: u32) {
             crate::forms::methods::tes_full_name_get_full_name(e, crate::word_as(item))
         )
         .addr();
-        e.call(
-            BS_STRING_FORMAT,
-            &args![text, FORMAT_ITEM_MESSAGE, name, part_a],
-        );
+        engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, FORMAT_ITEM_MESSAGE, name, part_a]); words text, FORMAT_ITEM_MESSAGE, name, part_a);
     }
 
     if matches!(
@@ -1099,7 +1084,11 @@ fn player_removed_message(e: &mut Engine, item: u32, count: i32, silent: u32) {
 fn print_actor_processing(e: &mut Engine, actor: u32) {
     if echo_enabled(e) {
         let state = on_off(e.mem.u8(actor + ACTOR_AI_FLAG) != 0);
-        let name = e.call(REFR_GET_NAME_TEXT, &args![actor]).u32();
+        let name = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_d520,
+            crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(actor))
+        );
         console_print(e, &args![MSG_PROCESSING_IS, name, state]);
     }
 }
@@ -1410,7 +1399,7 @@ fn text_is(e: &mut Engine, text: u32, word: u32) -> bool {
 }
 
 fn to_radians(e: &mut Engine, degrees: f32) -> f32 {
-    to_float(degrees as f64 * e.global::<f64>(DEGREES_TO_RADIANS))
+    (x87_step(degrees as f64) * e.global::<f64>(DEGREES_TO_RADIANS)).single()
 }
 
 fn toggle_lod_object(e: &mut Engine, terrain: u32, getter: u32, selected: bool) {
@@ -1550,7 +1539,7 @@ pub fn add_item(e: &mut Engine, a: ScriptArgs) -> bool {
         {
             let extra = e.vcall(a.this_obj.addr(), 0x1e8, &args![]).u32();
             let base = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, a.this_obj));
-            e.call(NPC_UPDATE_BIPED, &args![base, a.this_obj, extra, 1u32]);
+            engine_core::typed_call!(crate::forms::FAMILY, 0x0060_6540, crate::forms::npc::fn_00606540(e, crate::word_as(base), crate::word_as(a.this_obj), crate::word_as(extra), crate::word_as(1u32)));
         }
         engine_core::typed_call!(crate::forms::FAMILY, 0x0048_1680, crate::forms::operations::tescontainer_destruct(e, crate::word_as(container)));
     });
@@ -1716,7 +1705,15 @@ pub fn transfer_items(e: &mut Engine, a: ScriptArgs) -> bool {
         &args![base, worn, 1u32, 0u32, 0u32, extra, 0u32, 0u32, 1u32, 0u32],
     );
     let player = player(e).addr();
-    e.call(CHECK_QUEST_TARGET_UPDATE, &args![player, a.this_obj]);
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0095_2c30,
+        crate::ai::player_character_p2::player_character_check_for_quest_target_update(
+            e,
+            crate::word_as(player),
+            crate::word_as(a.this_obj)
+        )
+    );
     if a.containing_obj.addr() == player && e.site(0x005b_54e7, &[]).is_none() {
         engine_core::typed_call!(
             crate::interface::FAMILY,
@@ -1850,10 +1847,37 @@ pub fn script_activate_function(e: &mut Engine, a: ScriptArgs) -> bool {
                 crate::game_update::script_blocks::has_action(e, crate::word_as(a.this_obj), 1u32)
             );
             if !had_action {
-                e.call(SET_ACTION, &args![a.this_obj, 1u32]);
+                engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0057_2d50,
+                    crate::cell_refs::object_refr_p4::fn_00572d50(
+                        e,
+                        crate::word_as(a.this_obj),
+                        crate::word_as(1u32)
+                    )
+                );
             }
-            e.call(SET_ACTION, &args![a.this_obj, 2u32]);
-            e.call(ACTIVATE, &args![a.this_obj, target, 0u32, 0u32, 1u32]);
+            engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0057_2d50,
+                crate::cell_refs::object_refr_p4::fn_00572d50(
+                    e,
+                    crate::word_as(a.this_obj),
+                    crate::word_as(2u32)
+                )
+            );
+            engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0057_3170,
+                crate::cell_refs::object_refr_p4::tes_object_refr_activate(
+                    e,
+                    crate::word_as(a.this_obj),
+                    crate::word_as(target),
+                    crate::word_as(0u32),
+                    crate::word_as(0u32),
+                    crate::word_as(1u32)
+                )
+            );
             engine_core::typed_call!(
                 crate::game_update::FAMILY,
                 0x0057_2db0,
@@ -1875,7 +1899,18 @@ pub fn script_activate_function(e: &mut Engine, a: ScriptArgs) -> bool {
                 );
             }
         } else {
-            e.call(ACTIVATE, &args![a.this_obj, target, 0u32, 0u32, 1u32]);
+            engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0057_3170,
+                crate::cell_refs::object_refr_p4::tes_object_refr_activate(
+                    e,
+                    crate::word_as(a.this_obj),
+                    crate::word_as(target),
+                    crate::word_as(0u32),
+                    crate::word_as(0u32),
+                    crate::word_as(1u32)
+                )
+            );
         }
     }
     let depth = e.mem.u32(tls + TLS_ACTIVATE_DEPTH);
@@ -1953,9 +1988,15 @@ pub fn script_output_mem_stats(e: &mut Engine, a: ScriptArgs) -> bool {
     e.call(BS_FILE_OPEN, &args![model_file, 0u32, 0u32]);
     let model_loader = e.global::<u32>(MODEL_LOADER);
     if model_loader != 0 {
-        e.call(
-            MODEL_LOADER_OUTPUT_MODEL_MAP,
-            &args![model_loader, model_file, 0u32],
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0044_3270,
+            crate::cell_refs::model_loader_tasks::model_loader_output_model_map_contents(
+                e,
+                crate::word_as(model_loader),
+                crate::word_as(model_file),
+                crate::word_as(0u32)
+            )
         );
     }
     if engine_core::typed_call!(
@@ -2364,13 +2405,32 @@ pub fn script_output_texture_use_map(e: &mut Engine, a: ScriptArgs) -> bool {
     );
     if !a.this_obj.is_null() && e.vcall(a.this_obj.addr(), 0x1d0, &args![]).u32() != 0 {
         let node = e.vcall(a.this_obj.addr(), 0x1d0, &args![]).u32();
-        e.call(TEXTURE_USE_MAP_ADD_NODE, &args![map, node, 1u32]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004a_a3d0,
+            crate::forms::run_004aa340::fn_004aa3d0(
+                e,
+                crate::word_as(map),
+                crate::word_as(node),
+                crate::word_as(1u32)
+            )
+        );
     } else {
-        e.call(TEXTURE_USE_MAP_ADD_SCENE, &args![map, 1u32]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004a_abb0,
+            crate::forms::run_004aabb0::fn_004aabb0(e, crate::word_as(map), crate::word_as(1u32))
+        );
     }
-    if e.call(TEXTURE_USE_MAP_WRITE_TO_FILE, &args![map, path])
-        .bool()
-    {
+    if engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004aa900,
+        crate::forms::forms_016::bgs_texture_use_map_write_to_file(
+            e,
+            crate::word_as(map),
+            crate::word_as(path)
+        )
+    ) {
         console_print(e, &args![MSG_MAP_WRITTEN, path]);
     } else {
         console_print(e, &args![MSG_MAP_WRITE_FAILED, path]);
@@ -2381,15 +2441,19 @@ pub fn script_output_texture_use_map(e: &mut Engine, a: ScriptArgs) -> bool {
         0x0040_37b0,
         crate::magic::lifecycle::calendar_get_date_string(e, crate::word_as(text))
     );
-    let mut size = e.call(TEXTURE_USE_MAP_TOTAL_SIZE, &args![map]).u32();
+    let mut size = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004a_a890,
+        crate::forms::run_004aa340::fn_004aa890(e, crate::word_as(map))
+    );
     if size > 0x10_0000 {
         size >>= 20;
-        e.call(BS_STRING_FORMAT, &args![text, FORMAT_MB, size]);
+        engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, FORMAT_MB, size]); words text, FORMAT_MB, size);
     } else if size > 0x400 {
         size >>= 10;
-        e.call(BS_STRING_FORMAT, &args![text, FORMAT_KB, size]);
+        engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, FORMAT_KB, size]); words text, FORMAT_KB, size);
     } else {
-        e.call(BS_STRING_FORMAT, &args![text, FORMAT_BYTES, size]);
+        engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, FORMAT_BYTES, size]); words text, FORMAT_BYTES, size);
     }
     engine_core::typed_call!(
         crate::magic::FAMILY,
@@ -2542,7 +2606,11 @@ pub fn script_output_archive_profile(e: &mut Engine, a: ScriptArgs) -> bool {
 pub fn refresh_singletons(e: &mut Engine) -> bool {
     for preferences in [false, true] {
         let singleton = ini_collection(e, preferences);
-        let plus_4 = e.call(PLUS_4, &args![singleton]).u32();
+        let plus_4 = engine_core::typed_call!(
+            engine_core::typed::shared::FAMILY,
+            0x0071_7e50,
+            engine_core::typed::shared::address_plus_4(e, singleton)
+        );
         let singleton = ini_collection(e, preferences);
         engine_core::typed_call!(
             crate::scripts::FAMILY,
@@ -2706,7 +2774,11 @@ pub fn script_reload_current_climate(e: &mut Engine) -> bool {
             0x0046_dd00,
             crate::game_update::cell_frame::sky_instance(e)
         );
-        e.call(SKY_SET_CURRENT_CLIMATE, &args![sky, climate, 1u32]);
+        engine_core::typed_call!(
+            crate::sky::FAMILY,
+            0x0063_c8f0,
+            crate::sky::state::set_climate(e, crate::word_as(sky), crate::word_as(climate), true)
+        );
     }
     true
 }
@@ -2759,10 +2831,18 @@ pub fn set_weather(e: &mut Engine, a: ScriptArgs) -> bool {
             );
         }
         if !echo_enabled(e) {
-            e.call(SKY_ACCELERATE_WEATHER_BLEND, &args![sky, 1u32]);
+            engine_core::typed_call!(
+                crate::sky::FAMILY,
+                0x0063_e860,
+                crate::sky::state::accelerate(e, sky, true)
+            );
         }
     } else {
-        e.call(SKY_FORCE_WEATHER, &args![sky, weather, override_flag != 0]);
+        engine_core::typed_call!(
+            crate::sky::FAMILY,
+            0x0063_d0e0,
+            crate::sky::state::force_weather(e, sky, weather, override_flag != 0)
+        );
     }
     true
 }
@@ -2801,12 +2881,20 @@ pub fn toggle_seen_data(e: &mut Engine) -> bool {
                 )
             ))
             .f64();
-            let angle = to_float(rotation * e.global::<f64>(DOUBLE_MINUS_ONE));
+            let angle = (x87_step(rotation) * e.global::<f64>(DOUBLE_MINUS_ONE)).single();
             if f64::from(angle) != e.global::<f64>(DOUBLE_ZERO) {
                 e.with_stack(36, |e, matrix| {
                     let identity = e.mem.bytes(IDENTITY_MATRIX, 36);
                     e.mem.write(matrix.addr(), &identity);
-                    e.call(NI_MATRIX_FROM_Z_ANGLE, &args![matrix, angle]);
+                    engine_core::typed_call!(
+                        crate::cell_refs::FAMILY,
+                        0x004a_0c90,
+                        crate::cell_refs::bgsdecalmanager::fn_004a0c90(
+                            e,
+                            crate::word_as(matrix),
+                            crate::word_as(angle)
+                        )
+                    );
                     typed_call!(
                         crate::cell_refs::FAMILY,
                         0x0043_fa80,
@@ -2880,7 +2968,8 @@ pub fn script_test_local_map(e: &mut Engine, a: ScriptArgs) -> bool {
         let word = e.mem.u32(source + 4 * i);
         e.mem.set_u32(position + 4 * i, word);
     }
-    let raised = to_float(f64::from(e.mem.f32(position + 8)) + e.global::<f64>(DOUBLE_TEN));
+    let raised =
+        (x87_step(f64::from(e.mem.f32(position + 8))) + e.global::<f64>(DOUBLE_TEN)).single();
     e.mem.set_f32(position + 8, raised);
 
     let grid = grids_to_load(e) as i32;
@@ -2984,7 +3073,7 @@ pub fn script_test_local_map(e: &mut Engine, a: ScriptArgs) -> bool {
             crate::word_as(marker_centre)
         )
     );
-    let unit = to_float(f64::from(LOCAL_MAP_TILE_SIZE) / e.global::<f64>(DOUBLE_4096));
+    let unit = (x87_step(f64::from(LOCAL_MAP_TILE_SIZE)) / e.global::<f64>(DOUBLE_4096)).single();
     for i in 0..2 {
         let scaled = to_float(f64::from(e.mem.f32(offset + 4 * i)) * f64::from(unit));
         e.mem.set_f32(offset + 4 * i, scaled);
@@ -3051,8 +3140,16 @@ pub fn script_test_local_map(e: &mut Engine, a: ScriptArgs) -> bool {
             0x0043_0830,
             crate::extra_data::objects::angles_of(e, crate::word_as(player))
         );
-        let angle = to_float(f64::from(e.mem.f32(data + 8)) + north);
-        e.call(NI_MATRIX_FROM_Z_ANGLE, &args![matrix, angle]);
+        let angle = (x87_step(f64::from(e.mem.f32(data + 8))) + north).single();
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_0c90,
+            crate::cell_refs::bgsdecalmanager::fn_004a0c90(
+                e,
+                crate::word_as(matrix),
+                crate::word_as(angle)
+            )
+        );
         typed_call!(
             crate::cell_refs::FAMILY,
             0x0043_fa80,
@@ -3091,9 +3188,19 @@ pub fn script_test_code(e: &mut Engine, a: ScriptArgs) -> bool {
         let size = outputs.addr() + 4;
         e.mem.set_f32(outputs.addr(), 0.0);
         e.mem.set_f32(size, 0.0);
-        e.call(LOADED_AREA_TEXTURE_BYTES, &args![outputs, size, 1u32, 0u32]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004a_8bb0,
+            crate::forms::run_004a8b00::fn_004a8bb0(
+                e,
+                crate::word_as(outputs),
+                crate::word_as(size),
+                crate::word_as(1u32),
+                crate::word_as(0u32)
+            )
+        );
         let bytes = e.mem.f32(size);
-        let megabytes = to_float(f64::from(bytes) / e.global::<f64>(DOUBLE_MEGABYTE));
+        let megabytes = (x87_step(f64::from(bytes)) / e.global::<f64>(DOUBLE_MEGABYTE)).single();
         e.mem.set_f32(size, megabytes);
         console_print(e, &args![MSG_LOADED_AREA_MEGABYTES, f64::from(megabytes)]);
     });
@@ -3132,7 +3239,11 @@ pub fn script_toggle_collision_function(e: &mut Engine, a: ScriptArgs) -> bool {
         engine_core::typed_call!(crate::pathing::FAMILY, 0x0069_3ef0, crate::pathing::navmesh_loadsave::info_flag_10(e, crate::word_as(a.this_obj), crate::word_as(u32::from(now_set))); words a.this_obj, u32::from(now_set));
         if echo_enabled(e) {
             let state = on_off(!now_set);
-            let name = e.call(REFR_GET_NAME_TEXT, &args![a.this_obj]).u32();
+            let name = engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0055_d520,
+                crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(a.this_obj))
+            );
             console_print(e, &args![MSG_REF_COLLISION, name, state]);
         }
     } else {
@@ -3242,7 +3353,11 @@ pub fn script_set_target_refraction(e: &mut Engine, a: ScriptArgs) -> bool {
         }
     }
     if echo_enabled(e) {
-        let name = e.call(REFR_GET_NAME_TEXT, &args![this_obj]).u32();
+        let name = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_d520,
+            crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(this_obj))
+        );
         console_print(e, &args![MSG_REFRACTION_SET, name, f64::from(power)]);
     }
     true
@@ -3288,7 +3403,11 @@ pub fn script_set_target_refraction_fire(e: &mut Engine, a: ScriptArgs) -> bool 
                 )
             );
             if echo_enabled(e) {
-                let name = e.call(REFR_GET_NAME_TEXT, &args![a.this_obj]).u32();
+                let name = engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0055_d520,
+                    crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(a.this_obj))
+                );
                 console_print(
                     e,
                     &args![MSG_REFRACTION_FIRE_SET, name, f64::from(power), period],
@@ -3347,7 +3466,7 @@ pub fn script_set_target_falloff(e: &mut Engine, a: ScriptArgs) -> bool {
             );
             if is_angle {
                 let factor = e.global::<f64>(DOUBLE_DEGREES_TO_RADIANS);
-                let radians = to_float(f64::from(result) * factor);
+                let radians = (x87_step(f64::from(result)) * factor).single();
                 result = engine_core::typed_call!(
                     crate::dispatch::FAMILY,
                     0x005b_9e80,
@@ -3411,7 +3530,16 @@ pub fn script_set_vel_function(e: &mut Engine, a: ScriptArgs) -> bool {
             let target = e
                 .vcall(a.this_obj.addr(), REFR_GET_TARGET_SLOT, &args![])
                 .u32();
-            e.call(ADD_VELOCITY, &args![target, vector, 1u32]);
+            engine_core::typed_call!(
+                crate::env::FAMILY,
+                0x0062_b8d0,
+                crate::env::velocity::change_linear(
+                    e,
+                    crate::word_as(target),
+                    crate::word_as(vector),
+                    true
+                )
+            );
         });
     }
     true
@@ -3530,7 +3658,11 @@ pub fn show_reference_graph(e: &mut Engine, a: ScriptArgs) -> bool {
         add_splatter_scene(e, window);
         return true;
     }
-    let name = e.call(REFR_GET_NAME_TEXT, &args![a.this_obj]).u32();
+    let name = engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0055_d520,
+        crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(a.this_obj))
+    );
     let player = e.global::<u32>(PLAYER);
     if a.this_obj.addr() == player {
         let window = new_scene_graph_window(e, |e| {
@@ -3623,7 +3755,15 @@ pub fn show_world_graph(e: &mut Engine, a: ScriptArgs) -> bool {
         let object = e
             .vcall(a.this_obj.addr(), REFR_GET_TARGET_SLOT, &args![])
             .u32();
-        e.call(SCENE_GRAPH_WINDOW_FILL, &args![window, object]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004d_65a0,
+            crate::forms::run_004d61b0::fn_004d65a0(
+                e,
+                crate::word_as(window),
+                crate::word_as(object)
+            )
+        );
     }
     add_interface_scenes(e, window, TITLE_RENDERED_MENU_3D);
     add_splatter_scene(e, window);
@@ -4103,7 +4243,7 @@ pub fn create_marker(e: &mut Engine, a: ScriptArgs) -> bool {
                 e.with_stack(36, |e, rotation| {
                     typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, rotation));
                     let angle = e.global::<f32>(FLOAT_HALF_PI);
-                    e.call(NI_MATRIX_FROM_Z_ANGLE, &args![rotation, angle]);
+                    engine_core::typed_call!(crate::cell_refs::FAMILY, 0x004a_0c90, crate::cell_refs::bgsdecalmanager::fn_004a0c90(e, crate::word_as(rotation), crate::word_as(angle)));
                     e.with_stack(36, |e, product| {
                         let result = e
                             .call(NI_MATRIX_MULTIPLY, &args![matrix, product, rotation])
@@ -4332,7 +4472,7 @@ pub fn sine_or_inverse(e: &mut Engine, a: ScriptArgs) -> bool {
             0x004b_5510,
             crate::scene::unplaced_a_004::asinf_outer(e, crate::word_as(value))
         ));
-        let degrees = result * e.global::<f64>(RADIANS_TO_DEGREES);
+        let degrees = (x87_step(result) * e.global::<f64>(RADIANS_TO_DEGREES)).value();
         e.mem.set_f64(a.result.addr(), degrees);
     } else {
         let radians = to_radians(e, value);
@@ -4355,7 +4495,7 @@ pub fn cosine_or_inverse(e: &mut Engine, a: ScriptArgs) -> bool {
             0x005d_c270,
             crate::dispatch::forward::tesscriptfunctions_forward_3(e, crate::word_as(value))
         ) as f64;
-        let degrees = result * e.global::<f64>(RADIANS_TO_DEGREES);
+        let degrees = (x87_step(result) * e.global::<f64>(RADIANS_TO_DEGREES)).value();
         e.mem.set_f64(a.result.addr(), degrees);
     } else {
         let radians = to_radians(e, value);
@@ -4377,7 +4517,7 @@ pub fn tangent_or_inverse(e: &mut Engine, a: ScriptArgs) -> bool {
             0x005d_c330,
             crate::dispatch::forward::tesscriptfunctions_forward_4(e, crate::word_as(value))
         ) as f64;
-        let degrees = result * e.global::<f64>(RADIANS_TO_DEGREES);
+        let degrees = (x87_step(result) * e.global::<f64>(RADIANS_TO_DEGREES)).value();
         e.mem.set_f64(a.result.addr(), degrees);
     } else {
         let radians = to_radians(e, value);
@@ -4410,7 +4550,8 @@ pub fn logarithm(e: &mut Engine, a: ScriptArgs) -> bool {
             0x005d_c440,
             crate::scripts::operations::tesscriptfunctions_query(e, crate::word_as(base))
         ) as f64;
-        e.mem.set_f64(a.result.addr(), numerator / denominator);
+        e.mem
+            .set_f64(a.result.addr(), (x87_step(numerator) / denominator).value());
     }
     true
 }
@@ -4481,7 +4622,7 @@ pub fn script_set_minimal_use_function(e: &mut Engine, a: ScriptArgs) -> bool {
             let door = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, a.this_obj));
             engine_core::typed_call!(crate::forms::FAMILY, 0x0051_8030, crate::forms::methods::tesobjectdoor_clear_offset(e, crate::word_as(door), crate::word_as((flag != 0) as u32)); words door, (flag != 0) as u32);
             let player = e.global::<u32>(QUERY_PLAYER);
-            e.call(QUERY_CHECK_QUEST_TARGET_UPDATE, &args![player, player]);
+            engine_core::typed_call!(crate::ai::FAMILY, 0x0095_2c30, crate::ai::player_character_p2::player_character_check_for_quest_target_update(e, crate::word_as(player), crate::word_as(player)));
             return true;
         }
     }
@@ -4546,8 +4687,17 @@ pub fn script_show_quest_stages_function(e: &mut Engine, a: ScriptArgs) -> bool 
                     crate::word_as(buffer)
                 )
             );
-            if e.call(QUERY_PLUS_4, &args![stage]).u32() != 0 {
-                let items = e.call(QUERY_PLUS_4, &args![stage]).u32();
+            if engine_core::typed_call!(
+                engine_core::typed::shared::FAMILY,
+                0x0071_7e50,
+                engine_core::typed::shared::address_plus_4(e, stage)
+            ) != 0
+            {
+                let items = engine_core::typed_call!(
+                    engine_core::typed::shared::FAMILY,
+                    0x0071_7e50,
+                    engine_core::typed::shared::address_plus_4(e, stage)
+                );
                 if typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, items)) != 0 {
                     engine_core::typed_call!(
                         crate::magic::FAMILY,
@@ -4558,7 +4708,11 @@ pub fn script_show_quest_stages_function(e: &mut Engine, a: ScriptArgs) -> bool 
                             crate::word_as(TEXT_OPEN_PAREN)
                         )
                     );
-                    let mut item_node = e.call(QUERY_PLUS_4, &args![stage]).u32();
+                    let mut item_node = engine_core::typed_call!(
+                        engine_core::typed::shared::FAMILY,
+                        0x0071_7e50,
+                        engine_core::typed::shared::address_plus_4(e, stage)
+                    );
                     while item_node != 0 {
                         let cell =
                             typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, item_node));
@@ -4749,7 +4903,11 @@ pub fn mark_matching_references(e: &mut Engine, a: ScriptArgs) -> bool {
     if a.this_obj.is_null() {
         return true;
     }
-    let list = e.call(QUERY_PLUS_4, &args![REFERENCE_LIST_OWNER]).u32();
+    let list = engine_core::typed_call!(
+        engine_core::typed::shared::FAMILY,
+        0x0071_7e50,
+        engine_core::typed::shared::address_plus_4(e, REFERENCE_LIST_OWNER)
+    );
     let mut index = typed_call!(crate::process::FAMILY,0x005d_e0f0,crate::process::array::level_head(e,Ptr::new(list),0u32); inline);
     while index
         < engine_core::typed_call!(
@@ -4773,7 +4931,11 @@ pub fn mark_matching_references(e: &mut Engine, a: ScriptArgs) -> bool {
 pub fn visit_matching_references(e: &mut Engine, _a: ScriptArgs) -> bool {
     let mut index = 0u32;
     loop {
-        let list = e.call(QUERY_PLUS_4, &args![REFERENCE_LIST_OWNER]).u32();
+        let list = engine_core::typed_call!(
+            engine_core::typed::shared::FAMILY,
+            0x0071_7e50,
+            engine_core::typed::shared::address_plus_4(e, REFERENCE_LIST_OWNER)
+        );
         if index
             >= engine_core::typed_call!(
                 crate::process::FAMILY,
@@ -4783,7 +4945,11 @@ pub fn visit_matching_references(e: &mut Engine, _a: ScriptArgs) -> bool {
         {
             break;
         }
-        let list = e.call(QUERY_PLUS_4, &args![REFERENCE_LIST_OWNER]).u32();
+        let list = engine_core::typed_call!(
+            engine_core::typed::shared::FAMILY,
+            0x0071_7e50,
+            engine_core::typed::shared::address_plus_4(e, REFERENCE_LIST_OWNER)
+        );
         let query_reference = engine_core::typed_call!(
             crate::dispatch::FAMILY,
             0x0096_8670,
@@ -4927,7 +5093,7 @@ pub fn script_add_item_to_leveled_list_function(e: &mut Engine, a: ScriptArgs) -
         return false;
     };
     if list != 0 && item != 0 && second_number != 0 {
-        let weight = to_float(f32::from_bits(percent) as f64 / e.global::<f64>(HUNDRED));
+        let weight = (x87_step(f32::from_bits(percent) as f64) / e.global::<f64>(HUNDRED)).single();
         let memory = engine_core::typed_call!(
             crate::crt::FAMILY,
             0x0040_1000,
@@ -5088,7 +5254,8 @@ pub fn quarter_count(e: &mut Engine, a: ScriptArgs) -> bool {
         e.mem.set_f64(a.result.addr(), 0.0);
         for level in 0..4 {
             let quarter = e.global::<f64>(QUARTER);
-            let threshold = limit as f64 * ((level + 1) as f64 * quarter);
+            let threshold =
+                (x87_step(limit as f64) * (x87_step((level + 1) as f64) * quarter)).value();
             if threshold <= value as f64 {
                 e.mem.set_f64(a.result.addr(), (level + 1) as f64);
             }
@@ -5118,7 +5285,7 @@ pub fn set_quarter_level(e: &mut Engine, a: ScriptArgs) -> bool {
         let entry = e.mem.u32(cell);
         e.mem.set_u16(entry + 8, u16::try_from(level).unwrap());
         let quarter = e.global::<f64>(QUARTER);
-        let scaled = (level as f64 * quarter) * limit as f64;
+        let scaled = ((x87_step(level as f64) * quarter) * limit as f64).value();
         let value = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
             crate::crt::FAMILY,
             0x00ec_62c0,
@@ -5235,7 +5402,12 @@ pub fn script_get_dlc_count_function(e: &mut Engine, a: ScriptArgs) -> bool {
     )
     .addr();
     let count = if list != 0 {
-        e.call(LIST_COUNT_NON_NULL, &args![list]).u32() as f64
+        engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x005a_e380,
+            crate::ai::vats::vats_get_count(e, crate::word_as(list))
+        ))
+        .u32() as f64
     } else {
         0.0
     };

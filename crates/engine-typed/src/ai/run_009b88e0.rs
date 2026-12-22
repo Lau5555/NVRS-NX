@@ -22,7 +22,6 @@ use engine_core::{args, typed_call, Engine};
 const IMPACT_ALLOWED: u32 = 0x009c_2c80;
 const PROJECTILE_ADD_IMPACT: u32 = 0x009b_f5a0;
 const PROJECTILE_HOLDER: u32 = 0x011f_2250;
-const HOLDER_SET_SECOND: u32 = 0x009c_8c40;
 const STATE_1_UPDATE: u32 = 0x009b_c8f0;
 const STATE_2_UPDATE: u32 = 0x009b_8c90;
 const STATE_3_UPDATE: u32 = 0x009b_90b0;
@@ -297,7 +296,15 @@ pub fn process_impacts(e: &mut Engine, this: Ptr) -> bool {
             leaf::word_at_20(e, PROJECTILE_HOLDER)
         ) == this.addr()
         {
-            e.call(HOLDER_SET_SECOND, &args![PROJECTILE_HOLDER, 0u32]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x009c_8c40,
+                crate::ai::vats::fn_009c8c40(
+                    e,
+                    crate::word_as(PROJECTILE_HOLDER),
+                    crate::word_as(0u32)
+                )
+            );
         }
         let update = match e.mem.u32(this.addr() + STATE).wrapping_sub(1) {
             0 => Some(STATE_1_UPDATE),
@@ -324,12 +331,6 @@ const TWO_FLOAT: u32 = 0x0101_62c0;
 const POINT_SUBTRACT: u32 = 0x0043_9ef0;
 const SETTING_BOUNCE: u32 = 0x011c_e1dc;
 const SETTING_IMPALE: u32 = 0x011c_e1e8;
-/// `TESHavokUtilities::AddVelocity` (`0062b8d0`, Xbox PDB) and `0062ba80` (unnamed, the
-/// same unit): `cdecl`, three words.
-const ADD_VELOCITY: u32 = 0x0062_b8d0;
-const ADD_ANGULAR_VELOCITY: u32 = 0x0062_ba80;
-/// `00631070` (unnamed, `teswaterlistener`): `cdecl`, one float; a float in `ST0`.
-const FLOAT_SQUARE_ROOT: u32 = 0x0063_1070;
 /// `Projectile` limb-cut state (`cut_limb`): the function-local `static float` at
 /// `0x011f2018` and its guard bit (bit 0 of `0x011f201c`).
 const STATIC_FLOAT: u32 = 0x011f_2018;
@@ -354,34 +355,16 @@ const HALF: u32 = 0x0101_6248;
 /// `index` (`RET 4`).
 /// The table of limb node names (`0x01196d6c`, one word per part).
 const LIMB_NAMES: u32 = 0x0119_6d6c;
-/// `NiObject::Clone` (`00a5d2c0`, Xbox PDB): `thiscall`, one word (`RET 4`).
-const ATTACH_TO_SKELETON: u32 = 0x004a_de40;
 /// The identity rotation (`0x011a9448`) and the pivot point (`0x011a9478`) the code uses.
 const IDENTITY_ROTATION: u32 = 0x011a_9448;
 const PIVOT_POINT: u32 = 0x011a_9478;
-/// `TESObjectREFR::SetLocationOnReference` (`00575830`, Xbox PDB, `RET 4`) and
-/// `Projectile::Sync3DWithReference` (`009bf470`, Xbox PDB, `RET 8`).
-const SET_LOCATION_ON_REFERENCE: u32 = 0x0057_5830;
 /// `0062c250` (unnamed, `teshavokutilities`): `thiscall`, two words (`RET 8`): an out
 /// transform and another; the product.
 const TRANSFORM_MULTIPLY: u32 = 0x0062_c250;
-/// `00a5b950` (unnamed, `niobjectnet`): `thiscall`, one word (`RET 4`).
-/// The ray-cast helpers (see `run_009b36f0`): input constructor `004a3c20`, no-op
-/// constructor `006815c0`, rotation `004a0c90`, `MobileObject::GetLooking` `00931d70`,
-/// `NiMatrix3::MakeXRotation` `00524ac0`, `NiMatrix3::operator*` `0043f8d0`, column
-/// `00439f50`, normalize `004a0c10`, the ray's start `004a3da0`, end `007f68a0`, filter
-/// `004a3f70`, collector `004a3fb0`, `hkpAllRayHitCollector` `004a3a70` / `004a3bc0`.
-const RAY_CONSTRUCT: u32 = 0x004a_3c20;
-const MATRIX_ROTATION: u32 = 0x004a_0c90;
 const MATRIX_MULTIPLY: u32 = 0x0043_f8d0;
-const RAY_SET_START: u32 = 0x004a_3da0;
-/// `004b4f00` (unnamed): `thiscall`; the body's transform; `00632b40` (`RET 4`) copies it
-/// into a 0x40-byte local; `hkRotation::renormalize` (`00cb2fc0`, engine map).
-const TRANSFORM_FROM: u32 = 0x0063_2b40;
 
 /// `00553fc0` (unnamed): `cdecl` (vector, point); `0062aea0` (unnamed): `thiscall`,
 /// normalizes the vector.
-const VECTOR_NORMALIZE: u32 = 0x0062_aea0;
 const CONTROLLER_FILTER: u32 = 0x0070_c440;
 const DEBUG_TIME_SETTING: u32 = 0x011f_210c;
 const TES: u32 = 0x011d_ea10;
@@ -496,7 +479,15 @@ fn aim(e: &mut Engine, this: Ptr, locals: [u32; 5]) {
     e.mem.write(position, &words);
     typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, matrix));
     let facing = e.vcall(p, 0x2bc, &args![0u32]).f64();
-    e.call(MATRIX_ROTATION, &args![matrix, x87_store32(facing)]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_0c90,
+        crate::cell_refs::bgsdecalmanager::fn_004a0c90(
+            e,
+            crate::word_as(matrix),
+            crate::word_as(x87_store32(facing))
+        )
+    );
     typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, looking));
     let look = typed_call!(
         super::FAMILY,
@@ -637,7 +628,7 @@ fn reflect_velocity(e: &mut Engine, this: Ptr, node: u32, impact: u32) {
                 crate::word_as(x87_quiet_bits(factor))
             )
         );
-        e.call(ADD_VELOCITY, &args![node, velocity, 1u32]);
+        engine_core::typed_call!(crate::env::FAMILY, 0x0062_b8d0, crate::env::velocity::change_linear(e,crate::word_as(node),crate::word_as(velocity),true));
     });
 }
 
@@ -660,7 +651,15 @@ pub fn bounce(e: &mut Engine, this: Ptr) -> bool {
         leaf::word_at_20(e, PROJECTILE_HOLDER)
     ) == p
     {
-        e.call(HOLDER_SET_SECOND, &args![PROJECTILE_HOLDER, 0u32]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x009c_8c40,
+            crate::ai::vats::fn_009c8c40(
+                e,
+                crate::word_as(PROJECTILE_HOLDER),
+                crate::word_as(0u32)
+            )
+        );
     }
     let node = e.vcall(p, 0x1d0, &[]).u32();
     let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, p + 0x88));
@@ -818,7 +817,7 @@ pub fn bounce(e: &mut Engine, this: Ptr) -> bool {
                 crate::animation::bone::abs_of(e, crate::word_as(y))
             ));
             let z = x87_quiet_bits(e.mem.u32(local + 8));
-            let water = e.call(FLOAT_SQUARE_ROOT, &args![z]).f64();
+            let water = engine_core::typed_call!(crate::env::FAMILY, 0x0063_1070, crate::env::water::water_sign(e, crate::word_as(z)); registers z).f64();
             e.mem.set_u32(local + 8, x87_store32(x87_mul(water, again)));
         }
         e.mem.set_u32(local + 4, 0.0f32.to_bits());
@@ -859,7 +858,7 @@ pub fn bounce(e: &mut Engine, this: Ptr) -> bool {
             0x0043_9180,
             crate::pathing::point::scale_by(e, crate::word_as(spin), crate::word_as(factor))
         );
-        e.call(ADD_ANGULAR_VELOCITY, &args![node, spin, 1u32]);
+        engine_core::typed_call!(crate::env::FAMILY, 0x0062_ba80, crate::env::velocity::change_angular(e,crate::word_as(node),crate::word_as(spin),true));
     });
     true
 }
@@ -1052,7 +1051,7 @@ fn cut_limb_body(e: &mut Engine, this: Ptr, in_vats: bool) -> CutEnd {
             while index < u32::from(typed_call!(crate::dispatch::FAMILY, 0x0043_b480, crate::dispatch::scene::child_count(e, crate::word_as(skin)))) {
                 let child = typed_call!(crate::dispatch::FAMILY, 0x0043_b4a0, crate::dispatch::scene::child(e, crate::word_as(skin), crate::word_as(index))).addr();
                 if child != 0 && u8::from(typed_call!(crate::animation::FAMILY, 0x0049_10d0, crate::animation::anim_object::find_skinned_node(e, crate::word_as(child)))) != 0 {
-                    e.call(ATTACH_TO_SKELETON, &args![skin, child, skin, 0u32]);
+                    engine_core::typed_call!(crate::cell_refs::FAMILY, 0x004a_de40, crate::cell_refs::biped_anim::biped_anim_attach_to_skeleton(e, crate::word_as(skin), crate::word_as(child), crate::word_as(skin), crate::word_as(0u32)));
                 }
                 index = index.wrapping_add(1);
             }
@@ -1073,7 +1072,7 @@ fn cut_limb_body(e: &mut Engine, this: Ptr, in_vats: bool) -> CutEnd {
             let words = e.mem.bytes(transform, 0x34);
             e.mem.write(placed, &words);
             if !in_vats {
-                e.call(SET_LOCATION_ON_REFERENCE, &args![this, impact + 0x4]);
+                engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0057_5830, crate::cell_refs::object_refr_p4::tes_object_refr_set_location_on_reference(e, crate::word_as(this), crate::word_as(impact + 0x4)));
             }
             typed_call!(super::FAMILY, 0x009b_f470, super::projectile::projectile_sync_3d_with_reference(e, crate::word_as(this), 0u8, 0u8));
             typed_call!(crate::game_update::FAMILY, 0x0043_d410, crate::game_update::frame::update_data_new(e, crate::word_as(at(0xe0)), crate::word_as(0.0f32.to_bits()), 0u8, 0u8));
@@ -1127,7 +1126,7 @@ fn cut_limb_body(e: &mut Engine, this: Ptr, in_vats: bool) -> CutEnd {
                 let group = typed_call!(crate::cell_refs::FAMILY, 0x004a_3a20, crate::cell_refs::methods::bgsdecalmanager_get_shift(e, crate::word_as(word)));
                 typed_call!(crate::havok::FAMILY, 0x00c6_a3d0, crate::havok::display_streams::set_request_word(e, crate::word_as(limb), crate::word_as(group), crate::word_as(1u32), crate::word_as(1u32)));
                 if !in_vats {
-                    e.call(SET_LOCATION_ON_REFERENCE, &args![this, impact + 0x4]);
+                    engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0057_5830, crate::cell_refs::object_refr_p4::tes_object_refr_set_location_on_reference(e, crate::word_as(this), crate::word_as(impact + 0x4)));
                     let vector = at(0xcc0);
                     typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, vector));
                     typed_call!(crate::dispatch::FAMILY, 0x004a_3e00, crate::dispatch::math::havok_vector(e, crate::word_as(vector), crate::word_as(impact + 0x4)));
@@ -1141,7 +1140,7 @@ fn cut_limb_body(e: &mut Engine, this: Ptr, in_vats: bool) -> CutEnd {
             }
         } else {
             if !in_vats {
-                e.call(SET_LOCATION_ON_REFERENCE, &args![this, impact + 0x4]);
+                engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0057_5830, crate::cell_refs::object_refr_p4::tes_object_refr_set_location_on_reference(e, crate::word_as(this), crate::word_as(impact + 0x4)));
             }
             typed_call!(super::FAMILY, 0x009b_f470, super::projectile::projectile_sync_3d_with_reference(e, crate::word_as(this), 0u8, 0u8));
             typed_call!(crate::scripts::FAMILY, 0x005d_e0a0, crate::scripts::methods::tesscriptfunctions_clear_offset_2(e, crate::word_as(this), 4u32, 1u8); words this, 4u32, 1u32);
@@ -1157,14 +1156,14 @@ fn cut_limb_body(e: &mut Engine, this: Ptr, in_vats: bool) -> CutEnd {
             let direction = engine_core::typed_call!(super::FAMILY, 0x009b_7010, super::combat_groups::hitdata_initialize_count(e, crate::word_as(this), crate::word_as(at(0xce8)))).addr();
             let scaled = typed_call!(crate::dispatch::FAMILY, 0x0045_bb20, crate::dispatch::math::times(e, crate::word_as(direction), crate::word_as(at(0xcdc)), crate::word_as(speed))).addr();
             typed_call!(crate::dispatch::FAMILY, 0x0053_d280, crate::dispatch::math::divided(e, crate::word_as(scaled), crate::word_as(at(0xcd0)), crate::word_as(two)));
-            e.call(ADD_VELOCITY, &args![children, at(0xcd0), 1u32]);
+            engine_core::typed_call!(crate::env::FAMILY, 0x0062_b8d0, crate::env::velocity::change_linear(e,crate::word_as(children),crate::word_as(at(0xcd0)),true));
             if typed_call!(
                 leaf::FAMILY,
                 0x007a_f430,
                 leaf::word_at_20(e, PROJECTILE_HOLDER)
             ) == p
             {
-                e.call(HOLDER_SET_SECOND, &args![PROJECTILE_HOLDER, 0u32]);
+                engine_core::typed_call!(crate::ai::FAMILY, 0x009c_8c40, crate::ai::vats::fn_009c8c40(e, crate::word_as(PROJECTILE_HOLDER), crate::word_as(0u32)));
             }
         }
         typed_call!(crate::cell_refs::FAMILY, 0x004a_d270, crate::cell_refs::operations::ni_cloning_process_destructor(e, crate::word_as(cloning)));
@@ -1196,7 +1195,11 @@ fn hinge_and_test(
     let ray = at(0x250);
     let position = at(0x25c);
     let direction = at(0x268);
-    e.call(RAY_CONSTRUCT, &args![ray]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3c20,
+        crate::cell_refs::decal_picks::fn_004a3c20(e, crate::word_as(ray))
+    );
     aim(
         e,
         this,
@@ -1217,7 +1220,11 @@ fn hinge_and_test(
     let start = e
         .call(POINT_SUBTRACT, &args![position, at(0x2ec), down])
         .u32();
-    e.call(RAY_SET_START, &args![ray, start]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3da0,
+        crate::cell_refs::decal_picks::fn_004a3da0(e, crate::word_as(ray), crate::word_as(start))
+    );
     let ahead = x87_quiet_bits(e.mem.u32(RANGE_1024));
     let end = typed_call!(
         crate::dispatch::FAMILY,
@@ -1365,7 +1372,11 @@ fn hinge_and_test(
         crate::scene::unplaced_a_004::motion_member_at_10(e, crate::word_as(converted))
     )
     .addr();
-    e.call(TRANSFORM_FROM, &args![hit_frame, transform]);
+    engine_core::typed_call!(
+        crate::env::FAMILY,
+        0x0063_2b40,
+        crate::env::view::copy_transform(e, crate::word_as(hit_frame), crate::word_as(transform))
+    );
     let converted = typed_call!(
         crate::dispatch::FAMILY,
         0x004a_e750,
@@ -1377,7 +1388,11 @@ fn hinge_and_test(
         crate::scene::unplaced_a_004::motion_member_at_10(e, crate::word_as(converted))
     )
     .addr();
-    e.call(TRANSFORM_FROM, &args![own_frame, transform]);
+    engine_core::typed_call!(
+        crate::env::FAMILY,
+        0x0063_2b40,
+        crate::env::view::copy_transform(e, crate::word_as(own_frame), crate::word_as(transform))
+    );
     let rotation = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, hit_frame));
     engine_core::typed_call!(
         crate::havok::FAMILY,
@@ -1419,7 +1434,11 @@ fn hinge_and_test(
             crate::word_as(column)
         )
     );
-    e.call(VECTOR_NORMALIZE, &args![axis]);
+    engine_core::typed_call!(
+        crate::env::FAMILY,
+        0x0062_aea0,
+        crate::env::vector::normalize(e, crate::word_as(axis))
+    );
     let node_transform = at(0x724);
     let own_node = e.vcall(p, 0x1d0, &[]).u32();
     let transform = typed_call!(
@@ -1525,7 +1544,11 @@ fn hinge_and_test(
     let ray = at(0x830);
     let position = at(0x83c);
     let direction = at(0x848);
-    e.call(RAY_CONSTRUCT, &args![ray]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3c20,
+        crate::cell_refs::decal_picks::fn_004a3c20(e, crate::word_as(ray))
+    );
     aim(
         e,
         this,
@@ -1565,7 +1588,15 @@ fn hinge_and_test(
             crate::word_as(filter_word)
         )
     );
-    e.call(RAY_SET_START, &args![ray, position]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3da0,
+        crate::cell_refs::decal_picks::fn_004a3da0(
+            e,
+            crate::word_as(ray),
+            crate::word_as(position)
+        )
+    );
     typed_call!(
         crate::interface::FAMILY,
         0x007f_68a0,

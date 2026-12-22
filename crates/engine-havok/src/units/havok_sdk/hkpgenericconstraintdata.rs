@@ -16,6 +16,7 @@ use crate::prelude::*;
 use crate::units::havok_sdk::hkpgskmanifoldutil::{
     add, cross, inverse_length, load_vec, mul, store_vec, sub, sum3,
 };
+use engine_core::x87::x87_step;
 
 /// The memory router (`0x00c8_5750`): its field `+0x10` is the allocator the block is freed through.
 const MEMORY_ROUTER: u32 = 0x00c8_5750;
@@ -444,26 +445,66 @@ pub fn hatch_scheme(e: &mut Engine, _this: Ptr, schema: Ptr, info: Ptr, extra: u
 /// The routine of a scheme instruction that calls into one of this unit's functions.
 fn scheme_step(code: u32) -> Option<SchemeStep> {
     let step: SchemeStep = match code {
-        6 => fn_00d50d00,
+        6 => |e, cursor, floats, schema, data, info, extra| {
+            e.inline_helper().call(
+                0x00d5_0d00,
+                &args![cursor, floats, schema, data, info, extra],
+            );
+        },
         7 => |e, cursor, floats, schema, data, info, extra| {
             e.inline_helper().call(
                 0x00d5_03c0,
                 &args![cursor, floats, schema, data, info, extra],
             );
         },
-        0xc => fn_00d50d60,
+        0xc => |e, cursor, floats, schema, data, info, extra| {
+            e.inline_helper().call(
+                0x00d5_0d60,
+                &args![cursor, floats, schema, data, info, extra],
+            );
+        },
         0xd => |e, cursor, floats, schema, data, info, extra| {
             e.inline_helper().call(
                 0x00d5_0e10,
                 &args![cursor, floats, schema, data, info, extra],
             );
         },
-        0xe => set_angular_motor_w,
-        0xf => set_linear_motor_w,
-        0x10 => set_linear_limit_w,
-        0x11 => fn_00d51170,
-        0x12 => fn_00d50ec0,
-        0x15 => set_linear_friction_w,
+        0xe => |e, cursor, floats, schema, data, info, extra| {
+            e.inline_helper().call(
+                0x00d5_1410,
+                &args![cursor, floats, schema, data, info, extra],
+            );
+        },
+        0xf => |e, cursor, floats, schema, data, info, extra| {
+            e.inline_helper().call(
+                0x00d5_1270,
+                &args![cursor, floats, schema, data, info, extra],
+            );
+        },
+        0x10 => |e, cursor, floats, schema, data, info, extra| {
+            e.inline_helper().call(
+                0x00d5_1100,
+                &args![cursor, floats, schema, data, info, extra],
+            );
+        },
+        0x11 => |e, cursor, floats, schema, data, info, extra| {
+            e.inline_helper().call(
+                0x00d5_1170,
+                &args![cursor, floats, schema, data, info, extra],
+            );
+        },
+        0x12 => |e, cursor, floats, schema, data, info, extra| {
+            e.inline_helper().call(
+                0x00d5_0ec0,
+                &args![cursor, floats, schema, data, info, extra],
+            );
+        },
+        0x15 => |e, cursor, floats, schema, data, info, extra| {
+            e.inline_helper().call(
+                0x00d5_05c0,
+                &args![cursor, floats, schema, data, info, extra],
+            );
+        },
         _ => return None,
     };
     Some(step)
@@ -672,8 +713,8 @@ pub fn fn_00d50ec0(
     if e.mem.f32(EPSILON) > squared {
         return;
     }
-    let dot = (f64::from(a[1]) * f64::from(b[1]) + f64::from(a[0]) * f64::from(b[0]))
-        + f64::from(a[2]) * f64::from(b[2]);
+    let product = |i: usize| x87_mul(f64::from(a[i]), f64::from(b[i]));
+    let dot = x87_add(x87_add(product(1), product(0)), product(2));
     let scale = inverse_length(e, squared);
     e.with_stack(0x20, |e, frame| {
         let block = frame.addr();
@@ -783,7 +824,7 @@ pub fn fn_00d51170(
         let block = frame.addr();
         copy_float(e, HALF, block + 0x1c);
         copy_words(e, slot(data_address, index, 5), block, 4);
-        let angle = fn_00d50450(e, data, index);
+        let angle = e.call(0x00d5_0450, &args![data, index]).f64();
         e.mem.set_f32(block + 0x18, angle as f32);
         let first = e.mem.u32(floats.addr());
         copy_float(e, first, block + 0x10);
@@ -793,13 +834,13 @@ pub fn fn_00d51170(
         let pi = e.mem.f64(PI);
         let two_pi = e.mem.f64(TWO_PI);
         let mut turn = f64::from(e.mem.f32(block + 0x18));
-        if turn < 0.0 && 0.0 < limit && pi < limit - turn {
-            let moved = (turn + two_pi) as f32;
+        if turn < 0.0 && 0.0 < limit && pi < (x87_step(limit) - turn).value() {
+            let moved = (x87_step(turn) + two_pi).single();
             e.mem.set_f32(block + 0x18, moved);
             turn = f64::from(moved);
         }
-        if 0.0 < turn && limit < 0.0 && pi < turn - limit {
-            let moved = (turn - two_pi) as f32;
+        if 0.0 < turn && limit < 0.0 && pi < (x87_step(turn) - limit).value() {
+            let moved = (x87_step(turn) - two_pi).single();
             e.mem.set_f32(block + 0x18, moved);
             turn = f64::from(moved);
         }
@@ -946,15 +987,15 @@ pub fn set_angular_motor_w(
             .call(ATAN2, &args![(-sum_b).to_bits(), (-sum_a).to_bits()])
             .f64();
         let pi = e.mem.f64(PI);
-        let new_angle = (angle + pi) as f32;
+        let new_angle = (x87_step(angle) + pi).single();
         e.mem.set_f32(f + 0x20, new_angle);
-        let difference = f64::from(new_angle) - f64::from(e.mem.f32(f + 0x1c));
+        let difference = (x87_step(f64::from(new_angle)) - f64::from(e.mem.f32(f + 0x1c))).value();
         let one = e.mem.f64(ONE);
         let turns = f64::from(e.mem.f32(f + 0x18));
         if e.mem.f64(MINUS_PI) > difference {
-            e.mem.set_f32(f + 0x18, (turns + one) as f32);
+            e.mem.set_f32(f + 0x18, (x87_step(turns) + one).single());
         } else if difference > pi {
-            e.mem.set_f32(f + 0x18, (turns - one) as f32);
+            e.mem.set_f32(f + 0x18, (x87_step(turns) - one).single());
         }
         e.mem.set_f32(f + 0x1c, new_angle);
         let selector_bits = e.mem.u32(record);
@@ -980,8 +1021,9 @@ pub fn set_angular_motor_w(
             let high = e.mem.u32(entry.wrapping_add(4));
             e.mem.set_u32(f + 0x40, 0);
             let two_pi = e.mem.f64(TWO_PI);
-            let total =
-                (f64::from(e.mem.f32(f + 0x18)) * two_pi + f64::from(e.mem.f32(f + 0x20))) as f32;
+            let total = (x87_step(f64::from(e.mem.f32(f + 0x18))) * two_pi
+                + f64::from(e.mem.f32(f + 0x20)))
+            .single();
             e.mem.set_u32(f + 0x3c, high);
             e.mem.set_f32(f + 0x2c, total);
             let negated = -e.mem.f32(f + 0x2c);
@@ -1705,6 +1747,32 @@ mod tests {
         assert_eq!(calls[0].args[1..], [r.info, r.extra]);
         assert_eq!(e.mem.u32(r.data + 0xb8), 1);
         assert_eq!(e.mem.u32(r.floats), r.float_values + 0x10);
+    }
+
+    #[test]
+    fn the_dot_rounds_before_cancellation() {
+        for (word, expected) in [(0x007f, 0.0_f32), (0x027f, 1.0)] {
+            let mut e = setup();
+            let log = new_log();
+            watch(&mut e, &log, BLOCK_BUILD, 8);
+            let r = rig(&mut e, &[0x12, 0], &[0.25, 0.75]);
+            put_floats(&mut e, r.data + 0x50, &[1.0, 4096.0, 4096.0, 0.0]);
+            put_floats(&mut e, r.data + 0x80, &[1.0, 4096.0, -4096.0, 0.0]);
+            // (2^24 + 1) - 2^24 loses the unit at 24 bits.
+            let saved = engine_core::x87::control_word();
+            engine_core::x87::set_control_word(word);
+            fn_00d50ec0(
+                &mut e,
+                Ptr::new(r.cursor),
+                Ptr::new(r.floats),
+                Ptr::new(r.schema),
+                Ptr::new(r.data),
+                Ptr::new(r.info),
+                r.extra,
+            );
+            engine_core::x87::set_control_word(saved);
+            assert_eq!(calls_at(&log, BLOCK_BUILD)[0].block[6], expected.to_bits());
+        }
     }
 
     #[test]

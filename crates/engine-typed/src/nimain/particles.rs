@@ -3,15 +3,13 @@
 use super::helpers::ni_new;
 use super::{geometry, geometry_data, lines};
 use engine_core::ptr::Ptr;
-use engine_core::{args, entry, typed_call, AbiFn, Engine};
+use engine_core::{entry, typed_call, AbiFn, Engine};
 
 /// `NiParticles::ms_RTTI` (the class's `NiRTTI` record).
 const NI_PARTICLES_RTTI: u32 = 0x011f_5f64;
 /// `NiParticles`'s vtable (its RTTI names `NiParticles`).
 const NI_PARTICLES_VTABLE: u32 = 0x010a_11d4;
 const NI_PARTICLES_SIZE: u32 = 0xc4;
-/// `NiGetViewerString` (`00a7d330`) and the viewer-string array's grow (`0096ad30`).
-const STRINGS_GROW: u32 = 0x0096_ad30;
 
 // Typed from 00a9b120
 pub fn construct(e: &mut Engine, this: Ptr) -> Ptr {
@@ -93,7 +91,15 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     let size = u32::from(e.mem.u16(strings.addr() + 0xa));
     if size >= u32::from(e.mem.u16(strings.addr() + 8)) {
         let step = u32::from(e.mem.u16(strings.addr() + 0xe));
-        e.call(STRINGS_GROW, &args![strings, step + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step + size)
+            )
+        );
     }
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), text);

@@ -126,7 +126,6 @@ const NI_GEOM_MORPHER_CONTROLLER_RTTI: u32 = 0x011f_3728;
 /// array's resize and `SetAt`, `sprintf` (`00ec623a`), the allocation (`00aa1070`) and `strcpy_s`
 /// (`00ec65a6`).
 const NI_GET_VIEWER_STRING_UNSIGNED: u32 = 0x00a7_d510;
-const VIEWER_STRINGS_GROW: u32 = 0x0096_ad30;
 const VIEWER_STRINGS_SET_AT: u32 = 0x0096_ae90;
 const SPRINTF: u32 = 0x00ec_623a;
 const STRCPY_S: u32 = 0x00ec_65a6;
@@ -363,11 +362,19 @@ fn is_kind_of(e: &mut Engine, object: u32, rtti: u32) -> bool {
 /// The viewer-string array append the compiler inlined with the string in the stack word
 /// `slot`: grows the array (16-bit size +0xA, capacity +8, grow-by +0xE) when full, then `SetAt`
 /// at the old size with the slot's address.
-fn add_viewer_string(e: &mut Engine, strings: u32, slot: u32) {
+pub(crate) fn add_viewer_string(e: &mut Engine, strings: u32, slot: u32) {
     let size = u32::from(e.mem.u16(strings.wrapping_add(0xa)));
     if size >= u32::from(e.mem.u16(strings.wrapping_add(8))) {
         let step = u32::from(e.mem.u16(strings.wrapping_add(0xe)));
-        e.call(VIEWER_STRINGS_GROW, &args![strings, step + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step + size)
+            )
+        );
     }
     e.call(VIEWER_STRINGS_SET_AT, &args![strings, size, slot]);
 }
@@ -376,11 +383,19 @@ fn add_viewer_string(e: &mut Engine, strings: u32, slot: u32) {
 /// size +0xA, capacity +8, used count +0xC, grow-by +0xE): grows when full; a slot at or past the
 /// (new) size makes the size one more, the used count counting a non-null string; inside it the
 /// used count follows the change between null and non-null; then the slot is set.
-fn set_at_grow(e: &mut Engine, strings: u32, string: u32) {
+pub(crate) fn set_at_grow(e: &mut Engine, strings: u32, string: u32) {
     let index = u32::from(e.mem.u16(strings.wrapping_add(0xa)));
     if index >= u32::from(e.mem.u16(strings.wrapping_add(8))) {
         let step = u32::from(e.mem.u16(strings.wrapping_add(0xe)));
-        e.call(VIEWER_STRINGS_GROW, &args![strings, step + index]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(step + index)
+            )
+        );
     }
     let used = strings.wrapping_add(0xc);
     if index >= u32::from(e.mem.u16(strings.wrapping_add(0xa))) {

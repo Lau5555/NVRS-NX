@@ -111,12 +111,8 @@ const FIND_FIRST_FILE: u32 = 0x00fd_f070;
 const FIND_NEXT_FILE: u32 = 0x00fd_f068;
 const FIND_CLOSE: u32 = 0x00fd_f064;
 const FILE_ENTRY_COMPARE: u32 = 0x0084_fbe0;
-const LIST_COUNT: u32 = 0x005a_e380;
 const SHOW_NOTICE: u32 = 0x0070_52f0;
 const SHOW_MESSAGE_BOX: u32 = 0x0070_3e80;
-const PLAYER_NAME: u32 = 0x0055_d520;
-const SKY_UPDATE: u32 = 0x0063_ac70;
-const FADER_ACTIVE: u32 = 0x0070_1450;
 const COPY_DONE_CALLBACK: u32 = 0x0085_2740;
 const DEBUG_PRINT: u32 = 0x0084_cbd0;
 const COPY_GUARD_OBJECT: u32 = 0x011d_e308;
@@ -204,11 +200,11 @@ fn show_error_box(e: &mut Engine, text: u32) {
 /// True while the fader (kinds 1 and 2) or the in-game loading menu stops a queued save.
 fn queued_save_blocked(e: &mut Engine) -> bool {
     let faders = e.global::<u32>(FADER_MANAGER);
-    if e.call(FADER_ACTIVE, &args![faders, 1u32]).bool() {
+    if engine_core::typed_call!(crate::interface::FAMILY,0x0070_1450,crate::interface::faders::opaque(e,engine_core::Ptr::new(faders),1i32); registers faders, 1u32).bool() {
         return true;
     }
     let faders = e.global::<u32>(FADER_MANAGER);
-    if e.call(FADER_ACTIVE, &args![faders, 2u32]).bool() {
+    if engine_core::typed_call!(crate::interface::FAMILY,0x0070_1450,crate::interface::faders::opaque(e,engine_core::Ptr::new(faders),2i32); registers faders, 2u32).bool() {
         return true;
     }
     typed_call!(
@@ -228,7 +224,11 @@ fn update_sky_for_save(e: &mut Engine) {
     );
     let world = e.global::<u32>(WORLD);
     let owner = typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, world));
-    e.call(SKY_UPDATE, &args![owner, seconds]);
+    typed_call!(
+        crate::sky::FAMILY,
+        0x0063_ac70,
+        crate::sky::frame::update(e, owner, seconds)
+    );
 }
 
 // Typed from 008467e0
@@ -858,7 +858,11 @@ pub fn fn_00850a90(e: &mut Engine, this: Ptr) {
 // Typed from 00850b40
 pub fn fn_00850b40(e: &mut Engine, buffer: Ptr) {
     let player = e.global::<u32>(PLAYER);
-    let player_name = e.call(PLAYER_NAME, &args![player]).u32();
+    let player_name = engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0055_d520,
+        crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(player))
+    );
     e.call(
         FORMAT,
         &args![
@@ -1028,8 +1032,26 @@ pub fn fn_00850c20(e: &mut Engine, _unused_this: Ptr) {
         crate::game_update::readers::word_8_set(e, crate::word_as(VATS))
     ) {
         // `VATS::QuitVATSPlayback(1, 0)` and `VATS::SetMode(0, 0)`.
-        e.call(0x009c_8950, &args![VATS, 1u32, 0u32]);
-        e.call(0x009c_6c30, &args![VATS, 0u32, 0u32]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x009c_8950,
+            crate::ai::vats::vats_quit_vats_playback(
+                e,
+                crate::word_as(VATS),
+                crate::word_as(1u32),
+                crate::word_as(0u32)
+            )
+        );
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x009c_6c30,
+            crate::ai::vats::vats_set_mode(
+                e,
+                crate::word_as(VATS),
+                crate::word_as(0u32),
+                crate::word_as(0u32)
+            )
+        );
     }
     // `BSTimer::SetGlobalTimeMultiplier(1.0, true)`.
     engine_core::typed_call!(
@@ -1142,7 +1164,11 @@ pub fn fn_00850d60(e: &mut Engine, _unused_this: Ptr) {
         0x004b_a8d0,
         crate::game_update::grid_cell_array::fn_004ba8d0(e, crate::word_as(grid))
     );
-    e.call(0x009c_a410, &args![VATS]);
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x009c_a410,
+        crate::ai::vats::vats_clear_command_list(e, crate::word_as(VATS))
+    );
 
     let player = e.global::<u32>(PLAYER);
     let world_space = engine_core::typed_call!(
@@ -1207,7 +1233,11 @@ pub fn fn_00850d60(e: &mut Engine, _unused_this: Ptr) {
     );
     let fade_seconds = e.mem.f32(fade);
     let faders = e.global::<u32>(FADER_MANAGER);
-    e.call(0x0070_0960, &args![faders, 1u32, fade_seconds, 1u32]);
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0070_0960,
+        crate::interface::faders::create(e, engine_core::Ptr::new(faders), 1, fade_seconds, true)
+    );
     typed_call!(
         crate::interface::FAMILY,
         0x0078_cfc0,
@@ -1682,7 +1712,12 @@ pub fn fn_00851620(e: &mut Engine, this: Ptr, entry: Ptr) {
         typed_call!(FAMILY, 0x0085_15f0, fn_008515f0(e, Ptr::new(removed), 1));
     }
     let list = e.mem.u32(this.addr());
-    let count = e.call(LIST_COUNT, &args![list]).u32();
+    let count = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x005a_e380,
+        crate::ai::vats::vats_get_count(e, crate::word_as(list))
+    ))
+    .u32();
     e.mem.set_u32(this.addr() + 0x04, count);
 }
 
@@ -1748,7 +1783,11 @@ pub fn bgssaveloadmanager_generate_save_file_name(
         let location = base.addr();
         let play_time = location + PATH_SIZE;
         let player = e.global::<u32>(PLAYER);
-        let player_name = e.call(PLAYER_NAME, &args![player]).u32();
+        let player_name = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_d520,
+            crate::cell_refs::object_refr::fn_0055d520(e, crate::word_as(player))
+        );
         typed_call!(
             FAMILY,
             0x0085_1b40,

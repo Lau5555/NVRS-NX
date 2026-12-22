@@ -36,12 +36,12 @@ use super::{tesform, FAMILY};
 use crate::scene;
 use crate::{cell_refs, crt, extra_data};
 use engine_core::typed::leaf;
+use engine_core::x87::x87_step;
 use engine_core::x87::{fistp_chop, x87_div, x87_mul, x87_quiet};
 use engine_core::{args, typed_call, Engine, Ptr};
 
 const OPERATOR_NEW: u32 = 0x0040_1000;
 const OPERATOR_DELETE: u32 = 0x0040_1030;
-const FLOATS_NEAR: u32 = 0x0040_eb10;
 /// The game's printf-style log (YUP and xNVSE may replace it).
 const MESSAGE_LOG: u32 = 0x005b_5e40;
 const EXTRA_LIST_CLEAR_A: u32 = 0x0041_aeb0;
@@ -49,7 +49,6 @@ const EXTRA_LIST_CLEAR_B: u32 = 0x0041_af50;
 const TES_CONTAINER_SIZE: u32 = 0x0c;
 const DYNAMIC_CAST: u32 = 0x00ec_43fb;
 const ATEXIT: u32 = 0x00ec_658f;
-const LIST_COUNT_ITEMS: u32 = 0x005a_e380;
 const SAVE_LOAD_GAME_GLOBAL: u32 = 0x011d_e45c;
 const SAVE_DEBUG_SWITCH: u32 = 0x011d_e4e8;
 const SOURCE_FILE_PATH: u32 = 0x0101_b210;
@@ -165,7 +164,7 @@ fn setting_float(e: &mut Engine, setting: u32) -> f32 {
 }
 
 /// The form's type, the byte at +4 (`00401170`).
-fn form_type(e: &mut Engine, form: u32) -> u32 {
+pub(crate) fn form_type(e: &mut Engine, form: u32) -> u32 {
     u32::from(e.mem.u8(form.wrapping_add(4)))
 }
 
@@ -180,7 +179,7 @@ fn is_big_endian(e: &mut Engine) -> bool {
 }
 
 /// `memcpy(to, from, n)`, the game's wrapper (`00401460`).
-fn copy_memory(e: &mut Engine, to: u32, from: u32, n: u32) {
+pub(crate) fn copy_memory(e: &mut Engine, to: u32, from: u32, n: u32) {
     typed_call!(
         crt::FAMILY,
         0x0040_1460,
@@ -199,13 +198,13 @@ pub(super) fn faction_list_head(this: u32) -> u32 {
 }
 
 /// The item of a list node.
-pub(super) fn node_item(e: &mut Engine, node: u32) -> u32 {
+pub(crate) fn node_item(e: &mut Engine, node: u32) -> u32 {
     let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
     e.mem.u32(slot)
 }
 
 /// The node after `node`.
-pub(super) fn node_next(e: &mut Engine, node: u32) -> u32 {
+pub(crate) fn node_next(e: &mut Engine, node: u32) -> u32 {
     typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node))
 }
 
@@ -855,9 +854,19 @@ pub fn compare_component(e: &mut Engine, this: u32, other: u32) -> bool {
         return true;
     }
     let my_list = faction_list_head(this);
-    let my_count = e.call(LIST_COUNT_ITEMS, &args![my_list]).u32();
+    let my_count = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x005a_e380,
+        crate::ai::vats::vats_get_count(e, crate::word_as(my_list))
+    ))
+    .u32();
     let their_list = faction_list_head(cast);
-    let their_count = e.call(LIST_COUNT_ITEMS, &args![their_list]).u32();
+    let their_count = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x005a_e380,
+        crate::ai::vats::vats_get_count(e, crate::word_as(their_list))
+    ))
+    .u32();
     if my_count != their_count {
         return true;
     }
@@ -1044,7 +1053,7 @@ fn resolve_field(
 fn setting_difference(e: &mut Engine, a: u32, b: u32) -> f32 {
     let a = setting_float(e, a);
     let b = setting_float(e, b);
-    round_to_f32(f64::from(a) - f64::from(b))
+    round_to_f32((x87_step(f64::from(a)) - f64::from(b)).value())
 }
 
 /// An `f64` rounded to the `f32` the exe stores.
@@ -1139,27 +1148,30 @@ pub fn init_item(e: &mut Engine, this: u32, form: u32) {
     let near_default = |e: &mut Engine, index: u32| -> bool {
         let karma = e.mem.f32(at(this, KARMA));
         let default = e.mem.f32(DEFAULT_ALIGNMENT_VALUES + 4 * index);
-        e.call(FLOATS_NEAR, &args![karma, default, tolerance])
-            .bool()
+        engine_core::typed_call!(
+            engine_core::typed::shared::FAMILY,
+            0x0040_eb10,
+            engine_core::typed::shared::approx_equal(e, karma, default, tolerance)
+        )
     };
     let new_karma = if near_default(e, 1) {
         let base = setting_float(e, KARMA_GOOD);
         let gap = e.mem.f32(GAP_EVIL_TO_GOOD);
-        Some(f64::from(base) - f64::from(gap) * half)
+        Some((x87_step(f64::from(base)) - x87_step(f64::from(gap)) * half).value())
     } else if near_default(e, 0) {
         let base = setting_float(e, KARMA_GOOD);
         let gap = e.mem.f32(GAP_GOOD_TO_VERY_GOOD);
-        Some(f64::from(gap) * half + f64::from(base))
+        Some((x87_step(f64::from(gap)) * half + f64::from(base)).value())
     } else if near_default(e, 2) {
         let base = setting_float(e, KARMA_EVIL);
         let gap = e.mem.f32(GAP_EVIL_TO_VERY_EVIL);
-        Some(f64::from(gap) * half + f64::from(base))
+        Some((x87_step(f64::from(gap)) * half + f64::from(base)).value())
     } else if near_default(e, 3) {
         let base = setting_float(e, KARMA_VERY_GOOD);
-        Some(f64::from(base) + hundred)
+        Some((x87_step(f64::from(base)) + hundred).value())
     } else if near_default(e, 4) {
         let base = setting_float(e, KARMA_VERY_EVIL);
-        Some(f64::from(base) - hundred)
+        Some((x87_step(f64::from(base)) - hundred).value())
     } else {
         e.call(MESSAGE_LOG, &args![TEXT_INVALID_KARMA]);
         None
@@ -1475,9 +1487,12 @@ pub fn save_size(e: &mut Engine, this: u32, flags: u32) -> u16 {
         size = size.wrapping_add(0x18);
     }
     size = size.wrapping_add(2);
-    let count = e
-        .call(LIST_COUNT_ITEMS, &args![at(this, FACTION_LIST)])
-        .u32();
+    let count = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x005a_e380,
+        crate::ai::vats::vats_get_count(e, crate::word_as(at(this, FACTION_LIST)))
+    ))
+    .u32();
     size = size.wrapping_add(low_half(count.wrapping_mul(5)));
     if save_debug_enabled(e) {
         log_save_function(

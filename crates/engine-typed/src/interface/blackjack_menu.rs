@@ -17,6 +17,7 @@
 //! exact helpers of `engine_core::x87`, each result stored where the exe stores one, and `_ftol2`
 //! stays a call.
 
+use engine_core::args;
 use engine_core::prelude::*;
 
 // Typed from 00733fd0
@@ -54,8 +55,6 @@ const MANAGER_SINGLETON: u32 = 0x011d_8a80;
 /// `255.0` (`01023cd8`) and `-5.0` (`0102caf8`), `float`s.
 const FULL_ALPHA: u32 = 0x0102_3cd8;
 const MINUS_FIVE: u32 = 0x0102_caf8;
-/// The light's three-float set (`004bc1f0`, `RET 0xc`).
-const SET_FLOATS: u32 = 0x004b_c1f0;
 const FORMAT_TEXT: u32 = 0x0040_6d00;
 /// `"Hand1_Arrow:0"`, `"Hand1_Arrow:0@#2..."` (`01070e58`, `01070e44`), `"%s %s%i"`
 /// (`01070e80`), `"%s %s"` (`01012058`) and `"%s%i"` (`01029ca8`).
@@ -373,7 +372,17 @@ pub fn fn_00739970(e: &mut Engine, this: Ptr, flag: u8) {
         zero
     };
     let geometry = e.mem.u32(this.addr() + 0xdbc);
-    e.call(SET_FLOATS, &args![geometry, zero, zero, last]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004b_c1f0,
+        crate::forms::run_004baf10::fn_004bc1f0(
+            e,
+            crate::word_as(geometry),
+            crate::word_as(zero),
+            crate::word_as(zero),
+            crate::word_as(last)
+        )
+    );
 }
 
 /// The shoe's count after a shuffle: 0x34 a deck.
@@ -1855,7 +1864,17 @@ fn set_chip_heights(e: &mut Engine, this: Ptr, heights: &[(u32, ChipHeight)]) {
         };
         let chip = e.mem.u32(base + offset);
         let zero = x87_store32(0.0);
-        e.call(SET_FLOATS, &args![chip, zero, zero, bits]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004b_c1f0,
+            crate::forms::run_004baf10::fn_004bc1f0(
+                e,
+                crate::word_as(chip),
+                crate::word_as(zero),
+                crate::word_as(zero),
+                crate::word_as(bits)
+            )
+        );
     }
 }
 
@@ -2060,7 +2079,6 @@ pub fn black_jack_menu_set_bet_chips(e: &mut Engine, this: Ptr) {
 const CAMERA_OBJECT_NAME: u32 = 0x0107_0ba0;
 const DECK_OBJECT_NAME: u32 = 0x0107_0a3c;
 const CONTROLLER_RTTI: u32 = 0x011f_36ac;
-const SEQUENCE: u32 = 0x0047_a520;
 const THREE: u32 = 0x0102_1928;
 
 /// One model's animation sequences: the model's offset, where its controller is kept,
@@ -2289,7 +2307,7 @@ pub fn black_jack_menu_prepare_3d_elements(e: &mut Engine, this: Ptr) {
                 )
                 .addr();
                 let controller = e.mem.u32(base + set.controller);
-                let sequence = e.call(SEQUENCE, &args![controller, fixed]).u32();
+                let sequence = engine_core::typed_call!(crate::forms::FAMILY, 0x0047_a520, crate::forms::bgsopencloseform::fn_0047a520(e, crate::word_as(controller), crate::word_as(fixed)));
                 e.mem.set_u32(base + offset, sequence);
                 engine_core::typed_call!(
                     crate::cell_refs::FAMILY,
@@ -3396,7 +3414,6 @@ const COLLECT_SOUND: u32 = 0x0107_0d40;
 const COLLECT_DEALER_SOUND: u32 = 0x0107_0d20;
 const WIN_SOUND: u32 = 0x0107_0cf8;
 const LOSE_SOUND: u32 = 0x0107_0ce4;
-const STRING_FORMAT: u32 = 0x0040_6f60;
 const LOSS_ICON: u32 = 0x0102_08a0;
 const GAIN_ICON: u32 = 0x0103_a830;
 const LOSS_FORMAT: u32 = 0x0101_c178;
@@ -4652,10 +4669,7 @@ fn idle_close(e: &mut Engine, this: Ptr, ebp: u32) {
             crate::game_update::readers::setting_string(e, 0x011d_3114u32)
         );
         let name = chip_name(e);
-        e.call(
-            STRING_FORMAT,
-            &args![text, LOSS_FORMAT, lost, name, second, first],
-        );
+        engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, LOSS_FORMAT, lost, name, second, first]); words text, LOSS_FORMAT, lost, name, second, first);
         let seconds = x87_quiet_bits(e.global::<u32>(MESSAGE_TIME));
         let sound = pick_up_sound(e);
         let message = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, text));
@@ -4712,10 +4726,7 @@ fn idle_close(e: &mut Engine, this: Ptr, ebp: u32) {
                 crate::game_update::readers::setting_string(e, 0x011d_3114u32)
             );
             let name = chip_name(e);
-            e.call(
-                STRING_FORMAT,
-                &args![text, GAIN_FORMAT, change, name, third, second, first],
-            );
+            engine_core::typed_call!(crate::magic::FAMILY, 0x0040_6f60, crate::magic::methods::format_string(e, &args![text, GAIN_FORMAT, change, name, third, second, first]); words text, GAIN_FORMAT, change, name, third, second, first);
             let seconds = x87_quiet_bits(e.global::<u32>(MESSAGE_TIME));
             let sound = pick_up_sound(e);
             let message = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, text));

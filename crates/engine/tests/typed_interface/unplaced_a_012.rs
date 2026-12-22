@@ -66,7 +66,6 @@ const DOOMED_DTOR_FN: u32 = 0x0360_1000;
 
 const ENTRY_FOR_INDEX: u32 = 0x004e_bbc0;
 const MEMBER_OBJECT_GETTER: u32 = 0x0071_7e50;
-const MENU_PACKER_DUMP: u32 = 0x0070_0350;
 
 const BS_FILE_CTOR: u32 = 0x00b0_0260;
 const BS_FILE_OPEN: u32 = 0x00af_f300;
@@ -321,7 +320,7 @@ fn truncated_float_at_44_calls_ftol2_across_rounding_modes() {
 
 #[test]
 fn cursor_scale_ratio_divides_asymmetric_floats_across_rounding_modes() {
-    const PAIRS: &[(f32, f64)] = &[
+    const PAIRS: &[(f32, f32)] = &[
         (1280.375, 720.125),
         (1366.25, 768.3),
         (-1920.75, 1080.7),
@@ -343,7 +342,7 @@ fn cursor_scale_ratio_divides_asymmetric_floats_across_rounding_modes() {
             ..Ret::default()
         });
         e.register_double(SCREEN_HEIGHT_FN, move |_, _| Ret {
-            st0: den,
+            st0: f64::from(den),
             ..Ret::default()
         });
         vec![]
@@ -546,19 +545,20 @@ fn foreground_mouse_settings_read_and_quiet_floats() {
 
 #[test]
 fn screen_half_extents_match_across_rounding_modes() {
-    const SAMPLES: &[f64] = &[
+    const SAMPLES: &[f32] = &[
         1280.375,
         -720.125,
         1366.7,
-        0.333_333_333_333_333_3,
+        0.333_333_34,
         -0.0,
-        f64::from_bits(0x7ff0_0000_0000_0001), // sNaN
+        f32::from_bits(0x7fc0_1234),
     ];
     let make_setup = |callee: u32| {
         move |e: &mut Engine, case: &engine_core::typed::diff::Case| {
             map_page(e, DOUBLE_TWO);
             e.mem.set_u64(DOUBLE_TWO, 2.0f64.to_bits());
-            let v = SAMPLES[case.word(0) as usize];
+            // Both getters answer a single.
+            let v = f64::from(SAMPLES[case.word(0) as usize]);
             e.register_double(callee, move |_, _| Ret {
                 st0: v,
                 ..Ret::default()
@@ -571,7 +571,7 @@ fn screen_half_extents_match_across_rounding_modes() {
         0x0071_1e20,
         unplaced_a_012::neg_half_screen_width() -> f32
     ))
-    .family(&INTERFACE)
+    .family_with_doubles(&INTERFACE)
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
     .setup(make_setup(SCREEN_WIDTH_FN))
@@ -582,7 +582,7 @@ fn screen_half_extents_match_across_rounding_modes() {
         0x0071_1e40,
         unplaced_a_012::half_screen_width() -> f32
     ))
-    .family(&INTERFACE)
+    .family_with_doubles(&INTERFACE)
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
     .setup(make_setup(SCREEN_WIDTH_FN))
@@ -593,7 +593,7 @@ fn screen_half_extents_match_across_rounding_modes() {
         0x0071_1e60,
         unplaced_a_012::neg_half_screen_height() -> f32
     ))
-    .family(&INTERFACE)
+    .family_with_doubles(&INTERFACE)
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
     .setup(make_setup(SCREEN_HEIGHT_FN))
@@ -604,7 +604,7 @@ fn screen_half_extents_match_across_rounding_modes() {
         0x0071_1e80,
         unplaced_a_012::half_screen_height() -> f32
     ))
-    .family(&INTERFACE)
+    .family_with_doubles(&INTERFACE)
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
     .setup(make_setup(SCREEN_HEIGHT_FN))
@@ -909,17 +909,25 @@ fn menu_packer_dump_forward_preserves_full_ret() {
         0x0071_7e30,
         unplaced_a_012::menu_packer_dump_forward(Ptr) -> Ret
     ))
-    .family(&INTERFACE)
+    .family_with_doubles(&INTERFACE)
+    .family(&dispatch::DISPATCH)
+    .family(&leaf::LEAVES)
+    .family(&scene::SCENE)
+    .family(&cell_refs::CELL_REFS)
     .control_words(ROUNDING_BY_THREAD)
-    .inputs(&[Input::Of(&[0])])
-    .setup(|e, _| {
-        e.register(MEMBER_OBJECT_GETTER, |_, a| ret(a[0] + 0x10));
-        e.register(MENU_PACKER_DUMP, |_, a| Ret {
+    .inputs(&[Input::Of(&[0, 1])])
+    .setup(|e, c| {
+        let this = e.mem.alloc(0x180);
+        let packer = super::packing::packer_fixture(e, c.word(0) as u16);
+        e.register_double(MEMBER_OBJECT_GETTER, move |_, a| {
+            assert_eq!(a[0], this + 0x178);
+            ret(packer)
+        });
+        e.register_double(0x0070_3c00, |_, a| Ret {
             eax: a[0] ^ 0x55aa,
             edx: 0x1234_5678,
             st0: 3.125,
         });
-        let this = e.mem.alloc(0x180);
         vec![this]
     })
     .run()

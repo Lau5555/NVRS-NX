@@ -22,6 +22,7 @@ use super::interfacemanager::*;
 #[allow(unused_imports)]
 use crate::prelude::*;
 use crate::types::BSSimpleArray;
+use engine_core::x87::x87_step;
 
 /// `004b7210`: the interface manager object (the word at `011d8a80`).
 const GET_MANAGER: u32 = 0x004b_7210;
@@ -356,7 +357,7 @@ pub fn fn_007177c0(e: &mut Engine) -> f64 {
     if e.call(0x004d_e080, &args![]).bool() {
         let value = st0(e.call(0x004d_e0e0, &args![]));
         let scale: f64 = e.global(0x0102_90c0);
-        return (value * scale) as f32 as f64;
+        return (x87_step(value) * scale).single() as f64;
     }
     let setting = if e.call(0x0070_7b40, &args![]).bool() {
         0x011d_8bfc
@@ -387,7 +388,7 @@ pub fn fn_00717820(e: &mut Engine) -> f64 {
 pub fn interface_manager_get_menu_height(e: &mut Engine) -> f32 {
     let height = e.call(0x0071_7890, &[]).i32();
     let divisor = st0(e.call(0x0071_5da0, &args![]));
-    (height as f64 / divisor) as f32
+    (x87_step(height as f64) / divisor).single()
 }
 
 // Translated from 00717890 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -702,11 +703,12 @@ pub fn interface_manager_do_wheel_move(
     arg_2: u32,
 ) -> u32 {
     let divisor = st0(e.call(0x0070_ecb0, &args![]));
-    let mut position = (e.get(this, InterfaceManagerFields::fMouseWheel) as f64 / divisor) as f32;
-    if interface_manager_is_pipboy_menu_topmost(e) {
-        let height = interface_manager_get_menu_height(e) as f64;
+    let mut position =
+        (x87_step(e.get(this, InterfaceManagerFields::fMouseWheel) as f64) / divisor).single();
+    if e.call(0x0071_7920, &args![]).bool() {
+        let height = e.call(0x0071_7860, &args![]).f32() as f64;
         let offset: f64 = e.global(0x0106_f3a8);
-        position = (position as f64 / height - offset) as f32;
+        position = (x87_step(position as f64) / height - offset).single();
     }
 
     let mut node = HANDLER_LIST;
@@ -732,7 +734,7 @@ pub fn interface_manager_do_wheel_move(
                 }
                 let start = st0(e.call(0x00a0_1440, &args![child]));
                 let width = st0(e.call(TILE_GET_VALUE, &args![child, 0xfb0u32]));
-                if (position as f64) > width + start {
+                if (position as f64) > (x87_step(width) + start).value() {
                     continue;
                 }
                 break child;
@@ -988,10 +990,7 @@ pub fn fn_007187a0(e: &mut Engine, this: Ptr<TutorialManager>, out: u32) {
             if index == TUTORIAL_MESSAGE_COUNT {
                 break;
             }
-            if e.inline_helper()
-                .call(0x0071_8840, &args![this, index])
-                .bool()
-            {
+            if e.call(0x0071_8840, &args![this, index]).bool() {
                 packed |= 1 << bit;
             }
         }
@@ -1740,7 +1739,7 @@ pub fn system_color_set_color(e: &mut Engine, this: Ptr<SystemColor>, color: Ptr
     let mut channels = [0u32; 3];
     for channel in [2u32, 1, 0] {
         let value = e.mem.f32(color.addr() + 4 * channel);
-        let scaled = (value as f64 * scale) as f32;
+        let scaled = (x87_step(value as f64) * scale).single();
         let rounded = st0(e.call(ROUND_UP_TO_MULTIPLE, &args![scaled, 1.0f32]));
         channels[channel as usize] = truncate_low_word(rounded);
     }
@@ -1769,7 +1768,7 @@ pub fn fn_00719580(e: &mut Engine, tile: Ptr) {
             let item = e.call(0x0057_cbe0, &args![children, slot]).u32();
             node = e.mem.u32(slot);
             let child = e.mem.u32(item);
-            fn_00719580(e, Ptr::new(child));
+            e.call(0x0071_9580, &args![Ptr::<()>::new(child)]);
         }
     });
 
@@ -1813,7 +1812,7 @@ pub fn fn_00719630(e: &mut Engine, this: Ptr<InterfaceManagerFields>, _unused_1:
 
     // InterfaceManager::pMenusRoot (Xbox PDB) +0x9C
     let menus_root = e.mem.u32(this.addr() + 0x9C);
-    fn_00719580(e, Ptr::new(menus_root));
+    e.call(0x0071_9580, &args![Ptr::<()>::new(menus_root)]);
     let menus_root = e.mem.u32(this.addr() + 0x9C);
     let mut node = if menus_root != 0 {
         typed_call!(
@@ -1893,7 +1892,7 @@ pub fn fn_00719790(
     let maximum: f32 = e.global(FLOAT_MAXIMUM);
     let stored: f32 = e.global(FADE_LEVEL);
     let level = clamp_float(e, stored, 0.0, maximum);
-    let inverse = (e.global::<f64>(COLOR_CHANNEL_SCALE) - level as f64) as f32;
+    let inverse = (x87_step(e.global::<f64>(COLOR_CHANNEL_SCALE)) - level as f64).single();
     let inverse = clamp_float(e, inverse, 0.0, maximum);
 
     if !tile_a.is_null() && !tile_b.is_null() {
@@ -1913,7 +1912,7 @@ pub fn fn_00719790(
                 e.mem.f32(slot.addr())
             });
             let actor_value = st0(e.call(GET_CLAMPED_ACTOR_VALUE, &args![player + 0xA4, 5u32]));
-            let limit = (actor_value + bonus as f64) as f32;
+            let limit = (x87_step(actor_value) + bonus as f64).single();
             if object != 0 && e.call(GET_TYPE_BYTE, &args![object]).u32() == EXPECTED_TYPE {
                 let count = e.call(GET_COUNT_FROM_TYPE, &args![object]).i32();
                 if (limit as f64) < count as f64 {
@@ -1938,11 +1937,11 @@ pub fn fn_00719790(
     let elapsed = now.wrapping_sub(e.global::<u32>(FADE_LAST_TIME));
     e.set_global(FADE_LAST_TIME, now);
     let current: f32 = e.global(FADE_LEVEL);
-    let step = elapsed as f64 * rate as f64;
+    let step = (x87_step(elapsed as f64) * rate as f64).value();
     let moved = if e.global::<u8>(FADE_FALLING) != 0 {
-        current as f64 - step
+        (x87_step(current as f64) - step).value()
     } else {
-        step + current as f64
+        (x87_step(step) + current as f64).value()
     };
     e.set_global(FADE_LEVEL, moved as f32);
     clamp_float_at(e, FADE_LEVEL, lower, upper);

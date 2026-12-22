@@ -98,9 +98,6 @@ pub(super) const MEMORY_DEALLOCATE: u32 = 0x00aa_4060;
 pub(super) const NI_SPRINTF: u32 = 0x00a3_05b0;
 pub(super) const NI_GET_VIEWER_STRING: u32 = 0x00a7_d330;
 
-/// `NiTArray<char*>::SetSize`-shaped grow (`0096ad30`).
-pub(super) const VIEWER_STRINGS_GROW: u32 = 0x0096_ad30;
-
 /// Shared static data constants in the executable image.
 pub(super) const ZERO_POINT: u32 = 0x011f_426c;
 pub(super) const DEFAULT_AXIS_X: u32 = 0x011a_946c;
@@ -160,9 +157,14 @@ pub(super) fn add_viewer_string(e: &mut Engine, strings: Ptr, string: u32) {
     let capacity = u32::from(e.mem.u16(base.wrapping_add(8)));
     if size >= capacity {
         let grow_by = u32::from(e.mem.u16(base.wrapping_add(0xe)));
-        e.call(
-            VIEWER_STRINGS_GROW,
-            &args![strings, grow_by.wrapping_add(size)],
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(grow_by.wrapping_add(size))
+            )
         );
     }
     e.with_stack(4, |e, value| {

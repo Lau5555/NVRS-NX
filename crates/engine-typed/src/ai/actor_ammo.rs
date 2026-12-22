@@ -63,7 +63,6 @@ const SHOULD_USE_AMMO: u32 = 0x008a_8dd0;
 /// `ItemChange::HasModEffectActive_ov2` (`004bda70`, overridable) and
 /// `TESObjectWEAP::GetFormClipRounds` (`004fe160`).
 const HAS_MOD: u32 = 0x004b_da70;
-const CLIP_ROUNDS: u32 = 0x004f_e160;
 /// The `GameSetting`s: the pain timer's delay, the get-hit effect's strength, the rumble's
 /// duration and its two motors' strength.
 const SETTING_PAIN_DELAY: u32 = 0x011d_0694;
@@ -660,10 +659,7 @@ pub fn trigger_pain(e: &mut Engine, this: Ptr, start_dialogue: u8, show_effect: 
     }
     if start_dialogue != 0 {
         let dialogue = e.mem.u32(DIALOGUE);
-        e.call(
-            0x0098_39b0,
-            &args![dialogue, actor, 0u32, 2u32, 2u32, 0u32, 0u32],
-        );
+        engine_core::typed_call!(super::FAMILY,0x0098_39b0,super::dialogue::start_line(e,crate::word_as(dialogue),crate::word_as(actor),crate::word_as(0u32),crate::word_as(2u32),crate::word_as(2u32),crate::word_as(0u32),crate::word_as(0u32)); words dialogue, actor, 0u32, 2u32, 2u32, 0u32, 0u32);
     }
 }
 
@@ -819,9 +815,16 @@ pub fn reload(e: &mut Engine, this: Ptr, weapon: u32, mode: i32, flag: u8) -> bo
         } else {
             0
         };
-        let rounds = e
-            .call(CLIP_ROUNDS, &args![weapon, u32::from(modifier)])
-            .u32();
+        let rounds = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004f_e160,
+            crate::forms::bgsprojectile::tes_object_weap_get_form_clip_rounds(
+                e,
+                crate::word_as(weapon),
+                crate::word_as(u32::from(modifier))
+            )
+        ))
+        .u32();
         if rounds != typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, change))
             && count != typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, change))
         {
@@ -884,9 +887,26 @@ pub fn reload(e: &mut Engine, this: Ptr, weapon: u32, mode: i32, flag: u8) -> bo
                 crate::forms::operations::inventorychanges_test_in_order(e, crate::word_as(weapon))
             );
         let take_rounds = !uses_ammo
-            || (e.call(CLIP_ROUNDS, &args![weapon, u32::from(flag)]).i32()) < count as i32;
+            || (engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x004f_e160,
+                crate::forms::bgsprojectile::tes_object_weap_get_form_clip_rounds(
+                    e,
+                    crate::word_as(weapon),
+                    crate::word_as(u32::from(flag))
+                )
+            )) < count as i32;
         let count = if take_rounds {
-            e.call(CLIP_ROUNDS, &args![weapon, u32::from(flag)]).u32()
+            engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x004f_e160,
+                crate::forms::bgsprojectile::tes_object_weap_get_form_clip_rounds(
+                    e,
+                    crate::word_as(weapon),
+                    crate::word_as(u32::from(flag))
+                )
+            ))
+            .u32()
         } else {
             count
         };
@@ -1029,9 +1049,15 @@ pub fn ammo_clip_percent(e: &mut Engine, this: Ptr) -> f32 {
     }
     let weapon = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, held));
     let modifier = e.call(HAS_MOD, &args![held, 2u32]).u8();
-    let rounds = e
-        .call(CLIP_ROUNDS, &args![weapon, u32::from(modifier)])
-        .i32();
+    let rounds = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004f_e160,
+        crate::forms::bgsprojectile::tes_object_weap_get_form_clip_rounds(
+            e,
+            crate::word_as(weapon),
+            crate::word_as(u32::from(modifier))
+        )
+    );
     let clip = x87_store32(f64::from(rounds));
     let count = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, change)) as i32;
     let count = x87_store32(f64::from(count));
@@ -1218,7 +1244,15 @@ pub fn use_ammo(e: &mut Engine, this: Ptr, amount: u32) -> u32 {
             );
         }
         if typed_call!(FAMILY, 0x0056_6950, movement::force_next_update(e, this)) != 0 {
-            e.call(0x008d_5cb0, &args![actor, 7u32]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x008d_5cb0,
+                crate::ai::followerbarks::follower_barks_trigger_follower_bark(
+                    e,
+                    crate::word_as(actor),
+                    crate::word_as(7u32)
+                )
+            );
         }
     }
     left

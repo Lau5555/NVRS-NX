@@ -13,6 +13,7 @@
 
 use engine_core::abi::RetVal;
 use engine_core::ptr::Ptr;
+use engine_core::x87::x87_step;
 
 use crate::native::to_float;
 use engine_core::stage_time::{self, Column, Point};
@@ -1763,7 +1764,16 @@ pub fn fn_00872570(e: &mut Engine, release: u8) -> u8 {
                 0x0070_ec90,
                 crate::multibound::getters::word_at_64(e, crate::word_as(world))
             );
-            e.call(0x004e_6620, &args![water, 1u32, 0u32]);
+            engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x004e_6620,
+                crate::cell_refs::water::fn_004e6620(
+                    e,
+                    crate::word_as(water),
+                    crate::word_as(1u32),
+                    crate::word_as(0u32)
+                )
+            );
             let world = e.mem.u32(WORLD_OBJECT);
             let water = typed_call!(
                 crate::multibound::FAMILY,
@@ -1882,7 +1892,11 @@ pub fn fn_00872940(e: &mut Engine, this: Ptr, target: u32) {
         );
     }
     if is_menu_visible(e, 0x432) {
-        e.call(0x0079_48d0, &[]);
+        engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0079_48d0,
+            crate::interface::lovetestermenu::fn_007948d0(e)
+        );
     }
 
     if typed_call!(FAMILY, 0x0087_09f0, fn_008709f0(e)) != 0 {
@@ -2396,9 +2410,10 @@ fn text_not_empty(e: &Engine, text: u32) -> bool {
 /// as floats at `position`.
 fn place_at_cell_coordinates(e: &mut Engine, position: u32, x: i32, y: i32) {
     let bias: f64 = e.global(0x0101_6968);
-    e.mem.set_f32(position, to_float(f64::from(x << 12) + bias));
     e.mem
-        .set_f32(position + 4, to_float(f64::from(y << 12) + bias));
+        .set_f32(position, (x87_step(f64::from(x << 12)) + bias).single());
+    e.mem
+        .set_f32(position + 4, (x87_step(f64::from(y << 12)) + bias).single());
     e.mem.set_f32(position + 8, 0.0);
 }
 
@@ -2708,7 +2723,16 @@ pub fn main_init_start_cell(e: &mut Engine, cell_name: u32, position: u32) {
     );
     if run {
         let world = e.mem.u32(WORLD_OBJECT);
-        e.call(0x0045_15a0, &args![world, position, 1u32]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_15a0,
+            crate::cell_refs::tes_rest::fn_004515a0(
+                e,
+                crate::word_as(world),
+                crate::word_as(position),
+                crate::word_as(1u32)
+            )
+        );
         let world = e.mem.u32(WORLD_OBJECT);
         let grid = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, world));
         typed_call!(
@@ -3815,19 +3839,14 @@ fn rendered_menu_pass_in(e: &mut Engine, this: Ptr, interface_arg: u32) {
             let object = typed_call!(crate::game_update::FAMILY, 0x0087_7720, crate::game_update::readers::controls(e, crate::word_as(this_addr)));
             let second = i32::from(typed_call!(crate::game_update::FAMILY, 0x00a2_3a50, crate::game_update::controls::mouse_state(e, crate::word_as(object), crate::word_as(0u32), 1u32))) > 0;
             let pipboy = typed_call!(crate::interface::FAMILY, 0x0070_5990, crate::interface::interface_cpp::interface_get_pipboy(e));
-            let result = e
-                .call(
-                    0x007f_8720,
-                    &args![
-                        pipboy,
-                        second as u32,
-                        first as u32,
-                        positions,
-                        positions + 4,
-                        positions + 8
-                    ],
+            let result = typed_call!(
+                crate::interface::FAMILY,
+                0x007f_8720,
+                crate::interface::pipboy::pick_screen(
+                    e, Ptr::new(pipboy), u8::from(second), u8::from(first),
+                    positions, positions + 4, positions + 8
                 )
-                .u8();
+            );
             let x = e.mem.f32(positions);
             let y = e.mem.f32(positions + 4);
             let z = e.mem.u32(positions + 8);
@@ -4776,7 +4795,11 @@ pub fn main_init_sky(e: &mut Engine) {
         let node_a = pointer_get(e, 0x011d_eb00);
         let node_b = pointer_get(e, 0x011d_eb34);
         let sky: u32 = e.global(0x011d_ea20);
-        e.call(0x0063_a630, &args![sky, node_b, node_a]);
+        typed_call!(
+            crate::sky::FAMILY,
+            0x0063_a630,
+            crate::sky::initialize::initialize(e, sky, node_b, node_a)
+        );
         let sun = pointer_get(e, 0x011d_eda4);
         let sky: u32 = e.global(0x011d_ea20);
         let sky_part = typed_call!(leaf::FAMILY, 0x0045_cd60, leaf::word_at_28(e, sky));
@@ -5133,7 +5156,15 @@ pub fn fn_00877e10(e: &mut Engine, this: Ptr<NiTArray>, index: u32, value_slot: 
     let capacity = e.get(this, NiTArray::m_usMaxSize) as u32;
     if index >= capacity {
         let grow_by = e.get(this, NiTArray::m_usGrowBy) as u32;
-        e.call(0x0096_ad30, &args![this, grow_by.wrapping_add(index)]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(this),
+                crate::word_as(grow_by.wrapping_add(index))
+            )
+        );
     }
     typed_call!(FAMILY, 0x0087_7e50, fn_00877e50(e, this, index, value_slot));
     index

@@ -82,7 +82,6 @@ const WRITE: Side = (STREAM_OUTPUT, BINARY_WRITE);
 const STRINGS_CAPACITY: u32 = 8;
 const STRINGS_COUNT: u32 = 0xa;
 const STRINGS_GROWTH: u32 = 0xe;
-const STRINGS_SET_SIZE: u32 = 0x0096_ad30;
 /// `"Num Active Primitives"`, `"Num Segments"`, `"Enabled Segment"`, `"Disabled Segment"`,
 /// `"Empty Segments"`.
 const TEXT_NUM_ACTIVE_PRIMITIVES: u32 = 0x0109_e800;
@@ -293,7 +292,15 @@ fn add_viewer_string(e: &mut Engine, strings: u32, slot: u32) {
     let index = u32::from(e.mem.u16(strings + STRINGS_COUNT));
     if index >= u32::from(e.mem.u16(strings + STRINGS_CAPACITY)) {
         let grow = u32::from(e.mem.u16(strings + STRINGS_GROWTH));
-        e.call(STRINGS_SET_SIZE, &args![strings, grow.wrapping_add(index)]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(grow.wrapping_add(index))
+            )
+        );
     }
     typed_call!(
         crate::process::FAMILY,

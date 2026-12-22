@@ -13,6 +13,7 @@
 //! translation's are.
 
 use super::{forwarding, FAMILY};
+use crate::animation::bspline_transform::add_viewer_string;
 use engine_core::ptr::Ptr;
 use engine_core::x87::x87_quiet_bits;
 use engine_core::{args, typed_call, Engine};
@@ -57,8 +58,6 @@ const COLOR_DATA_GET_SEQUENCE_DATA: u32 = 0x00a3_d270;
 /// `NiGetViewerString` (`00a7d330`) and its pointer overload (`00a7d5a0`); the viewer-string
 /// array's grow (`0096ad30`) and store (`0096ae90`).
 const NI_GET_VIEWER_STRING_POINTER: u32 = 0x00a7_d5a0;
-const STRINGS_GROW: u32 = 0x0096_ad30;
-const STRINGS_SET_AT: u32 = 0x0096_ae90;
 /// The vtable slots: an object's delete (4), its register streamables (+0x54), its is equal
 /// (+0x5c), and the stream's save link id (+0x30).
 const SLOT_DELETE: u32 = 4;
@@ -108,21 +107,6 @@ fn set_color_data(e: &mut Engine, this: u32, data: u32) {
     if data != 0 {
         e.call(INTERLOCKED_INCREMENT, &args![data.wrapping_add(4)]);
     }
-}
-
-/// Appends `text` to the viewer-string array at `strings`: when the 16-bit size (+0xa) has reached
-/// the capacity (+0x8) the array grows to the size plus the step (+0xe) first; the string goes in
-/// at the old size through a stack word holding it.
-fn add_viewer_string(e: &mut Engine, strings: u32, text: u32) {
-    let size = u32::from(e.mem.u16(strings.wrapping_add(0xa)));
-    if size >= u32::from(e.mem.u16(strings.wrapping_add(8))) {
-        let step = u32::from(e.mem.u16(strings.wrapping_add(0xe)));
-        e.call(STRINGS_GROW, &args![strings, step + size]);
-    }
-    e.with_stack(4, |e, slot| {
-        e.mem.set_u32(slot.addr(), text);
-        e.call(STRINGS_SET_AT, &args![strings, size, slot]);
-    });
 }
 
 // Typed from 00a3bbf0

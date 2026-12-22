@@ -50,8 +50,6 @@ const SLOT_INTERPOLATOR_COLLAPSE: u32 = 0xbc;
 /// `NiFloatInterpController`'s constructor body and member copy, and its `GetViewerStrings`
 /// with `NiGetViewerString`.
 const PARENT_GET_VIEWER_STRINGS: u32 = 0x00a5_76c0;
-/// `NiTArray`'s size slot and element setter, which append a viewer string.
-const STRINGS_SET_SIZE: u32 = 0x0096_ad30;
 const STRINGS_SET_AT: u32 = 0x0096_ae90;
 
 /// The inline `NiPointer` release: `InterlockedDecrement` of the count at +4 and, when it reaches
@@ -284,7 +282,15 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
         e.mem.set_u32(slot, text);
         if size >= u32::from(e.mem.u16(strings.addr().wrapping_add(8))) {
             let step = u32::from(e.mem.u16(strings.addr().wrapping_add(0xe)));
-            e.call(STRINGS_SET_SIZE, &args![strings, step.wrapping_add(size)]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x0096_ad30,
+                crate::ai::run_0096ad00::fn_0096ad30(
+                    e,
+                    crate::word_as(strings),
+                    crate::word_as(step.wrapping_add(size))
+                )
+            );
         }
         e.call(STRINGS_SET_AT, &args![strings, size, slot]);
     });

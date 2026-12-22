@@ -35,9 +35,6 @@ const SOURCE_FILE: u32 = 0x0106_6398;
 const FORCE_FULL_LOD: u32 = 0x011d_5d00;
 const CANOPY_SHADOW_SCALE: u32 = 0x011d_5d98;
 
-/// The constructors of `NiMaterialProperty` and `BSXFlags`, and `NiMaterialProperty::SetEmittance`.
-pub(super) const SET_EMITTANCE: u32 = 0x004b_c450;
-
 /// The shader's copy of the canopy shadow texture, an `NiPointer<NiTexture>`.
 const SHADER_CANOPY_SHADOW: u32 = 0x011f_95e4;
 /// The path of the canopy shadow's texture, and the name of the white texture made without it.
@@ -53,8 +50,6 @@ const MODEL_MAP_VTABLE: u32 = 0x0106_6434;
 const MODEL_MAP_BASE_VTABLE: u32 = 0x0106_64c4;
 /// The bucket count of the model map and of the background-loaded tree map.
 const BUCKETS: u32 = 0x25;
-/// `NiTMapBase::RemoveAll` and `RemoveAt`, and the Ni allocator the bucket table comes from.
-const MAP_REMOVE_ALL: u32 = 0x0043_8af0;
 
 /// A `LockFreeMap`'s slots.
 const SLOT_FIND: u32 = 0x08;
@@ -62,8 +57,6 @@ const SLOT_INSERT: u32 = 0x10;
 const SLOT_REMOVE: u32 = 0x14;
 /// `BSTreeModel::CreateArt`'s slot.
 const SLOT_CREATE_ART: u32 = 0x0c;
-/// Whether a tree form's `TESModel` has a model, and a reference's tree seed and scale.
-const REFERENCE_TREE_SEED: u32 = 0x0056_92d0;
 
 image! {
     /// `BSTreeManager` (Xbox PDB).
@@ -302,7 +295,15 @@ pub(super) fn set_material_colour(e: &mut Engine, index: u32, material: u32, col
             dispatch::refs::nothing_2(e, material, colour)
         );
     } else {
-        e.call(SET_EMITTANCE, &args![material, colour]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004b_c450,
+            crate::forms::run_004bc3d0::fn_004bc450(
+                e,
+                crate::word_as(material),
+                crate::word_as(colour)
+            )
+        );
     }
 }
 
@@ -560,7 +561,11 @@ pub fn clear_models(e: &mut Engine, only_unreferenced: u8) {
             }
         }
         let map = model_map(e);
-        e.call(MAP_REMOVE_ALL, &args![map]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0043_8af0,
+            crate::forms::shared_queries::clear_buckets(e, crate::word_as(map))
+        );
         let map = model_map(e);
         if !map.is_null() {
             e.vcall(map.addr(), 0, &args![1u32]);
@@ -622,7 +627,11 @@ fn tree_for(
     let seed = if reference == 0 {
         1
     } else {
-        e.call(REFERENCE_TREE_SEED, &args![reference]).u32()
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0056_92d0,
+            crate::cell_refs::object_refr_p2::fn_005692d0(e, crate::word_as(reference))
+        )
     };
     let singleton = manager(e);
     typed_call!(FAMILY, 0x0066_4b50, model(e, singleton, form, seed, held));
@@ -919,7 +928,11 @@ pub fn construct_model_map_base(
 /// The model map's destructor (`thiscall(this)`).
 pub fn destruct_model_map(e: &mut Engine, this: Ptr<ModelMap>) {
     e.set(this, ModelMap::vtable, MODEL_MAP_VTABLE);
-    e.call(MAP_REMOVE_ALL, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_8af0,
+        crate::forms::shared_queries::clear_buckets(e, crate::word_as(this))
+    );
     typed_call!(
         FAMILY,
         0x0066_6020,

@@ -22,6 +22,7 @@ use super::bhk_constraint::enter_scope;
 use super::bhk_constraint::leave_scope;
 use super::bhk_constraint::stream_transfer;
 use super::character_point_collector::allocator as array_allocator;
+use crate::havok::bhk_constraint::add_viewer_string;
 use engine_core::ptr::Ptr;
 use engine_core::x87::x87_quiet_bits;
 use engine_core::{args, typed_call, Engine, Ret};
@@ -41,8 +42,6 @@ const INTERLOCKED_DECREMENT: u32 = 0x00fd_f1c4;
 /// `NiGetViewerString` overloads (cdecl) and `sprintf_s` (`00406d00`).
 const VIEWER_STRING_INT: u32 = 0x00a7_d4d0;
 const FORMAT_TEXT: u32 = 0x0040_6d00;
-/// The string array's grow (`0096ad30`) and store (`0096ae90`).
-const STRINGS_GROW: u32 = 0x0096_ad30;
 /// The vtables of the classes the constructor passes through (RTTI-confirmed).
 const VTABLE_SHAPE: u32 = 0x0103_0bf4;
 const VTABLE_SPHERE_REP_SHAPE: u32 = 0x0103_0b0c;
@@ -132,30 +131,6 @@ fn reserve_array(e: &mut Engine, allocator: u32, array: u32, wanted: u32) {
             )
         );
     }
-}
-
-/// Appends `text` to the viewer-string list: grows it by its grow-by when the count (`+0xA`)
-/// has reached the capacity (`+8`), then stores at the count's index.
-pub(super) fn add_viewer_string(e: &mut Engine, list: u32, text: u32) {
-    let index = u32::from(e.mem.u16(list + 0xa));
-    let capacity = u32::from(e.mem.u16(list + 8));
-    if index >= capacity {
-        let grow_by = u32::from(e.mem.u16(list + 0xe));
-        e.call(STRINGS_GROW, &args![list, grow_by + index]);
-    }
-    e.with_stack(4, |e, value| {
-        e.mem.set_u32(value.addr(), text);
-        typed_call!(
-            crate::process::FAMILY,
-            0x0096_ae90,
-            crate::process::array::set_element(
-                e,
-                crate::word_as(list),
-                crate::word_as(index),
-                crate::word_as(value)
-            )
-        );
-    });
 }
 
 // Typed from 00cc7d80

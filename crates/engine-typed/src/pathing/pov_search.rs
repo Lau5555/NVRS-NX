@@ -10,6 +10,7 @@ use super::layout::NavMeshTriangle;
 use super::{double_global, float, float_global, real, FAMILY};
 use crate::archives;
 use engine_core::ptr::Ptr;
+use engine_core::x87::x87_step;
 use engine_core::{args, typed_call, Engine};
 
 /// The vtable of `BSSimpleArray<AStarNode<NavMeshPOVSearchNode, NavMeshPOVSearchLink>,1024>`
@@ -144,7 +145,6 @@ const POINT_SET: u32 = 0x0069_85f0;
 const POINT_MINUS_2D: u32 = 0x0069_8620;
 const QUADRANT: u32 = 0x0069_8680;
 const BASE_SET: u32 = 0x006c_4350;
-const BASE_CTOR: u32 = 0x0062_40d0;
 const ARRAY_FULL: u32 = 0x0043_8b90;
 const GROWN_CAPACITY: u32 = 0x009a_3910;
 const RECORD_COPY: u32 = 0x006c_f900;
@@ -799,7 +799,11 @@ pub fn check_segment_against_navmesh(
             let edge_index = e.mem.u32(crossing + 4);
             e.call(EDGE_HANDLE, &args![edge, navmesh, triangle, edge_index]);
             let matching = ebp - 0x6c;
-            e.call(BASE_CTOR, &args![matching]);
+            engine_core::typed_call!(
+                crate::havok::FAMILY,
+                0x0062_40d0,
+                crate::havok::collision_listener::construct_record(e, crate::word_as(matching))
+            );
             let edge_navmesh = e.mem.u32(edge);
             let found = e
                 .call(GET_MATCHING_EDGE, &args![edge_navmesh, edge, matching])
@@ -1825,7 +1829,8 @@ fn draw_pov(e: &mut Engine, ebp: u32, lists: u32, list: u32, index: u32) {
     let rest = if float_precision() {
         float(f32::ONE - div_unstored::<f32>(f64::from(list), f64::from(count))).to_bits()
     } else {
-        float(f64::ONE - div_unstored::<f64>(f64::from(list), f64::from(count))).to_bits()
+        float((x87_step(f64::ONE) - div_unstored::<f64>(f64::from(list), f64::from(count))).value())
+            .to_bits()
     };
     let colour = ebp - 0x34;
     e.call(
@@ -2498,9 +2503,9 @@ fn connect_tangent(e: &mut Engine, this: Ptr, c: &Connection, k: u32) -> bool {
             let total = f32::from_bits(to_float(arc).to_bits()) * sum + real::<f32>(eac);
             float(total)
         } else {
-            let sum = real::<f64>(factor) + real::<f64>(e0);
-            let sum = sum + real::<f64>(ea4);
-            let total = arc * sum + real::<f64>(eac);
+            let sum = (x87_step(real::<f64>(factor)) + real::<f64>(e0)).value();
+            let sum = (x87_step(sum) + real::<f64>(ea4)).value();
+            let total = (x87_step(arc) * sum + real::<f64>(eac)).value();
             float(total)
         };
         e.mem.set_u32(ebp - 0xac, total.to_bits());
@@ -2589,7 +2594,7 @@ fn connect_pov(e: &mut Engine, this: Ptr, c: &Connection) -> bool {
     let squared = if float_precision() {
         float(real::<f32>(height) * real::<f32>(height))
     } else {
-        float(real::<f64>(height) * real::<f64>(height))
+        float((x87_step(real::<f64>(height)) * real::<f64>(height)).value())
     };
     e.mem.set_u32(ebp - 0x90, squared.to_bits());
     let h = f32::from_bits(e.mem.u32(ebp - 0x48));
@@ -2598,7 +2603,7 @@ fn connect_pov(e: &mut Engine, this: Ptr, c: &Connection) -> bool {
             * f32::from_bits(to_float(scale).to_bits());
         real::<f32>(squared) > limit
     } else {
-        let limit = (real::<f64>(h) * scale) * scale;
+        let limit = ((x87_step(real::<f64>(h)) * scale) * scale).value();
         real::<f64>(squared) > limit
     };
     if over {

@@ -54,7 +54,6 @@ const MEMORY_MANAGER: u32 = 0x0040_1020;
 const GET_THREAD_SCRAP_HEAP: u32 = 0x00aa_42e0;
 const REQUEST_ORIGIN: u32 = 0x0048_d150;
 const SOLUTION_NODE_COUNT: u32 = 0x008b_6800;
-const BUILDER_STEP: u32 = 0x006c_a0e0;
 const BUILD_INFO_PATH: u32 = 0x006c_94c0;
 const BUILD_TELEPORT_PATH: u32 = 0x006c_9b20;
 const SIDE_NOTE: u32 = 0x0040_8d60;
@@ -62,9 +61,7 @@ const VIRTUAL_NODES_RESIZE: u32 = 0x006c_efa0;
 const VIRTUAL_NODES_ADD_SLOT: u32 = 0x006c_ef10;
 const VIRTUAL_NODES_AT: u32 = 0x006e_8f40;
 const PLACEMENT_NEW: u32 = 0x006e_6da0;
-const NODE_LOCATION: u32 = 0x0071_7e50;
 const VIRTUAL_NODE_SET_LOCATION: u32 = 0x006f_5060;
-const BUILDER_CHECK: u32 = 0x006c_a850;
 const VIRTUAL_NODE_REFRESH: u32 = 0x006f_5020;
 const CURRENT_NODES_REMOVE: u32 = 0x006c_f000;
 const CURRENT_NODES_CLEAR: u32 = 0x006c_f120;
@@ -222,7 +219,16 @@ pub fn prepare(e: &mut Engine, this: Ptr<PathBuilder>) -> bool {
         let to = destination(e, this);
         e.call(0x006d_d6f0, &args![to, filter.addr()]);
     }
-    e.call(BUILDER_STEP, &args![this, 0u32, 0u32]).bool()
+    engine_core::typed_call!(
+        crate::pathing::FAMILY,
+        0x006c_a0e0,
+        crate::pathing::pathbuilder_rest::fn_006ca0e0(
+            e,
+            crate::word_as(this),
+            crate::word_as(0u32),
+            crate::word_as(0u32)
+        )
+    )
 }
 
 // Typed from 006c8f50
@@ -342,7 +348,16 @@ pub fn update_from_node(e: &mut Engine, this: Ptr<PathBuilder>, index: u32, poin
             return 1;
         }
         if e.call(SOLUTION_NODE_COUNT, &args![solution]).u32() == 0 {
-            return if e.call(BUILDER_STEP, &args![this, 0u32, index]).bool() {
+            return if engine_core::typed_call!(
+                crate::pathing::FAMILY,
+                0x006c_a0e0,
+                crate::pathing::pathbuilder_rest::fn_006ca0e0(
+                    e,
+                    crate::word_as(this),
+                    crate::word_as(0u32),
+                    crate::word_as(index)
+                )
+            ) {
                 2
             } else {
                 -1
@@ -368,7 +383,11 @@ pub fn update_from_node(e: &mut Engine, this: Ptr<PathBuilder>, index: u32, poin
                 0x006e_78b0,
                 super::search::solution_node(e, solution.cast(), index)
             );
-            let info = e.call(NODE_LOCATION, &args![node]).u32();
+            let info = engine_core::typed_call!(
+                engine_core::typed::shared::FAMILY,
+                0x0071_7e50,
+                engine_core::typed::shared::address_plus_4(e, node)
+            );
             e.call(
                 0x006d_d0d0,
                 &args![
@@ -388,7 +407,15 @@ pub fn update_from_node(e: &mut Engine, this: Ptr<PathBuilder>, index: u32, poin
             typed_call!(FAMILY, 0x006c_9350, remove_last_current_node(e, solution));
             e.set(solution, PathingSolution::last_loaded, last_index);
             e.set(this, PathBuilder::path_update, 1u8);
-            if !e.call(BUILDER_CHECK, &args![this, 0u32]).bool() {
+            if !engine_core::typed_call!(
+                crate::pathing::FAMILY,
+                0x006c_a850,
+                crate::pathing::pathbuilder_rest::fn_006ca850(
+                    e,
+                    crate::word_as(this),
+                    crate::word_as(0u32)
+                )
+            ) {
                 typed_call!(
                     crate::forms::FAMILY,
                     0x004f_f7e0,
@@ -496,7 +523,11 @@ pub fn reset_nodes(e: &mut Engine, this: Ptr<PathBuilder>, index: u32) -> i32 {
                 0x006e_78b0,
                 super::search::solution_node(e, solution.cast(), i)
             );
-            let location = e.call(NODE_LOCATION, &args![node]).u32();
+            let location = engine_core::typed_call!(
+                engine_core::typed::shared::FAMILY,
+                0x0071_7e50,
+                engine_core::typed::shared::address_plus_4(e, node)
+            );
             e.call(0x006d_dbe0, &args![Ptr::<PathingLocation>::new(location)]);
             i = i.wrapping_add(1);
         }
@@ -511,7 +542,16 @@ pub fn reset_nodes(e: &mut Engine, this: Ptr<PathBuilder>, index: u32) -> i32 {
             e.call(VIRTUAL_NODE_REFRESH, &args![node]);
             j = j.wrapping_add(1);
         }
-        if e.call(BUILDER_STEP, &args![this, 0u32, index]).bool() {
+        if engine_core::typed_call!(
+            crate::pathing::FAMILY,
+            0x006c_a0e0,
+            crate::pathing::pathbuilder_rest::fn_006ca0e0(
+                e,
+                crate::word_as(this),
+                crate::word_as(0u32),
+                crate::word_as(index)
+            )
+        ) {
             2
         } else {
             -1

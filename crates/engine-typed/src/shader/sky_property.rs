@@ -11,6 +11,7 @@ use super::bs_shader::release_reference;
 use crate::image;
 use crate::native::{float_precision, round_to_24_bits};
 use engine_core::ptr::Ptr;
+use engine_core::x87::x87_step;
 use engine_core::{args, typed_call, Engine};
 
 use super::FAMILY;
@@ -31,7 +32,6 @@ const INTERLOCKED_INCREMENT: u32 = 0x00fd_f1c0;
 /// (`00406d00`) and `_ftol2_sse` (`00ec62c0`).
 const VIEWER_STRING_FLOAT: u32 = 0x00a7_d550;
 const VIEWER_STRING_TEXT: u32 = 0x00a7_d5e0;
-const ARRAY_SET_SIZE: u32 = 0x0096_ad30;
 const FORMAT: u32 = 0x0040_6d00;
 /// The viewer-string labels and the `double` 255 the colour channels are scaled by.
 const SO_TYPE_LABEL: u32 = 0x010b_8de8;
@@ -128,7 +128,15 @@ pub(super) fn add_viewer_string(e: &mut Engine, strings: u32, element: u32, text
     let capacity = u32::from(e.mem.u16(strings + 8));
     if size >= capacity {
         let grow = u32::from(e.mem.u16(strings + 0xe));
-        e.call(ARRAY_SET_SIZE, &args![strings, grow.wrapping_add(size)]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(strings),
+                crate::word_as(grow.wrapping_add(size))
+            )
+        );
     }
     typed_call!(
         crate::process::FAMILY,
@@ -404,7 +412,7 @@ pub fn create_clone(e: &mut Engine, this: Ptr, process: u32) -> u32 {
 
 /// One colour channel times the scale, rounded as the x87 rounds it on this thread.
 fn channel(e: &Engine, at: u32, scale: f64) -> f64 {
-    let product = f64::from(f32::from_bits(e.mem.u32(at))) * scale;
+    let product = (x87_step(f64::from(f32::from_bits(e.mem.u32(at)))) * scale).value();
     if float_precision() {
         round_to_24_bits(product)
     } else {

@@ -26,6 +26,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::x87::x87_step;
 
 // ---- Layouts ---------------------------------------------------------------
 
@@ -1190,7 +1191,10 @@ pub fn fn_00525340(e: &mut Engine, vector: Ptr) {
     let (x, y, z) = (e.mem.f32(base), e.mem.f32(base + 4), e.mem.f32(base + 8));
     // x87: the three squares are summed in extended precision and stored as
     // a float once.
-    let squared = (x as f64 * x as f64 + y as f64 * y as f64 + z as f64 * z as f64) as f32;
+    let squared = (x87_step(x as f64) * x as f64
+        + x87_step(y as f64) * y as f64
+        + x87_step(z as f64) * z as f64)
+        .single();
     let scale = if squared.to_bits() == 0 {
         0.0f32
     } else {
@@ -1975,7 +1979,9 @@ pub fn tes_object_weap_load(e: &mut Engine, this: Ptr<TesObjectWeap>, file: Ptr)
         }
     }
     let data = weapon_data(this);
-    if tes_object_weap_get_num_projectiles(e, this, false, true, Ptr::NULL) == 0
+    if e.call(0x0052_5b20, &args![this, false, true, Ptr::<()>::NULL])
+        .u8()
+        == 0
         && e.call(GET_PROJECTILE, &args![this, 0u32]).u32() != 0
     {
         e.call(0x0052_1580, &engine_core::args![this, 1u8]);
@@ -2937,8 +2943,8 @@ fn fire_locate(e: &mut Engine, shot: &mut Fire) {
     };
     e.mem.set_f32(frame + FIRE_ANGLE_Z, angle_z);
 
-    let weapon_type = e.call(GET_WEAPON_TYPE, &args![shot.this]).u32();
-    if shot.process != 0 && (10..=13).contains(&weapon_type) {
+    // Each kind is compared with the weapon type read anew.
+    if shot.process != 0 && (10..=13).any(|kind| fire_weapon_type(e, shot) == kind) {
         fire_locate_held_weapon(e, shot);
         return;
     }
@@ -2961,6 +2967,11 @@ fn fire_locate(e: &mut Engine, shot: &mut Fire) {
     if shot.node != 0 {
         fire_from_node(e, shot);
     }
+}
+
+/// The fired weapon's type.
+fn fire_weapon_type(e: &mut Engine, shot: &Fire) -> u32 {
+    e.call(GET_WEAPON_TYPE, &args![shot.this]).u32()
 }
 
 /// A hand-held weapon (types 10 to 13): the node comes from the actor's
@@ -3195,7 +3206,7 @@ fn fire_base_spread(e: &mut Engine, shot: &Fire) -> f32 {
         .call(0x0052_4be0, &args![shot.this, use_mod])
         .f32();
     let radians: f64 = e.global(DEGREES_TO_RADIANS);
-    let mut spread = ((range as f64 * stat as f64 + minimum as f64) * radians) as f32;
+    let mut spread = ((x87_step(range as f64) * stat as f64 + minimum as f64) * radians).single();
     if !shot.actor.is_null()
         && typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, shot.actor)) != 0
     {
@@ -3272,10 +3283,11 @@ fn fire_aim_at_target(e: &mut Engine, shot: &mut Fire, spread: &mut f32) -> Opti
         .u32();
     let setting = e.mem.f32(setting);
     let radians: f64 = e.global(DEGREES_TO_RADIANS);
-    *spread = ((stat as f64 * setting as f64) * radians + *spread as f64) as f32;
+    *spread =
+        ((x87_step(stat as f64) * setting as f64) * radians + x87_step(*spread as f64)).single();
     let process = typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, shot.actor));
     let recoil = e.vcall(process, PROCESS_RECOIL_SLOT, &[]).f32();
-    *spread = (*spread as f64 + recoil as f64) as f32;
+    *spread = (x87_step(*spread as f64) + recoil as f64).single();
     Some(target)
 }
 
@@ -3286,7 +3298,7 @@ fn fire_angles_from_delta(e: &mut Engine, frame: u32, vector: u32) {
     e.mem.set_f32(frame + FIRE_ANGLE_Z, angle_z);
     let length = e.call(VECTOR_LENGTH, &args![frame + vector]).f64();
     let z = e.mem.f32(frame + vector + 8);
-    let ratio = (z as f64 / length) as f32;
+    let ratio = (x87_step(z as f64) / length).single();
     let arc = e.call(NI_ASIN, &args![ratio]).f64();
     e.mem.set_f32(frame + FIRE_ANGLE_X, (-arc) as f32);
 }
@@ -3395,7 +3407,7 @@ fn fire_aim_at_package(e: &mut Engine, shot: &mut Fire) -> Option<()> {
             1.0f32
         };
         let speed = e.call(PROJECTILE_GET_SPEED, &args![projectile]).f64();
-        let speed = (speed * scale as f64) as f32;
+        let speed = (x87_step(speed) * scale as f64).single();
         e.call(
             GET_PROJECTED_POINT_FOR_TARGET,
             &args![
@@ -3477,7 +3489,9 @@ fn fire_rumble(e: &mut Engine, shot: &Fire) {
     if e.call(WEAPON_RUMBLE_STRENGTH, &args![shot.this]).f64() > zero {
         let strength = e.call(WEAPON_RUMBLE_STRENGTH, &args![shot.this]).f64();
         let scale: f64 = e.global(DOUBLE_THOUSAND);
-        let duration = e.call(FTOL, &args![strength * scale]).u32();
+        let duration = e
+            .call(FTOL, &args![(x87_step(strength) * scale).value()])
+            .u32();
         let first = e.call(WEAPON_RUMBLE_FLOAT_A, &args![shot.this]).f32();
         let second = e.call(WEAPON_RUMBLE_FLOAT_B, &args![shot.this]).f32();
         e.call(
@@ -3548,8 +3562,12 @@ fn fire_one_shot(
     let frame = shot.frame;
     let mut first_projectile = true;
     let mut projectile = 0u32;
-    let mut count =
-        tes_object_weap_get_num_projectiles(e, shot.this, state.has_spread_mod, false, shot.actor);
+    let mut count = e
+        .call(
+            0x0052_5b20,
+            &args![shot.this, state.has_spread_mod, false, shot.actor],
+        )
+        .u8();
     while count != 0 {
         let mut angle_x = e.mem.f32(frame + FIRE_ANGLE_X);
         let mut angle_z = e.mem.f32(frame + FIRE_ANGLE_Z);
@@ -3559,8 +3577,10 @@ fn fire_one_shot(
             let radius = e.call(RANDOM_FLOAT, &args![0.0f32, spread]).f32();
             let two_pi: f32 = e.global(TWO_PI);
             let around = e.call(RANDOM_FLOAT, &args![0.0f32, two_pi]).f32();
-            offset_x = (e.call(RANDOM_CONE_X, &args![around]).f64() * radius as f64) as f32;
-            offset_z = (e.call(RANDOM_CONE_Z, &args![around]).f64() * radius as f64) as f32;
+            offset_x =
+                (x87_step(e.call(RANDOM_CONE_X, &args![around]).f64()) * radius as f64).single();
+            offset_z =
+                (x87_step(e.call(RANDOM_CONE_Z, &args![around]).f64()) * radius as f64).single();
             angle_x = (angle_x as f64 + offset_x as f64) as f32;
             angle_z = (angle_z as f64 + offset_z as f64) as f32;
         }
@@ -3648,9 +3668,11 @@ fn fire_shots(e: &mut Engine, shot: &mut Fire, mut spread: f32, target: u32) {
         let effect = e
             .call(GET_MOD_EFFECT_VALUE, &args![shot.this, 0xCu32, 1u32])
             .f64();
-        spread = (effect * spread as f64) as f32;
+        spread = (x87_step(effect) * spread as f64).single();
     }
-    let per_pull = tes_object_weap_get_num_projectiles(e, shot.this, false, false, shot.actor);
+    let per_pull = e
+        .call(0x0052_5b20, &args![shot.this, false, false, shot.actor])
+        .u8();
     let total = per_pull as i32 * (shots as i8 as i32);
     let mut fired = 0i32;
     e.call(
@@ -3769,13 +3791,16 @@ fn fire_vats_cost(e: &mut Engine, shot: &Fire, vats_action: u32, ap_shot: bool, 
         .u32();
     let rate_a = e.mem.f32(rate_a);
     let divisor = e.call(MAX_FLOAT, &args![rate_a, rate_b]).f64();
-    let step = (e.mem.f32(numerator) as f64 / divisor) as f32;
+    let step = (x87_step(e.mem.f32(numerator) as f64) / divisor).single();
     let accumulator: f32 = e.global(VATS_FIRE_ACCUMULATOR);
     let accumulator = (accumulator as f64 + step as f64) as f32;
     e.set_global(VATS_FIRE_ACCUMULATOR, accumulator);
     if step as f64 <= accumulator as f64 {
         let one: f64 = e.global(DOUBLE_ONE);
-        e.set_global(VATS_FIRE_ACCUMULATOR, (accumulator as f64 - one) as f32);
+        e.set_global(
+            VATS_FIRE_ACCUMULATOR,
+            (x87_step(accumulator as f64) - one).single(),
+        );
     }
     if !ap_shot && e.mem.u8(vats_action + VATS_ACTION_SHOTS) == 0 {
         e.call(VATS_FINISH_ATTACK, &args![VATS_OBJECT, projectile]);
@@ -3842,8 +3867,8 @@ fn fire_after_shots(e: &mut Engine, shot: &mut Fire, fired: i32) {
     let hand_held = if shot.process == 0 && hand_held_block_skipped(e) {
         false
     } else {
-        let weapon_type = e.call(GET_WEAPON_TYPE, &args![shot.this]).u32();
-        (shot.process != 0 && weapon_type == 10) || (11..=13).contains(&weapon_type)
+        (shot.process != 0 && fire_weapon_type(e, shot) == 10)
+            || (11..=13).any(|kind| fire_weapon_type(e, shot) == kind)
     };
     if hand_held {
         let mut ammo_left = false;

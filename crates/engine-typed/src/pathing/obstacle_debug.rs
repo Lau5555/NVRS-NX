@@ -16,7 +16,6 @@ const NI_POINTER_SET: u32 = 0x0066_b0d0;
 const NI_POINTER_ASSIGN: u32 = 0x006e_5cc0;
 const MAP_FIRST_ITEM: u32 = 0x004b_9ba0;
 const NODE_CONSTRUCT: u32 = 0x00a5_ecb0;
-const MATERIAL_SET_COLOR: u32 = 0x004b_c450;
 const UPDATE_PROPERTIES: u32 = 0x00a5_a040;
 const UPDATE_DATA_CONSTRUCT: u32 = 0x0043_d410;
 const NODE_UPDATE: u32 = 0x00a5_9c60;
@@ -278,7 +277,7 @@ fn make_obstacle_root(e: &mut Engine, this: Ptr) {
             leaf::point3_new(e, color, 1.0f32, 0.0f32, 1.0f32)
         );
         let material = pointer_get(e, material_slot);
-        e.call(MATERIAL_SET_COLOR, &args![material, magenta]);
+        engine_core::typed_call!(crate::forms::FAMILY, 0x004b_c450, crate::forms::run_004bc3d0::fn_004bc450(e, crate::word_as(material), crate::word_as(magenta)));
         let alpha_value = e.global::<f32>(DEBUG_BOX_ALPHA);
         let material = pointer_get(e, material_slot);
         typed_call!(

@@ -1,5 +1,6 @@
 use super::components::{component_allocator, component_increment, component_release_reference};
 use crate::native::Real;
+use engine_core::x87::x87_step;
 use engine_core::{args, entry, AbiFn, Engine, Ptr};
 
 fn component_push_word(e: &mut Engine, array: u32, value: u32) {
@@ -92,7 +93,7 @@ fn component_collidable_half_radius(e: &mut Engine, collidable: u32) -> f32 {
     const HALF_DOUBLE: u32 = 0x0101_1588;
     let owner = e.mem.u32(collidable + FIELD_78);
     let radius = f64::from(engine_core::x87::x87_quiet(e.mem.f32(owner + FIELD_8)));
-    crate::native::to_float(radius * e.mem.f64(HALF_DOUBLE))
+    (x87_step(radius) * e.mem.f64(HALF_DOUBLE)).single()
 }
 
 fn component_construct_in_place_3(e: &mut Engine, object: u32) {
@@ -275,7 +276,7 @@ pub fn bhk_world_shutdown(e: &mut Engine) {
         );
         e.call(0x00aa_4060, &args![HEAP_SINGLETON, data]);
     }
-    e.call(0x00cb_bcb0, &args![]);
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00cb_bcb0, crate::havok::binary_serialization::hkbasesystem_group::shutdown_does_nothing_unless_started(e));
     let callback = Ptr::<()>::new(e.mem.u32(GLOBAL_3));
     e.vcall(callback.addr(), SLOT, &args![ARGUMENT]);
     e.vcall(callback.addr(), SLOT_2, &args![0u32]);
@@ -433,7 +434,7 @@ pub fn flt_min_initialize_step(e: &mut Engine, this: Ptr, index: u32, value: f32
     let sum = crate::native::to_float(f64::from(old) + f64::from(value));
     let half = e.mem.f64(HALF);
     e.mem
-        .set_f32(slot, crate::native::to_float(f64::from(sum) * half));
+        .set_f32(slot, (x87_step(f64::from(sum)) * half).single());
 }
 
 // Typed from 00c74550
@@ -809,19 +810,14 @@ pub fn bhk_mouse_spring_action_init(e: &mut Engine, this: Ptr, info: u32) {
             e.mem.set_u32(vectors.addr() + VALUE * lane, low);
             e.mem.set_u32(second_vector + VALUE * lane, high);
         }
-        e.call(
-            0x00cb_b560,
-            &args![
-                block,
+        engine_core::typed_call!(crate::havok::FAMILY, 0x00cb_b560, crate::havok::mopp_compilation::hkpmousespringaction_collection::hkp_mouse_spring_action_hkp_mouse_spring_action_ov2(e,crate::word_as(block),crate::word_as(vectors),crate::word_as(second_vector),crate::word_as(first),crate::word_as(second),crate::word_as(third),crate::word_as(hk_object),crate::word_as(0u32)); registers block,
                 vectors,
                 second_vector,
                 first,
                 second,
                 third,
                 hk_object,
-                0u32
-            ],
-        )
+                0u32)
         .u32()
     });
     engine_core::typed_call!(
@@ -889,7 +885,15 @@ pub fn bhk_serializable_get_viewer_strings(e: &mut Engine, this: Ptr, strings: P
     let size = u32::from(e.mem.u16(array + FIELD_A));
     if size >= u32::from(e.mem.u16(array + FIELD_8)) {
         let grow_by = u32::from(e.mem.u16(array + FIELD_E));
-        e.call(0x0096_ad30, &args![array, grow_by + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(array),
+                crate::word_as(grow_by + size)
+            )
+        );
     }
     e.with_stack(FRAME_BYTES, |e, slot| {
         e.mem.set_u32(slot.addr(), text);
@@ -1262,7 +1266,7 @@ pub fn bhk_rigid_body_cinfo_scale(e: &mut Engine, this: Ptr, scale: f32) {
         let value = e.mem.f32(at);
         e.mem.set_f32(at, scale * value);
     }
-    let cube = crate::native::to_float((f64::from(scale) * f64::from(scale)) * f64::from(scale));
+    let cube = ((x87_step(f64::from(scale)) * f64::from(scale)) * f64::from(scale)).single();
     for column in [COLUMN, COLUMN_2, COLUMN_3] {
         for lane in 0..COUNT_2 {
             let at = (base + column) + VALUE * lane;
@@ -1286,7 +1290,11 @@ pub fn bhk_rigid_body_kill(e: &mut Engine, this: Ptr) {
     const ACTION_CONSTRAINT: u32 = 0x14;
     let (word, saved) = super::actions::enter_scope(e);
     let list = this.byte_add(ACTION_CONSTRAINT);
-    e.call(0x004e_e920, &args![list]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004e_e920,
+        crate::forms::run_004ee920::fn_004ee920(e, crate::word_as(list))
+    );
     engine_core::typed_call!(
         crate::havok::FAMILY,
         0x00c9_d4c0,
@@ -2577,7 +2585,15 @@ pub fn bhk_sp_collision_object_add_viewer_strings(e: &mut Engine, this: Ptr, str
     let size = u32::from(e.mem.u16(array + FIELD_A));
     if size >= u32::from(e.mem.u16(array + FIELD_8)) {
         let grow_by = u32::from(e.mem.u16(array + FIELD_E));
-        e.call(0x0096_ad30, &args![array, grow_by + size]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0096_ad30,
+            crate::ai::run_0096ad00::fn_0096ad30(
+                e,
+                crate::word_as(array),
+                crate::word_as(grow_by + size)
+            )
+        );
     }
     e.with_stack(FRAME_BYTES, |e, slot| {
         e.mem.set_u32(slot.addr(), text);
@@ -2859,7 +2875,11 @@ pub fn bhk_force_controller_apply_force(e: &mut Engine, this: Ptr) {
             e.mem
                 .set_f32(product.addr() + VALUE * lane, scale * component);
         }
-        e.call(0x0063_1100, &args![receiver, time, product]);
+        engine_core::typed_call!(
+            crate::env::FAMILY,
+            0x0063_1100,
+            crate::env::water::apply_force(e, receiver, time, product.addr())
+        );
     });
 }
 
@@ -3546,7 +3566,7 @@ pub fn bhk_motor_action_init(e: &mut Engine, this: Ptr, info: u32) {
             let lane = e.mem.u32((info + FIELD_10) + offset);
             e.mem.set_u32(vector.addr() + offset, lane);
         }
-        e.call(0x00d4_d720, &args![block, hk_object, vector, spin, gain])
+        engine_core::typed_call!(crate::havok::FAMILY, 0x00d4_d720, crate::havok::mopp_compilation::hkpmotoraction_callback::hkp_motor_action_hkp_motor_action(e,crate::word_as(block),crate::word_as(hk_object),crate::word_as(vector),crate::word_as(spin),crate::word_as(gain)); registers block, hk_object, vector, spin, gain)
             .u32()
     });
     e.vcall(me, SLOT, &args![action]);
