@@ -5,6 +5,11 @@
 Al iniciar una sesión, consultá el plan para ubicar la próxima build y
 los criterios de prueba. Revisá el relevo más reciente antes de trabajar.
 
+**b204 · Claude · 21/12/2026.** `typed_direct` responde con una sola máscara
+(`State::plain`) para las familias sin funciones reemplazadas. Todo cambio a
+`direct` u `overridden_fams` debe llamar a `settle`. Sin probar en consola.
+Medir b201 contra b204.
+
 **b203 · Claude · 21/12/2026.** `Mem` lee su base y su límite una vez por
 función en la consola (`Space::window`), en lugar de en cada acceso. No
 reasignar esos campos después de `host::reserve`. Sin probar en consola.

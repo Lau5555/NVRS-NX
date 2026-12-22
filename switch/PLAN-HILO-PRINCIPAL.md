@@ -1744,6 +1744,31 @@ lectura de cada uno.
 - **No reasignar `base` ni `unchecked` en marcha.** Rompería la suposición.
 - 116 pruebas de memoria pasan en PC, donde ese código no se usa.
 
+### b204 · una sola pregunta por llamada nativa · Claude · 21/12
+
+En el perfil de b200, `typed_direct` y `typed_slice_step` tenían 5,6 ms de
+muestras propias. `typed_direct` hacía dos cargas y dos pruebas:
+¿la familia va directo?, ¿alguna de sus funciones está reemplazada?
+Ahora `State::plain` guarda la respuesta combinada y se recalcula en
+`settle` cada vez que cambia una de las dos máscaras.
+
+- En la consola sólo 9 familias tienen reemplazos: 5, 9 (`dispatch`),
+  11 (`scripts`), 12 (`script_lines`), 32, 42, 44, 49 y 56. Siguen el camino
+  anterior completo. `leaf`, `culling`, `render`, `setup`, `shader`, `draw` y
+  `scene` no tienen ninguno y pasan con una carga y una prueba.
+- `typed_slice_step` (1,7 ms) queda igual: hace falta para
+  `bSteppedThreads`, que es una opción del panel.
+- **Agregar un sitio que cambie `direct` u `overridden_fams` obliga a llamar
+  a `settle`.**
+- Techo aproximado: 1–2,5 ms por cuadro.
+- 156 pruebas de `typed` pasan. Fallan dos, y fallan igual sin este cambio:
+  `families_after_a_setup_that_applied_one_go_on_through_apply_families` y
+  `families_past_31_go_on_off_and_direct_as_the_others_do`. Esperan el
+  comportamiento anterior al bloque 32.
+
+**Medición propuesta:** un solo ABBA b201/b204, que junta b202, b203 y b204.
+Si la suma no rinde o cambia la imagen, comparar b202 y b203 por separado.
+
 ### Variables de render y referencia fnv_decomp
 
 | Lugar | Opción | Alcance |

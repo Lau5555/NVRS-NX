@@ -302,6 +302,9 @@ pub(crate) struct State {
     /// Switch (bloque 32): miembros con algo registrado encima (van por dirección), y sus familias.
     pub(crate) overridden: Vec<u32>,
     pub(crate) overridden_fams: FamilyBits,
+    /// Switch (b204): the families every one of whose members goes direct: [`State::direct`] less
+    /// [`State::overridden_fams`] ([`State::settle`]). Most typed calls ask nothing else.
+    pub(crate) plain: FamilyBits,
     /// Switch (bloque 35): filtro de 256 bits de [`State::overridden`] ([`overridden_slot`]): casi
     /// todas las llamadas de una familia con miembros pisados salen sin recorrer la lista.
     pub(crate) overridden_filter: [u64; 4],
@@ -330,6 +333,12 @@ pub(crate) struct State {
 }
 
 impl State {
+    /// [`State::plain`] from the two masks it comes from: after every change to either.
+    #[inline]
+    pub(crate) fn settle(&mut self) {
+        self.plain = self.direct & !self.overridden_fams;
+    }
+
     /// Whether any family can go direct at all: the one test [`Engine::call_full`] pays for the seam
     /// with none on.
     ///
@@ -355,6 +364,7 @@ impl State {
             overridden: self.overridden.clone(),
             overridden_fams: self.overridden_fams,
             overridden_filter: self.overridden_filter,
+            plain: self.plain,
             ..State::default()
         }
     }
@@ -388,6 +398,7 @@ impl State {
                         self.overridden.push(addr);
                     }
                     self.overridden_fams |= bit;
+                    self.settle();
                     let k = overridden_slot(addr);
                     self.overridden_filter[k >> 6] |= 1 << (k & 63);
                     eprintln!(
@@ -405,6 +416,7 @@ impl State {
                 }
                 self.allowed &= !bit;
                 self.direct &= !bit;
+                self.settle();
             }
         }
     }
@@ -423,6 +435,11 @@ impl Engine {
     pub fn typed_direct(&self, family: FamilyId, addr: u32) -> bool {
         #[cfg(any(test, feature = "test-support"))]
         self.typed.asked_direct.set(true);
+        // Switch (b204): one load and one test for a family with nothing registered over it. In a
+        // build with debug assertions every call goes on to [`Engine::typed_direct_checked`].
+        if !cfg!(debug_assertions) && self.typed.plain & family.bit() != 0 {
+            return true;
+        }
         if self.typed.direct & family.bit() == 0 {
             return false;
         }
@@ -538,6 +555,7 @@ impl Engine {
     pub(crate) fn typed_force_direct(&mut self) {
         self.typed.forced = true;
         self.typed.direct = FamilyBits::MAX;
+        self.typed.settle();
     }
 
     /// Registers over `addr` without clearing its family: the differential test's function under
@@ -548,6 +566,7 @@ impl Engine {
         self.register(addr, f);
         self.typed.allowed = allowed;
         self.typed.direct = direct;
+        self.typed.settle();
     }
 
     /// Whether `family` runs with both forms live (`NV_TYPED=<family>:dual`).
@@ -637,6 +656,7 @@ impl Engine {
         } else {
             self.typed.allowed
         };
+        self.typed.settle();
         // Switch (bloque 30): un diagnóstico encendido apaga el modo directo de todas las familias.
         if before != 0 && self.typed.direct == 0 {
             eprintln!(
@@ -1112,6 +1132,26 @@ mod tests {
         };
         assert_eq!(left(Some("off")), 97);
         assert_eq!(left(Some("stand_in")), 97);
+    }
+
+    /// b204: the one-test mask is the two it comes from, through the diagnostics and a registration
+    /// over a member; what is registered over that member still runs.
+    #[test]
+    fn the_plain_families_follow_their_masks() {
+        let mut e = Engine::new_untyped();
+        apply_families(&mut e, &[&STAND_IN], Some("stand_in"));
+        let plain = |e: &Engine| e.typed.direct & !e.typed.overridden_fams;
+        assert_ne!(e.typed.direct, 0);
+        assert_eq!(e.typed.plain, e.typed.direct);
+        let member = *e.typed.members.keys().next().expect("a member");
+        let copy = e.typed.for_thread();
+        assert_eq!(copy.plain, e.typed.plain);
+        e.typed.replaced(member);
+        assert_eq!(e.typed.plain, plain(&e));
+        assert_eq!(e.typed.plain & e.typed.members[&member], 0, "its family asks the filter again");
+        assert!(e.typed.overridden_fams == 0 || !e.typed_direct(STAND_IN.id, member));
+        e.typed_sync();
+        assert_eq!(e.typed.plain, plain(&e));
     }
 
     /// Which families are past their gate, and so on with no switch: `leaves` since G1 (2026-11-06), the rest
@@ -1939,6 +1979,7 @@ mod tests {
         let e = &mut e;
         for (name, direct) in [("flag set", FAMILY.bit()), ("flag clear", 0)] {
             e.typed.direct = direct;
+            e.typed.settle();
             let start = std::time::Instant::now();
             let mut sum = 0u32;
             for _ in 0..n {
