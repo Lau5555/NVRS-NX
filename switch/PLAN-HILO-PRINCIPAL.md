@@ -1592,6 +1592,34 @@ sticks, así que alcanza con refrescarlos desde el host.
 Validación: ABBA off/on del mismo NRO, fijo y recorrido, y una prueba a mano
 con disparos, menús, Pip-Boy y V.A.T.S.
 
+### Revisión del hilo principal con el perfil de b200 · Claude · 21/12
+
+Escena fija, sobre ~88 ms por cuadro. Los inclusivos se superponen.
+
+| Bloque | Tiempo |
+|---|---:|
+| Dibujo del mundo, primera mitad / segunda mitad (inclusivo) | 18,4 / 16,8 ms |
+| de eso, grupo con transparencia `draw_alpha_group` (inclusivo) | 17,1 ms |
+| Actualización del grafo de escena, `update_downward` (inclusivo) | 13,4 ms |
+| Scripts del juego con xNVSE, `call_restoring` (inclusivo) | 5,9 ms |
+| Audio, `bs_audio_manager_update` (inclusivo) | 3,3 ms |
+| Estados, texturas y constantes (propio, se superponen) | 5–6,5 ms cada uno |
+| Candados y señales (propio) | 4,7 ms |
+| Aritmética x87 (propio) | 3,7 ms |
+| `malloc`/`free` (propio) | 0,4 ms |
+
+El principal trabaja el 97,5 % de las muestras. Los demás hilos juntos
+suman menos de medio núcleo: 16 % el de render, 8,5 % el de audio y menos
+del 5 % cada uno de los otros. No hay una función dominante: la mayor es
+`x87_dot3_store32`, con 2,4 %.
+
+**b202 en preparación** (rama `local/switch-phase-b202`, sobre b201, sin
+CI). `x87_matrix3_product_store32` revisa los operandos y el modo de
+precisión una vez por matriz y no en cada una de las nueve entradas. La usa
+`product_bits`, o sea `multiply` y `compose_registers`. 420 000 productos
+idénticos bit a bit en los siete modos probados. En PC y aislado, 42 contra
+97 ns en 24 bits. Techo en consola: ~1–1,5 ms por cuadro, a confirmar.
+
 ### Variables de render y referencia fnv_decomp
 
 | Lugar | Opción | Alcance |

@@ -865,6 +865,62 @@ fn dot3_fast(a: [u32; 3], b: [u32; 3]) -> Option<u32> {
     Some(sum.to_bits())
 }
 
+/// The nine entries of a 3x3 matrix product, row by row, each as [`x87_dot3_store32`] of a row of `a`
+/// and a column of `b` answers it. The operands are looked at and the control word read once for the
+/// matrix, not once an entry (Switch, b202: that was most of the dot product's cost); any case the
+/// fast sums don't answer exactly goes entry by entry.
+#[inline]
+pub fn x87_matrix3_product_store32(a: &[u32; 9], b: &[u32; 9]) -> [u32; 9] {
+    if let Some(bits) = matrix3_product_fast(a, b) {
+        return bits;
+    }
+    std::array::from_fn(|i| {
+        let (r, c) = (3 * (i / 3), i % 3);
+        x87_dot3_store32([a[r], a[r + 1], a[r + 2]], [b[c], b[c + 3], b[c + 6]])
+    })
+}
+
+/// [`x87_matrix3_product_store32`]'s fast path, exact for the reasons [`x87_dot3_store32`] gives.
+#[inline(always)]
+fn matrix3_product_fast(a: &[u32; 9], b: &[u32; 9]) -> Option<[u32; 9]> {
+    const EXPONENT: u32 = 0x7f80_0000;
+    let finite = |m: &[u32; 9]| m.iter().fold(true, |ok, w| ok & (w & EXPONENT != EXPONENT));
+    if !(finite(a) & finite(b)) {
+        return None;
+    }
+    let word = control_word();
+    if word & ROUNDING_CONTROL != ROUND_NEAREST {
+        return None;
+    }
+    let a = a.map(|w| f64::from(f32::from_bits(w)));
+    let b = b.map(|w| f64::from(f32::from_bits(w)));
+    let mut out = [0u32; 9];
+    if word & PRECISION_CONTROL != 0 {
+        for r in 0..3 {
+            for c in 0..3 {
+                let sum = (a[3 * r] * b[c] + a[3 * r + 1] * b[3 + c]) + a[3 * r + 2] * b[6 + c];
+                out[3 * r + c] = narrow(sum).to_bits();
+            }
+        }
+        return Some(out);
+    }
+    let mut exact = true;
+    for r in 0..3 {
+        for c in 0..3 {
+            let p = [a[3 * r] * b[c], a[3 * r + 1] * b[3 + c], a[3 * r + 2] * b[6 + c]];
+            let t = p.map(narrow);
+            let partial = t[0] + t[1];
+            let sum = partial + t[2];
+            for q in p {
+                exact &= (q == 0.0) | (q.abs() >= F32_SMALLEST_NORMAL);
+            }
+            exact &= partial.is_finite() & sum.is_finite();
+            out[3 * r + c] = sum.to_bits();
+        }
+    }
+    exact.then_some(out)
+}
+
 // Helpers of several engine crates, kept here so each reaches them: `fistp`
 // (from `units/bsmenu/font.rs`) and `rsqrt_estimate` (from
 // `units/fallout_shared/tesobjectrefr.rs`, which the Havok units call too).
@@ -1803,6 +1859,85 @@ mod tests {
             }
         }
         assert!(fast > 10_000, "the fast path ran {fast} times");
+    }
+
+    /// b202: the whole product answers, entry by entry, the bits of [`x87_dot3_store32`], in every
+    /// precision and rounding, with ordinary, tiny, huge and non-finite operands.
+    #[test]
+    fn the_matrix_product_is_its_dot_products() {
+        let before = control_word();
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let special = [
+            0u32, 0x8000_0000, 1, 0x8000_0001, 0x007f_ffff, 0x0080_0000, 0x1f80_0000, 0x2000_0000,
+            0x5f00_0000, 0x7f7f_ffff, 0xff7f_ffff, 0x7f80_0000, 0xff80_0000, 0x7fc0_0000, 0x7f80_0001,
+            0x3f80_0000, 0xbf80_0000,
+        ];
+        let (mut fast, mut slow) = (0u32, 0u32);
+        for word in [0x007fu16, 0x027f, 0x037f, 0x047f, 0x067f, 0x0a7f, 0x0e7f] {
+            set_control_word(word);
+            for case in 0..60_000u32 {
+                let mut m = || -> [u32; 9] {
+                    std::array::from_fn(|_| {
+                        let r = next();
+                        match case % 4 {
+                            // Rotation-like: at most 1.
+                            0 => (((r >> 32) as i32) as f32 / 2_147_483_648.0).to_bits(),
+                            // Any exponent near 1.
+                            1 => (r as u32 & 0x807f_ffff) | (0x70 + (r >> 40) as u32 % 32) << 23,
+                            // Any bits at all.
+                            2 => r as u32,
+                            // Mostly ordinary with a special one now and then.
+                            _ if r >> 60 == 0 => special[(r as usize >> 8) % special.len()],
+                            _ => ((r as i32) as f32 / 65_536.0).to_bits(),
+                        }
+                    })
+                };
+                let (a, b) = (m(), m());
+                let want: [u32; 9] = std::array::from_fn(|i| {
+                    let (r, c) = (3 * (i / 3), i % 3);
+                    x87_dot3_store32([a[r], a[r + 1], a[r + 2]], [b[c], b[c + 3], b[c + 6]])
+                });
+                assert_eq!(x87_matrix3_product_store32(&a, &b), want, "{word:#x} {a:x?} {b:x?}");
+                if matrix3_product_fast(&a, &b).is_some() { fast += 1 } else { slow += 1 }
+            }
+        }
+        set_control_word(before);
+        assert!(fast > 50_000 && slow > 50_000, "{fast} {slow}");
+    }
+
+    /// Not a check: `cargo test --release ... -- --ignored --nocapture` prints both costs.
+    #[test]
+    #[ignore = "a timing"]
+    fn matrix_product_speed() {
+        use std::hint::black_box;
+        let before = control_word();
+        let m: [u32; 9] = std::array::from_fn(|i| (0.1f32 + i as f32 * 0.07).to_bits());
+        for word in [0x007fu16, 0x027f] {
+            set_control_word(word);
+            for _ in 0..3 {
+                let t = std::time::Instant::now();
+                for _ in 0..4_000_000 {
+                    let (a, b) = (black_box(m), black_box(m));
+                    black_box::<[u32; 9]>(std::array::from_fn(|i| {
+                        let (r, c) = (3 * (i / 3), i % 3);
+                        x87_dot3_store32([a[r], a[r + 1], a[r + 2]], [b[c], b[c + 3], b[c + 6]])
+                    }));
+                }
+                let one = t.elapsed();
+                let t = std::time::Instant::now();
+                for _ in 0..4_000_000 {
+                    black_box(x87_matrix3_product_store32(&black_box(m), &black_box(m)));
+                }
+                eprintln!("{word:#x}: {:.1} ns by entry, {:.1} ns whole", one.as_nanos() as f64 / 4e6, t.elapsed().as_nanos() as f64 / 4e6);
+            }
+        }
+        set_control_word(before);
     }
 
     /// [`x87_mul_store32`] and [`x87_dot3_store32`] answer exactly what the exact helpers composed

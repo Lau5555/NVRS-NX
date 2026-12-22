@@ -137,15 +137,7 @@ fn nine(e: &Engine, m: Ptr<NiMatrix3>) -> [u32; 9] {
 pub(crate) fn product_bits(e: &Engine, this: Ptr<NiMatrix3>, other: Ptr<NiMatrix3>) -> [u32; 9] {
     let a = nine(e, this);
     let b = nine(e, other);
-    let mut r = [0u32; 9];
-    for column in 0..3 {
-        for row in 0..3 {
-            let ar = [a[3 * row], a[3 * row + 1], a[3 * row + 2]];
-            let bc = [b[column], b[3 + column], b[6 + column]];
-            r[3 * row + column] = dot3(ar, bc).to_bits();
-        }
-    }
-    r
+    engine_core::x87::x87_matrix3_product_store32(&a, &b)
 }
 
 /// Whether every function [`compose`] calls is called directly.
