@@ -2256,8 +2256,9 @@ cuántas capturas hay por cuadro: si hay muchas quieto, no va a rendir.
 
 `~/fnv/medidas/claude-pr21-b210-1720` (b210, ON, ON con `NV_NATIVE_RENDERER_STATS=1`, b210). Una pasada encendida
 sin estadísticas: **+8 a +16 % al aire libre** (base 14,33→16,50; Novac 17,00→19,62; HELIOS 17,50→20,25; 188
-20,93→24,17; Goodsprings 15,60→18,12), **salón −27 %** (13,63→9,93, 62 cuadros de más de 100 ms). **La imagen no
-se miró.**
+20,93→24,17; Goodsprings 15,60→18,12), **salón −27 %** (13,63→9,93, 62 cuadros de más de 100 ms). **Imagen:** `~/fnv/medidas/claude-fotos-pr21-1807` (ruta quieta, 30 capturas por versión): en las 15
+posiciones quietas, diferencia media 0–4 sobre 255 y a la vista iguales (base, Novac, HELIOS, Goodsprings). Las
+diferencias grandes caen en pantallas de carga que aparecen en momentos distintos.
 
 `escena.txt`: afuera 1–8 capturas por cuadro y 1–2 ms de extracción; en el salón **75 capturas por cuadro por
 luz** («luz 22500» cada 300 cuadros), 8,7–13,8 ms. Las luces que titilan cambian la firma de luces en cada cuadro
