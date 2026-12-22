@@ -1921,6 +1921,53 @@ cada vista sirva; las capturas afectan la medida y no van en el ABBA.
 - Un kit que venía de reposo informó `focus: none` con HOME a la vista; los
   guiones lo aceptan sólo si la imagen es HOME.
 
+### Resultado de los recortes b202–b205 en consola · Claude · 22/12
+
+b206 (b201 + ruta) contra b207 (b205 + ruta), dos pasadas de cada una por
+`rutas/zonas.txt`, sin capturas, 1020/460,8 MHz, sin sombras solares.
+Datos en `~/fnv/medidas/claude-abba-b206-b207-final`.
+
+| Tramo | Versión | Pasadas | FPS | Típico (ms) | 95 % (ms) | 99 % (ms) | Peor (ms) | >100 ms | Dibujos | Cambio |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| base-quieto | b206 | 2 | 11.20 (11.2–11.2) | 88.2 | 93.4 | 101.8 | 195 | 4 | 941 |  |
+| base-quieto | b207 | 2 | 13.57 (13.6–13.6) | 72.8 | 77.8 | 88.2 | 182 | 2 | 941 | +21.2 % |
+| novac-quieto | b206 | 2 | 13.32 (13.2–13.4) | 71.0 | 84.8 | 113.7 | 570 | 5 | 666 |  |
+| novac-quieto | b207 | 2 | 15.60 (15.6–15.6) | 60.5 | 70.7 | 102.6 | 529 | 4 | 667 | +17.1 % |
+| novac-giro | b206 | 2 | 12.20 (11.9–12.5) | 70.5 | 100.2 | 479.9 | 838 | 7 | 662 |  |
+| novac-giro | b207 | 2 | 14.52 (14.5–14.5) | 60.3 | 82.0 | 170.9 | 716 | 7 | 657 | +19.1 % |
+| helios-quieto | b206 | 2 | 12.98 (12.8–13.1) | 71.6 | 84.5 | 110.3 | 933 | 6 | 1055 |  |
+| helios-quieto | b207 | 2 | 16.32 (16.2–16.5) | 57.9 | 64.3 | 89.8 | 852 | 2 | 1049 | +25.7 % |
+| helios-giro | b206 | 2 | 17.30 (17.3–17.3) | 55.5 | 73.0 | 76.9 | 186 | 1 | 558 |  |
+| helios-giro | b207 | 2 | 20.18 (20.1–20.2) | 47.0 | 59.9 | 84.6 | 254 | 2 | 555 | +16.6 % |
+| 188-quieto | b206 | 2 | 17.05 (16.9–17.2) | 58.0 | 61.8 | 68.8 | 242 | 1 | 500 |  |
+| 188-quieto | b207 | 2 | 20.01 (19.9–20.1) | 49.4 | 53.2 | 62.7 | 186 | 2 | 500 | +17.3 % |
+| 188-ida | b206 | 2 | 15.53 (15.4–15.7) | 59.2 | 77.6 | 205.8 | 428 | 11 | 450 |  |
+| 188-ida | b207 | 2 | 18.12 (17.8–18.4) | 49.9 | 67.2 | 179.2 | 701 | 10 | 451 | +16.6 % · otra posición |
+| 188-vuelta | b206 | 2 | 13.70 (13.5–13.9) | 71.9 | 83.8 | 103.3 | 143 | 4 | 610 |  |
+| 188-vuelta | b207 | 2 | 15.98 (15.9–16.0) | 61.9 | 70.5 | 103.7 | 319 | 6 | 612 | +16.6 % · otra posición |
+| salon-quieto | b206 | 2 | 9.89 (9.8–10.0) | 101.0 | 104.0 | 106.7 | 212 | 119 | 1734 |  |
+| salon-quieto | b207 | 2 | 13.14 (13.1–13.2) | 75.4 | 79.0 | 80.2 | 266 | 2 | 1738 | +32.9 % |
+| goodsprings-quieto | b206 | 2 | 12.36 (12.3–12.4) | 80.0 | 85.4 | 108.0 | 186 | 3 | 799 |  |
+| goodsprings-quieto | b207 | 2 | 14.95 (14.9–15.0) | 66.3 | 70.9 | 75.5 | 199 | 1 | 799 | +21.0 % |
+| goodsprings-giro | b206 | 2 | 14.16 (14.1–14.2) | 71.7 | 83.9 | 87.0 | 90 | 0 | 642 |  |
+| goodsprings-giro | b207 | 2 | 16.41 (16.4–16.5) | 62.0 | 70.3 | 74.6 | 118 | 1 | 645 | +16.0 % |
+
+**Media +20 % de FPS, entre +16 % y +33 %. El cuadro típico baja 12,3 ms.**
+Todas las diferencias superan el ruido entre pasadas. La mejora crece con los
+dibujos: el salón, con 1738, gana 25,6 ms. En `188-ida` y `188-vuelta` la
+posición final difiere en decenas de unidades por el largo de los cuadros.
+El peor cuadro de cada tramo no mejora: son cargas y picos aparte.
+
+Orden real: b206, b207, (b207 cortada), b207, b206. La pasada cortada se cerró
+al pasar del salón a Goodsprings.
+
+**Cierre sin resolver, anterior a estos cambios.** `_purecall` en el hilo 14
+(tareas de carga), dentro de `CreateClone` de un modelo: `00b4e3f0` →
+`00c659d0` → `00c8f400` → `00c8f5a0`. Llega como `LoadLibraryA("USER32.DLL")
+is not provided`, que es el intento de mostrar el error. El mismo camino
+aparece en `perfil62` (16/12). Parece una carrera entre clonar un cuerpo de
+Havok y destruirlo. Puede cortar una partida al cambiar de zona.
+
 ### Variables de render y referencia fnv_decomp
 
 | Lugar | Opción | Alcance |

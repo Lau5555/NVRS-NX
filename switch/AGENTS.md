@@ -5,6 +5,10 @@
 Al iniciar una sesión, consultá el plan para ubicar la próxima build y
 los criterios de prueba. Revisá el relevo más reciente antes de trabajar.
 
+**Resultado en consola, 22/12.** Los recortes b202–b205 dan +20 % de FPS de
+media (+16 a +33 % según la zona) y 12,3 ms menos por cuadro. Tabla en
+PLAN-HILO-PRINCIPAL.md.
+
 **b206 y b207 · Claude · 22/12/2026.** b201 y b205 con la ruta de medición por
 zonas (`NVSW_RUTA=1`, `ruta.txt`). Usarlas en lugar de b201/b205 para el ABBA.
 
