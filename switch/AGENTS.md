@@ -215,7 +215,7 @@ pueden tener IP fija. sys-agent usa el puerto 6000 y FTP el 6001.
    infla: la suma daba 292 ms en un frame de 184).
 7. nv-rs dejó el **dibujo nativo apagado por defecto** (`NV_NATIVE_DRAW`, #1378): el backend recibe
    los dos caminos (comandos del modelo D3D9 y `Cmd::Packets`). Se decide cuál con una medición.
-8. Lo que no se repite: `NV_PAR_RENDER` (10,6 contra 11,1), `NV_WAIT_SPIN_US`, `NV_PAR_BONES`,
+8. Lo que no se repite: `NV_PAR_RENDER` (10,6 contra 11,1; en b207, 1 FPS), `NV_WAIT_SPIN_US`, `NV_PAR_BONES` (b207: sin mejora),
    `NV_PAR_TASKS`, saltear la espera de `00b63a90` (8,4 FPS y un pánico), PGO, overclock de GPU,
    bajar resolución.
 

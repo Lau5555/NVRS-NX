@@ -1992,6 +1992,60 @@ vez en el salón. Por cuadro:
 - El overlay (80–90 % a 11 FPS) sigue sin coincidir: 48,6 ms sobre 88 son un
   55 %. Puede contar esperas; no está comprobado.
 
+**A 960x540** (`NVSW_RES=960x540`, `~/fnv/medidas/claude-gpu-540-b207-0406`), misma ruta:
+
+| Lugar | GPU 720p | GPU 540p | FPS 720p | FPS 540p |
+|---|---:|---:|---:|---:|
+| Escena de siempre | 48,6 ms | 34,6 ms | 13,66 | 13,71 |
+| Salón | 41,8 ms | 26,8 ms | 12,15 | 12,92 |
+| HELIOS One | 38,0 ms | 27,4 ms | 16,40 | 16,32 |
+| Goodsprings | 38,1 ms | 27,6 ms | 14,69 | 14,94 |
+| 188 | 32,7 ms | 23,2 ms | 19,83 | 20,20 |
+| Novac | 32,5 ms | 24,6 ms | 15,92 | 16,10 |
+
+Bajar la resolución ahorra 24–36 % de GPU y **hoy casi no cambia los FPS**,
+porque manda el hilo principal. La resolución dinámica no es el próximo paso:
+hará falta cuando el principal baje de ~45 ms.
+
+### Fases del cuadro en b207 · Claude · 22/12
+
+Perfil del host con 64 niveles, escena de siempre, 170 s, 13,2 FPS (~76 ms)
+con el perfilador (`~/fnv/medidas/claude-b207-host-0357`). Es la primera vista por
+fases: con 24 niveles las pilas llegaban cortadas. Tiempos inclusivos.
+
+| Fase | Tiempo |
+|---|---:|
+| Dibujo y espera (`0086ff70`) | 43,8 ms |
+| · mundo, primera mitad (`world_draw_first`) | 15,9 ms |
+| · mundo, segunda mitad, casi todo transparencias | 14,7 ms |
+| · recorrido de visibilidad (`bs_process_scene`) | 6,2 ms |
+| Scripts y cola de escena después de la IA (`008705d0`) | 13,4 ms |
+| · scripts del juego y xNVSE | 6,7 ms |
+| Tareas no aptas durante el dibujo (`0086f6a0`) | 9,6 ms |
+| · animación de actores (`0096c970`), en serie | 6,9 ms |
+| `0086f940` y anteriores | 4,9 ms |
+
+`render_pass` suma 31,5 ms dentro del dibujo.
+
+### Animación y visibilidad repartidas, otra vez · b207 · Claude · 22/12
+
+Las pruebas de `NV_PAR_BONES` y `NV_PAR_RENDER` eran de los bloques 17–39,
+antes de destrabar la GPU en el 164. Se repitieron en b207 con
+`rutas/quieto.txt` y dos ayudantes (`~/fnv/medidas/claude-reparto-b207-*`):
+
+| Opción | Resultado |
+|---|---|
+| `NV_PAR_BONES=on` | entre −3,3 % y +0,5 % en seis lugares, una pasada |
+| `NV_PAR_RENDER=1` | 1,0 FPS; la ruta se corta en el primer viaje |
+| las dos | 1,3 FPS; igual |
+
+**Siguen sin servir, ahora sin la GPU de por medio.** El techo era de 6–7 ms
+cada una. El derrumbe de `NV_PAR_RENDER` no está explicado: `Split::work` y
+`Split::wait` (`culling/par.rs`) esperan girando con `yield_now`, que en la
+consola es `svcSleepThread(-1)`, con hilos de prioridad 0x3b en los tres
+núcleos. Es la primera sospecha, sin comprobar. Cualquier plan con otro núcleo
+debería dormir en una señal y no girar.
+
 ### Variables de render y referencia fnv_decomp
 
 | Lugar | Opción | Alcance |

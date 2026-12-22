@@ -1,0 +1,34 @@
+# Retraso del mando: giros cortos con pausas y una caminata, en la escena de siempre.
+# Comparar `jug_edad_med` y `jug_suma/jug_swaps` de [pad173] con NVSW_STICK_FRESCO=0 y =1.
+menu 5
+orden load Save1_Exterior
+mundo 15
+orden tgm
+mundo 2
+medir quieto 15
+mover 1.2 der 0.6 0
+mover 0.8
+mover 1.2 der -0.6 0
+mover 0.8
+mover 1.2 der 0.6 0
+mover 0.8
+mover 1.2 der -0.6 0
+mover 0.8
+mover 1.2 der 0.6 0
+mover 0.8
+mover 1.2 der -0.6 0
+mover 0.8
+mover 1.2 der 0.6 0
+mover 0.8
+mover 1.2 der -0.6 0
+mover 0.8
+mover 1.2 der 0.6 0
+mover 0.8
+mover 1.2 der -0.6 0
+mover 0.8
+mover 1.2 der 0.6 0
+mover 0.8
+mover 1.2 der -0.6 0
+mover 0.8
+medir ida 12 izq 0 1
+medir vuelta 12 izq 0 -1
