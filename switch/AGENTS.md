@@ -5,6 +5,10 @@
 Al iniciar una sesión, consultá el plan para ubicar la próxima build y
 los criterios de prueba. Revisá el relevo más reciente antes de trabajar.
 
+**Decisión de Lauty, 21/12.** Primero medir b201 y b205 en consola. La rama
+experimental con la extracción del PR #21 espera esos resultados. Orden en
+PLAN-HILO-PRINCIPAL.md, «primero medir».
+
 **b205 · Claude · 21/12/2026.** Al enlazar una textura se saltean sin llamada
 los estados que ya tienen el valor (`quiet_target`, `shader/state.rs`).
 xNVSE y `phys_blend` usan `AddrMap`. Sin probar en consola. Medir b201

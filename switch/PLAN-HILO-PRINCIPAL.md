@@ -1870,6 +1870,19 @@ cambiarlo) e `iMultiSample` (0 contra 1). No queda margen gratis en el INI:
 la prueba de distancia del presupuesto sólo puede bajar del mínimo de PC, con
 objetos que aparecen más cerca. Pierde prioridad.
 
+### Decisión de Lauty · 21/12 · primero medir
+
+La rama experimental con la extracción del PR #21 queda **anotada y sin
+empezar**. Orden acordado:
+
+1. b201: mando (`NVSW_STICK_FRESCO` 0/1/1/0) y tiempos de GPU.
+2. ABBA b201/b205, fijo y recorrido, comparando también la imagen. Si algo
+   falla, separar con b202, b203 y b204.
+3. Con esos resultados decidir entre la rama del #21 y la resolución
+   dinámica.
+
+No sumar más recortes al hilo principal hasta tener el resultado del punto 2.
+
 ### Variables de render y referencia fnv_decomp
 
 | Lugar | Opción | Alcance |
