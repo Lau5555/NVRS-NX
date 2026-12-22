@@ -116,7 +116,7 @@ pub(crate) fn nivel_cambiado(data: &[u8]) -> Option<Vec<u8>> {
 #[cfg(target_os = "horizon")]
 pub use wgpu_deko3d as nativo;
 
-#[cfg(target_os = "horizon")]
+#[cfg(any(target_os = "horizon", test))]
 pub mod pad_timing;
 
 pub mod sink {

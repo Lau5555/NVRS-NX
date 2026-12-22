@@ -34,6 +34,87 @@ struct Medida {
     ventana: Ventana,
     pendiente: Option<Giro>,
     cola: [Option<(u32, Giro, u64)>; 16],
+    jugador: Jugador,
+}
+
+/// b201: el retraso hasta el cuadro que muestra el giro. El juego mueve al jugador (`0086f940`)
+/// antes de leer el mando (`0086f390`), así que lo leído en un cuadro se usa en el siguiente. Las
+/// medidas de arriba siguen la lectura; éstas siguen el stick que usa el jugador
+/// ([`consumir`], justo antes de cada cuadro de `main`) hasta el swap de ese mismo cuadro.
+#[derive(Default)]
+struct Jugador {
+    referencia: Option<[i16; 2]>,
+    cambio: Option<u64>,
+    /// Cuándo se leyó de HID lo que el juego guardó en su última lectura.
+    hid_guardado: Option<u64>,
+    pendiente: Option<Giro>,
+    cola: [Option<(u32, Giro, u64)>; 16],
+    v: VentanaJugador,
+}
+
+#[derive(Default)]
+struct VentanaJugador {
+    cuadros: u64,
+    frescos: u64,
+    edad_suma: u64,
+    edad: u64,
+    giros: u64,
+    swaps: u64,
+    total_suma: u64,
+    total: (u64, u64),
+    tramos: [u64; 3],
+}
+
+fn distancia(a: [i16; 2], b: [i16; 2]) -> u16 {
+    a[0].abs_diff(b[0]).max(a[1].abs_diff(b[1]))
+}
+
+impl Jugador {
+    fn muestra(&mut self, t: u64, stick: [i16; 2]) {
+        let Some(referencia) = self.referencia else { return };
+        if distancia(referencia, stick) >= 4096 {
+            self.cambio.get_or_insert(t);
+        } else {
+            self.cambio = None;
+        }
+    }
+
+    fn consumir(&mut self, t: u64, main: u64, stick: [i16; 2], hid: Option<u64>) {
+        self.v.cuadros += 1;
+        if let Some(hid) = hid {
+            let edad = t.saturating_sub(hid);
+            self.v.edad_suma += edad;
+            self.v.edad = self.v.edad.max(edad);
+        }
+        let referencia = *self.referencia.get_or_insert(stick);
+        // Con la lectura guardada, un cambio reciente todavía no llegó al jugador: sigue pendiente.
+        if distancia(referencia, stick) >= 4096 {
+            if let Some(hid) = self.cambio.take() {
+                self.v.giros += 1;
+                self.pendiente = Some(Giro { hid, lectura: t, main });
+            }
+            self.referencia = Some(stick);
+        }
+    }
+
+    fn enviar(&mut self, numero: u32, t: u64) {
+        self.cola[numero as usize % 16] = self.pendiente.take().map(|g| (numero, g, t));
+    }
+
+    fn swap(&mut self, numero: u32, t: u64) {
+        let slot = &mut self.cola[numero as usize % 16];
+        if !matches!(slot, Some((id, _, _)) if *id == numero) {
+            return;
+        }
+        let Some((_, g, envio)) = slot.take() else { return };
+        let total = t.saturating_sub(g.hid);
+        self.v.swaps += 1;
+        self.v.total_suma += total;
+        if total >= self.v.total.0 {
+            self.v.total = (total, g.main);
+            self.v.tramos = [g.lectura.saturating_sub(g.hid), envio.saturating_sub(g.lectura), t.saturating_sub(envio)];
+        }
+    }
 }
 
 fn pico(max: &mut (u64, u64), ms: u64, frame: u64) {
@@ -50,6 +131,7 @@ struct Giro {
 
 impl Medida {
     fn enviar(&mut self, numero: u32, t: u64) {
+        self.jugador.enviar(numero, t);
         let slot = &mut self.cola[numero as usize % 16];
         if slot.is_some() {
             self.ventana.perdidos += 1;
@@ -58,6 +140,7 @@ impl Medida {
     }
 
     fn swap(&mut self, numero: u32, t: u64) {
+        self.jugador.swap(numero, t);
         let slot = &mut self.cola[numero as usize % 16];
         if !matches!(slot,Some((id,_,_)) if *id==numero) {
             return;
@@ -75,6 +158,7 @@ impl Medida {
     }
 
     fn muestra(&mut self, t: u64, stick: [i16; 2]) {
+        self.jugador.muestra(t, stick);
         let v = &mut self.ventana;
         v.muestras += 1;
         if let Some(antes) = self.hid.replace(t) {
@@ -138,6 +222,22 @@ pub fn leer(stick: [i16; 2], aplazados: u32) {
     anotar(|m, t| m.leer(t, stick, aplazados));
 }
 
+/// b201: `Controls::Poll` guardó la última muestra de HID en el estado del juego.
+pub fn guardado() {
+    anotar(|m, _| m.jugador.hid_guardado = m.hid);
+}
+
+/// b201: empieza un cuadro de `main` y el jugador va a usar `stick`; `fresco` si se acaba de copiar
+/// la última muestra de HID, si no es lo que guardó la lectura del cuadro anterior.
+pub fn consumir(stick: [i16; 2], fresco: bool) {
+    anotar(|m, t| {
+        let hid = if fresco { m.hid } else { m.jugador.hid_guardado };
+        m.jugador.v.frescos += u64::from(fresco);
+        let main = m.frame;
+        m.jugador.consumir(t, main, stick, hid);
+    });
+}
+
 pub fn frame(numero: u64) {
     anotar(|m, _| m.frame = numero);
 }
@@ -160,15 +260,18 @@ pub fn swap(numero: u32) {
 
 pub fn resumen() -> Option<String> {
     let (inicio, datos) = RELOJ.get()?;
-    let (frame, v) = {
+    let (frame, v, j) = {
         let mut m = datos.lock().ok()?;
-        (m.frame, std::mem::take(&mut m.ventana))
+        (m.frame, std::mem::take(&mut m.ventana), std::mem::take(&mut m.jugador.v))
     };
     Some(format!(
-        "[pad173] t={} main={frame} perf={} hid={} xinput={} giros={} aplazados={} max_ms@main hid={}@{} xinput={}@{} edad={}@{} giro={}@{} present={}@{} swaps={} perdidos={} hid_swap={}@{} tramos_ms={}/{}/{}",
+        "[pad173] t={} main={frame} perf={} hid={} xinput={} giros={} aplazados={} max_ms@main hid={}@{} xinput={}@{} edad={}@{} giro={}@{} present={}@{} swaps={} perdidos={} hid_swap={}@{} tramos_ms={}/{}/{} \
+         jug_cuadros={} jug_frescos={} jug_edad_med={} jug_edad_max={} jug_giros={} jug_swaps={} jug_suma={} jug_max={}@{} jug_tramos={}/{}/{}",
         inicio.elapsed().as_millis(), v.n_present, v.muestras, v.consultas, v.giros, v.aplazados,
         v.hid.0, v.hid.1, v.consulta.0, v.consulta.1, v.edad.0, v.edad.1,
-        v.giro.0, v.giro.1, v.present.0, v.present.1,v.swaps,v.perdidos,v.total.0,v.total.1,v.tramos[0],v.tramos[1],v.tramos[2]
+        v.giro.0, v.giro.1, v.present.0, v.present.1,v.swaps,v.perdidos,v.total.0,v.total.1,v.tramos[0],v.tramos[1],v.tramos[2],
+        j.cuadros, j.frescos, j.edad_suma / j.cuadros.max(1), j.edad, j.giros, j.swaps, j.total_suma,
+        j.total.0, j.total.1, j.tramos[0], j.tramos[1], j.tramos[2]
     ))
 }
 
@@ -192,6 +295,38 @@ mod tests {
         assert_eq!(m.ventana.swaps, 1);
         assert_eq!(m.ventana.total.0, 70);
         assert_eq!(m.ventana.tramos, [15, 5, 50]);
+    }
+
+    /// El giro llega a HID en 10, el juego lo lee en 50 y presenta en 90 un cuadro que todavía no lo
+    /// usa; el jugador lo usa en 100 y se ve en 190. Con el stick fresco se usa en el cuadro anterior.
+    #[test]
+    fn el_jugador_usa_la_lectura_del_cuadro_anterior() {
+        let mut m = Medida::default();
+        m.muestra(0, [0, 0]);
+        m.jugador.consumir(0, 0, [0, 0], Some(0));
+        m.muestra(10, [9000, 0]);
+        m.jugador.consumir(20, 1, [0, 0], Some(0));
+        m.leer(50, [9000, 0], 0);
+        m.enviar(1, 80);
+        m.swap(1, 90);
+        assert_eq!((m.ventana.total.0, m.jugador.v.swaps), (80, 0));
+        m.muestra(95, [9000, 0]);
+        m.jugador.consumir(100, 2, [9000, 0], Some(50));
+        m.enviar(2, 170);
+        m.swap(2, 190);
+        assert_eq!((m.jugador.v.giros, m.jugador.v.swaps), (1, 1));
+        assert_eq!(m.jugador.v.total, (180, 2));
+        assert_eq!(m.jugador.v.tramos, [90, 70, 20]);
+        assert_eq!((m.jugador.v.edad, m.jugador.v.edad_suma), (50, 70));
+
+        let mut m = Medida::default();
+        m.muestra(0, [0, 0]);
+        m.jugador.consumir(0, 0, [0, 0], Some(0));
+        m.muestra(10, [9000, 0]);
+        m.jugador.consumir(20, 1, [9000, 0], Some(10));
+        m.enviar(1, 80);
+        m.swap(1, 90);
+        assert_eq!(m.jugador.v.total, (80, 1));
     }
 
     #[test]

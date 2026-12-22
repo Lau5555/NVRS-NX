@@ -1564,6 +1564,34 @@ la marca del paso 14 (el jugador consume) para medir directamente
 `hid → consumo → presentación del cuadro siguiente`. Sirve para confirmar
 este cálculo antes de cambiar nada.
 
+### b201 · sticks frescos y retraso visible · Claude · 21/12
+
+Junta b201 y b202 del plan en una build. No se tocó `main.rs` ni
+`engine-typed`: entre el comienzo de `main_frame` y `0086f940` nada lee los
+sticks, así que alcanza con refrescarlos desde el host.
+
+- **Condiciones para refrescar:** `NVSW_STICK_FRESCO=1`, mando conectado,
+  fuera de menús (`011dea2b`) y sticks iguales a los que recibió la última
+  lectura de `Controls::Poll`. Si el juego o JIP los borraron o cambiaron
+  (V.A.T.S., controles desactivados), no se tocan. Límite conocido: con el
+  stick en reposo en esa lectura no se distingue «borrado» de «quieto», y
+  un movimiento podría verse durante un cuadro.
+- **La interfaz** consulta el mando en otra dirección en cada cuadro. No
+  cuenta como lectura del juego.
+- **Medidas `jug_*` en `[pad173]`**, con la opción apagada o encendida:
+  `jug_edad_med` y `jug_edad_max` (ms entre la muestra de HID y su uso),
+  `jug_suma`/`jug_swaps` (retraso medio de los giros hasta el cuadro que los
+  muestra), `jug_max` y `jug_tramos`. Con el recorrido automático los sticks
+  cambian de golpe y la medida es exacta. En un giro continuo a mano, el
+  retraso con la opción apagada puede quedar subestimado; ahí conviene
+  comparar la edad.
+- **Pruebas en PC:** 5 de `pad_timing` y 98 de `xinput`. Las de
+  `engine-platform` no compilan en PC sin un reemplazo temporal de
+  `sound_out::audout`; el problema es anterior a b201.
+
+Validación: ABBA off/on del mismo NRO, fijo y recorrido, y una prueba a mano
+con disparos, menús, Pip-Boy y V.A.T.S.
+
 ### Variables de render y referencia fnv_decomp
 
 | Lugar | Opción | Alcance |

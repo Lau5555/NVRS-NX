@@ -4,6 +4,9 @@ Para las modificaciones posteriores al rebase, ver [cambios de Codex b175–b198
 
 ## Actualización del 21/12
 
+- b201 agrega `before_main_frame` en `crates/engine-platform/src/xinput.rs`,
+  llamado por `nvhost` a través de `crates/host/src/player_move.rs`, y las
+  medidas `jug_*` en `crates/d3d9-wgpu/src/pad_timing.rs`.
 - b200 cambia `crates/wgpu-dk/src/shader_cache.rs`: hilo `nv-shader-sd`
   para escribir la caché y clave previa con `shaders::TRADUCCION`.
 - b199 agrega `crates/wgpu-dk/src/desglose.rs` y pasa el desglose por

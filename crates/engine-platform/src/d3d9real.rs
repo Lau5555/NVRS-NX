@@ -135,6 +135,14 @@ pub fn mando_actual() -> Option<MandoSwitch> {
     None
 }
 
+/// b201: los sticks de la última lectura del mando (`None` en un backend sin mando).
+pub fn sticks_actuales() -> Option<[i16; 4]> {
+    #[cfg(target_os = "horizon")]
+    { horizon_window::sticks_actuales() }
+    #[cfg(not(target_os = "horizon"))]
+    { None }
+}
+
 /// La primera vez que el juego pregunta por el mando: en Horizon una línea en `log.txt`.
 #[cfg(target_os = "horizon")]
 pub fn marcar_consulta_xinput(botones: u16) {

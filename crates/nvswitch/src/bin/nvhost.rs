@@ -238,7 +238,7 @@ fn soltar_reserva() {
 /// El bloque de `scripts/patch.py` con el que se compiló: `log.txt` dice cuál corre, para no
 /// mirar la corrida de un build viejo creyendo que es la última.
 #[cfg(target_os = "horizon")]
-const PARCHE: u32 = 200;
+const PARCHE: u32 = 201;
 
 /// Bloque 73: la memoria de transferencia de nvdrv (`__nx_nv_transfermem_size`, weak en libnx con
 /// 8 MiB). nvservices guarda ahí lo de cada handle de nvmap, y deko3d hace un `DkMemBlock` por
@@ -854,6 +854,12 @@ mod perfil_host {
     fn bucle(log: fn(&str)) {
         let mut propio = 0u64;
         unsafe { svcGetThreadId(&mut propio, 0xFFFF_8000) };
+        // b201: no pausar hilos hasta el primer cuadro. Una corrida de b200 (21/12) se trabó en el
+        // arranque, antes de abrir deko3d, con el perfilador recién encendido.
+        while d3d9_wgpu::latido::presentados() == 0 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        log("[nvhost] b201: perfilador del host muestreando");
         let principal = unsafe { envGetMainThreadHandle() };
         let mut propio_ex: HashMap<(u16, u64), u32> = HashMap::new();
         let mut inclusivo: HashMap<(u16, u64), u32> = HashMap::new();
@@ -1786,6 +1792,9 @@ fn main() {
     if heap::release_reserve() {
         log("[nvhost] bloque 64: reserva de emergencia devuelta al heap (64 MiB) antes del primer frame");
     }
+    // b201: `NVSW_STICK_FRESCO=1` le da al jugador los sticks de ahora y no los del cuadro anterior.
+    let stick_fresco = std::env::var("NVSW_STICK_FRESCO").is_ok_and(|v| v.trim() == "1");
+    log(&format!("[stick201] modo efectivo {}", if stick_fresco { "On" } else { "Off" }));
     // Los frames de `main`. Sin entrada por ahora: el juego avanza con teclas y mouse en cero.
     let mut frames: u64 = 0;
     let log_cada: u64 = std::env::var("NVSW_LOG_CADA").ok().and_then(|v| v.parse().ok()).filter(|&n| n > 0).unwrap_or(600); // bloque 131: por defecto cada 600 (A/B del 129: lógica 87 → 70 ms)
@@ -1834,6 +1843,8 @@ fn main() {
     loop {
         game.set_keys_down(&[]);
         game.mouse([0; 3], [false; 8]);
+        // b201: el cuadro mueve al jugador antes de leer el mando (`engine_platform::xinput::before_main_frame`).
+        game.before_main_frame(stick_fresco);
         if !game.main_frame() {
             break;
         }

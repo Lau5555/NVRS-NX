@@ -688,6 +688,12 @@ pub fn mando_actual() -> Option<super::MandoSwitch> {
     Some(mando)
 }
 
+/// b201: los sticks de la última lectura de HID, sin tocar las marcas de botones ([`PULSADOS`],
+/// [`SOLTADOS`], [`VISTO`]), que sólo gasta [`mando_actual`].
+pub fn sticks_actuales() -> Option<[i16; 4]> {
+    MANDO.lock().ok()?.map(|m| m.sticks)
+}
+
 /// La primera vez que el juego pregunta por el mando (`XInputGetState(0)`): una línea en `log.txt`,
 /// que es la prueba de que el juego ve el mando de la consola y no sólo el teclado.
 pub fn marcar_consulta_xinput(botones: u16) {

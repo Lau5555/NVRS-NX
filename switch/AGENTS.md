@@ -5,6 +5,14 @@
 Al iniciar una sesión, consultá el plan para ubicar la próxima build y
 los criterios de prueba. Revisá el relevo más reciente antes de trabajar.
 
+**b201 · Claude · 21/12/2026.** Mando: el cuadro mueve al jugador antes de
+leer el mando, así que usa los sticks del cuadro anterior.
+`NVSW_STICK_FRESCO=1` (apagado por defecto) copia los sticks actuales justo
+antes de `main_frame`. Botones, gatillos y menús no cambian. `[pad173]` suma
+campos `jug_*`: edad del stick que usa el jugador y retraso hasta el cuadro
+que muestra el giro. El perfilador del host espera el primer cuadro.
+Sin probar en consola.
+
 **b200 · Claude · 21/12/2026.** Caché de shaders sin escrituras en el
 render. En b199, el 69 % del tiempo de los pipelines lentos se fue en
 escribir la caché en la SD y el 29 % en leerla; UAM fue cerca de 0. b200

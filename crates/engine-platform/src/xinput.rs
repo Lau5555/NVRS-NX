@@ -136,6 +136,56 @@ pub trait PadSource: Send {
 #[derive(Default)]
 pub struct Pads {
     source: Option<Box<dyn PadSource>>,
+    /// b201: the sticks last answered into the game's own pad state ([`GAME_PAD_STATE`]).
+    guardados: Option<[i16; 4]>,
+}
+
+/// The pad state `Controls::Poll` (`00a23010`) has filled, 16 bytes; the interface asks into another.
+pub const GAME_PAD_STATE: u32 = 0x011f_35a8;
+/// The game's "pad connected" byte, set by `Controls::Poll`.
+const GAME_PAD_CONNECTED: u32 = 0x011f_35c8;
+/// The game's "a menu is up" byte: with it `Main::OnIdle_UpdatePlayer` (`0086f940`) doesn't move the player.
+const IN_MENU: u32 = 0x011d_ea2b;
+
+/// The four stick axes of a pad state's 16 bytes.
+fn sticks_of(state: &[u8; 16]) -> [i16; 4] {
+    std::array::from_fn(|i| i16::from_le_bytes([state[8 + 2 * i], state[9 + 2 * i]]))
+}
+
+/// b201 (Switch): called by the host right before each frame of `main`. The frame moves the player
+/// (`0086f940`) before it polls the pad (`0086f390`), so the player uses what the previous frame's
+/// poll left: at 11 FPS, a whole frame late. With `fresco`, the sticks in the game's pad state become
+/// `ahora`, the console's latest; the buttons, the triggers, the packet number and the previous
+/// frame's copy stay, so no press is lost or seen twice, and the poll reads everything again.
+///
+/// Left alone in a menu (a stick crossing its dead zone there is a key press, told by comparing with
+/// the previous copy), with no pad, and when the state's sticks aren't what the last poll was answered:
+/// then the game or JIP cleared or changed them (V.A.T.S., controls disabled). A stick at rest at that
+/// poll can't be told from a cleared one, so there a movement can show for one frame.
+///
+/// Answers whether the sticks are fresh, and tells the pad timing what the player will use.
+pub fn before_main_frame(e: &mut Engine, ahora: Option<[i16; 4]>, fresco: bool) -> bool {
+    let Some(guardados) = state!(e).pads.guardados else {
+        return false;
+    };
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&e.mem.bytes(GAME_PAD_STATE, 16));
+    let sticks = sticks_of(&bytes);
+    let jugando = e.mem.u8(IN_MENU) == 0 && e.mem.u8(GAME_PAD_CONNECTED) != 0;
+    let mut puesto = false;
+    if let (true, true, Some(ahora)) = (fresco && jugando, sticks == guardados, ahora) {
+        for (i, v) in ahora.iter().enumerate() {
+            e.mem.write(GAME_PAD_STATE + 8 + 2 * i as u32, &v.to_le_bytes());
+        }
+        state!(e).pads.guardados = Some(ahora);
+        puesto = true;
+    }
+    #[cfg(target_os = "horizon")]
+    if jugando {
+        let [_, _, x, y] = ahora.filter(|_| puesto).unwrap_or(sticks);
+        d3d9_wgpu::pad_timing::consumir([x, y], puesto);
+    }
+    puesto
 }
 
 impl std::fmt::Debug for Pads {
@@ -413,6 +463,11 @@ pub fn xinput_get_state(e: &mut Engine, user: u32, state: Ptr) -> u32 {
     let result = source.get_state(user, &mut bytes);
     if bytes != before {
         e.mem.write(state.addr(), &bytes);
+    }
+    if user == 0 && state.addr() == GAME_PAD_STATE {
+        state!(e).pads.guardados = (result == ERROR_SUCCESS).then(|| sticks_of(&bytes));
+        #[cfg(target_os = "horizon")]
+        d3d9_wgpu::pad_timing::guardado();
     }
     result
 }

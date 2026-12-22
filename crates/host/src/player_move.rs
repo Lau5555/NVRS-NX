@@ -1622,6 +1622,17 @@ fn mouse_script() -> &'static [MouseStep] {
 }
 
 impl crate::Host {
+    /// b201 (Switch): right before [`Host::main_frame`], the console's sticks as they are now for the
+    /// player's update, with `fresh` (`engine_platform::xinput::before_main_frame`).
+    pub fn before_main_frame(&mut self, fresh: bool) {
+        self.join();
+        engine_platform::xinput::before_main_frame(
+            &mut self.engine,
+            engine_platform::d3d9real::sticks_actuales(),
+            fresh,
+        );
+    }
+
     /// One frame of the game's own main loop when its `main` runs as the main thread
     /// ([`PlayerMovement::main_frame`]); false when it doesn't run or stopped.
     pub fn main_frame(&mut self) -> bool {

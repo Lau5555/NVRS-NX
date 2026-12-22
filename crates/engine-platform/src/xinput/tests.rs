@@ -565,3 +565,69 @@ fn the_playstation_pads_come_before_the_databases() {
     assert_eq!(chain.get_state(1, &mut state), ERROR_SUCCESS);
     assert_eq!(PadState::from_bytes(&state).packet, 2);
 }
+
+/// b201: before a frame of `main` only the sticks of the game's own pad state are made fresh, and only
+/// when they are still what the last poll was answered, out of the menus.
+#[test]
+fn the_sticks_are_fresh_before_the_frame() {
+    struct Fijo;
+    impl PadSource for Fijo {
+        fn get_state(&mut self, _user: u32, state: &mut [u8; 16]) -> u32 {
+            *state = PadState {
+                packet: 7,
+                buttons: buttons::A,
+                left_trigger: 255,
+                thumb_rx: 1000,
+                thumb_ry: -2000,
+                ..PadState::default()
+            }
+            .to_bytes();
+            ERROR_SUCCESS
+        }
+        fn set_state(&mut self, _user: u32, _vibration: &[u8; 4]) -> u32 {
+            ERROR_SUCCESS
+        }
+    }
+    let mut e = Engine::new();
+    for page in [GAME_PAD_STATE & !0xfff, IN_MENU & !0xfff] {
+        e.mem.map(page, 0x1000);
+    }
+    let ahora = [1, -2, 30000, i16::MIN];
+    // Before the first poll nothing is touched.
+    set_source(&mut e, Some(Box::new(Fijo)));
+    assert!(!before_main_frame(&mut e, Some(ahora), true));
+
+    let poll = |e: &mut Engine| {
+        assert_eq!(xinput_get_state(e, 0, Ptr::new(GAME_PAD_STATE)), ERROR_SUCCESS);
+        e.mem.write(GAME_PAD_CONNECTED, &[1]);
+        e.mem.bytes(GAME_PAD_STATE, 16)
+    };
+    let leido = poll(&mut e);
+    // Off, with nothing newer, and in a menu: as the poll left it.
+    assert!(!before_main_frame(&mut e, Some(ahora), false));
+    assert!(!before_main_frame(&mut e, None, true));
+    e.mem.write(IN_MENU, &[1]);
+    assert!(!before_main_frame(&mut e, Some(ahora), true));
+    e.mem.write(IN_MENU, &[0]);
+    assert_eq!(e.mem.bytes(GAME_PAD_STATE, 16), leido);
+
+    // Fresh: the packet, the buttons and the triggers stay.
+    assert!(before_main_frame(&mut e, Some(ahora), true));
+    let nuevo = e.mem.bytes(GAME_PAD_STATE, 16);
+    assert_eq!(nuevo[..8], leido[..8]);
+    let words: Vec<i16> = nuevo[8..].chunks(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+    assert_eq!(words, ahora);
+
+    // The game cleared the sticks after its poll: they stay cleared.
+    poll(&mut e);
+    e.mem.write(GAME_PAD_STATE + 8, &[0; 8]);
+    assert!(!before_main_frame(&mut e, Some(ahora), true));
+    assert_eq!(e.mem.bytes(GAME_PAD_STATE + 8, 8), [0; 8]);
+
+    // The interface's own question doesn't count as the game's poll.
+    poll(&mut e);
+    e.mem.map(0x2_0000, 0x1000);
+    set_source(&mut e, None);
+    xinput_get_state(&mut e, 0, Ptr::new(0x2_0000));
+    assert!(before_main_frame(&mut e, Some(ahora), true));
+}
