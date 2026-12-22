@@ -5,6 +5,12 @@
 Al iniciar una sesión, consultá el plan para ubicar la próxima build y
 los criterios de prueba. Revisá el relevo más reciente antes de trabajar.
 
+**b202 · Claude · 21/12/2026.** La build de consola deja afuera la capa que
+usaba el hilo de dibujo (~4,8 ms por cuadro en consultas inútiles). Con
+`NVSW_CAPA_DIBUJO=1` al compilar se vuelve a incluir. Suma la multiplicación
+de matrices con una sola comprobación y el perfilador de 64 niveles.
+Sin probar en consola.
+
 **b201 · Claude · 21/12/2026.** Mando: el cuadro mueve al jugador antes de
 leer el mando, así que usa los sticks del cuadro anterior.
 `NVSW_STICK_FRESCO=1` (apagado por defecto) copia los sticks actuales justo

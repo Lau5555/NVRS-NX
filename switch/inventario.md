@@ -4,6 +4,9 @@ Para las modificaciones posteriores al rebase, ver [cambios de Codex b175–b198
 
 ## Actualización del 21/12
 
+- b202 agrega `PACKETS` en `crates/engine-core/src/draw_thread.rs`, usado por
+  `draw_items.rs`, `draw/capture.rs`, `draw/detach.rs` y `host/draw_thread.rs`,
+  y `x87_matrix3_product_store32` en `crates/engine-core/src/x87.rs`.
 - b201 agrega `before_main_frame` en `crates/engine-platform/src/xinput.rs`,
   llamado por `nvhost` a través de `crates/host/src/player_move.rs`, y las
   medidas `jug_*` en `crates/d3d9-wgpu/src/pad_timing.rs`.

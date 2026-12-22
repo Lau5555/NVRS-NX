@@ -17,6 +17,7 @@
 //! Off by default; off, [`word`] and [`set_word`] are the guest reads and writes they replace, behind one relaxed
 //! load. The view is per run (the kernel table's address keys it), so tests' engines keep their own.
 
+use engine_core::draw_thread::PACKETS;
 use engine_core::Engine;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -25,7 +26,7 @@ use std::sync::{Mutex, OnceLock};
 /// `NV_DRAW_DETACH=1` (or `on`), read once.
 pub fn switch_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| {
+    PACKETS && *ON.get_or_init(|| {
         matches!(
             std::env::var("NV_DRAW_DETACH").as_deref(),
             Ok("1") | Ok("on")
@@ -63,7 +64,7 @@ pub fn open(e: &mut Engine, addrs: &[u32]) {
 /// Closes this run's view: every word goes back to guest memory. Nothing when none is open (one relaxed load
 /// when no run has one: the switch off).
 pub fn close(e: &mut Engine) {
-    if !OPEN.load(Relaxed) {
+    if !PACKETS || !OPEN.load(Relaxed) {
         return;
     }
     let id = run(e);
@@ -87,7 +88,7 @@ pub fn close(e: &mut Engine) {
 
 /// Whether this run has a view open.
 pub fn is_open(e: &Engine) -> bool {
-    if !OPEN.load(Relaxed) {
+    if !PACKETS || !OPEN.load(Relaxed) {
         return false;
     }
     let id = run(e);
@@ -126,7 +127,7 @@ pub fn word(e: &Engine, addr: u32) -> u32 {
     if let Some(value) = super::capture::list_word(e, addr) {
         return value;
     }
-    if OPEN.load(Relaxed) {
+    if PACKETS && OPEN.load(Relaxed) {
         if let Some(value) = in_view(e, addr) {
             return value;
         }
@@ -140,7 +141,7 @@ pub fn set_word(e: &mut Engine, addr: u32, value: u32) {
     if super::capture::set_list_word(e, addr, value) {
         return;
     }
-    if OPEN.load(Relaxed) && store_in_view(e, addr, value) {
+    if PACKETS && OPEN.load(Relaxed) && store_in_view(e, addr, value) {
         return;
     }
     e.set_global(addr, value);
@@ -337,7 +338,7 @@ pub fn suspended<R>(e: &mut Engine, f: impl FnOnce(&mut Engine) -> R) -> R {
         super::capture::lists_in(e, &handed);
         return answer;
     }
-    if !OPEN.load(Relaxed) {
+    if !PACKETS || !OPEN.load(Relaxed) {
         return f(e);
     }
     let id = run(e);
@@ -371,7 +372,7 @@ pub fn suspended_for<R>(
     words: impl FnOnce(&Engine) -> Vec<u32>,
     f: impl FnOnce(&mut Engine) -> R,
 ) -> R {
-    if !OPEN.load(Relaxed) && !super::capture::lists_here(e) {
+    if !PACKETS || !OPEN.load(Relaxed) && !super::capture::lists_here(e) {
         return f(e);
     }
     let addrs = words(e);
@@ -381,7 +382,7 @@ pub fn suspended_for<R>(
         super::capture::lists_in(e, &handed);
         return answer;
     }
-    if !OPEN.load(Relaxed) {
+    if !PACKETS || !OPEN.load(Relaxed) {
         return f(e);
     }
     let id = run(e);

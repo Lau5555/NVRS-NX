@@ -238,7 +238,7 @@ fn soltar_reserva() {
 /// El bloque de `scripts/patch.py` con el que se compiló: `log.txt` dice cuál corre, para no
 /// mirar la corrida de un build viejo creyendo que es la última.
 #[cfg(target_os = "horizon")]
-const PARCHE: u32 = 201;
+const PARCHE: u32 = 202;
 
 /// Bloque 73: la memoria de transferencia de nvdrv (`__nx_nv_transfermem_size`, weak en libnx con
 /// 8 MiB). nvservices guarda ahí lo de cada handle de nvmap, y deko3d hace un `DkMemBlock` por
@@ -841,7 +841,8 @@ mod perfil_host {
     }
     #[repr(C, align(16))]
     struct Contexto([u64; 128]);
-    const PROFUNDIDAD: usize = 24;
+    // b202: con 24, el 90 % de las pilas llegaba al tope y lo inclusivo de las funciones altas quedaba corto.
+    const PROFUNDIDAD: usize = 64;
 
     pub fn arrancar(log: fn(&str)) {
         let _ = std::thread::Builder::new()

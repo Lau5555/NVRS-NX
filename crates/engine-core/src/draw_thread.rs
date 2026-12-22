@@ -297,6 +297,13 @@ pub fn set_late(e: &Engine, late: bool) {
 static RUNS: Mutex<Vec<Run>> = Mutex::new(Vec::new());
 /// How many runs are on: the off path's one test.
 static ON: AtomicUsize = AtomicUsize::new(0);
+
+/// Whether this build holds the drawing side's packet at all: what the draw thread (`NV_DRAW_THREAD`), the kept draw
+/// records (`NV_DRAW_ITEMS`) and the detached lists (`NV_DRAW_DETACH`) read the world through. Switch, b202: not in
+/// the console's build, where all three are off and asking on every read whether a packet is open was about 4.8 ms
+/// of an 88 ms frame (host profile of b200). `NVSW_CAPA_DIBUJO=1` when building puts it back.
+pub const PACKETS: bool =
+    cfg!(not(target_os = "horizon")) || option_env!("NVSW_CAPA_DIBUJO").is_some();
 /// How many runs have a job posted and not joined: the join points' one test.
 static POSTED: AtomicUsize = AtomicUsize::new(0);
 

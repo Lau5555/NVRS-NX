@@ -1680,6 +1680,42 @@ antes de invertir en hilos. `NVSW_RES=960x540` bajaba de 25 a 18 ms.
    cuántos dibujos ahorra cada ajuste y cómo se ve. Decide Lauty.
 5. Dibujo nativo en el hilo auxiliar y recién después el desfase de un cuadro.
 
+### b202 · la capa del hilo de dibujo, fuera de la build · Claude · 21/12
+
+Se atribuyó cada muestra propia del hilo principal (perfil de b200) a su línea
+de código, con las funciones expandidas. En ms sobre 88:
+
+| Capa | Tiempo |
+|---|---:|
+| Lógica en sí | 37,1 |
+| Memoria del juego (`Mem`), incluye la lectura real | 25,7 |
+| Accesos por la capa del hilo de dibujo (`own_at`, `packet`), incluye la lectura real | 7,4 |
+| `typed_direct` y `typed_slice_step` | 5,5 |
+| x87 | 4,9 |
+| Esperas y señales | 2,8 |
+| Otros atómicos | 2,4 |
+| `call`/`vcall` | 2,2 |
+
+**Las luces y matrices no pesan por sus cuentas.** En `model_directions`, por
+ejemplo, 0,48 de 1,36 ms eran la consulta atómica «¿hay un paquete
+abierto?», repetida en cada lectura. Esa consulta y las que la acompañan
+(`held`, `active`, `served`, `viewing`, `detach`) suman **~4,8 ms por
+cuadro** en todo el hilo, y en la Switch siempre responden que no.
+
+- `draw_thread::PACKETS` es falso en la build de consola y el compilador
+  elimina la capa. `NVSW_CAPA_DIBUJO=1` **al compilar** la vuelve a incluir;
+  hace falta para el hilo de dibujo (etapa 2 del presupuesto).
+- Sin la capa, `NV_DRAW_THREAD`, `NV_DRAW_ITEMS` y `NV_DRAW_DETACH` quedan
+  apagadas aunque se pidan. El launcher informa el motivo de la primera.
+- En PC no cambia nada.
+- También incluye la multiplicación de matrices y el perfilador con 64
+  niveles.
+- Pendiente para otra build: `typed_slice_step` (1,7 ms) y la prueba de
+  `typed_direct` (3,4 ms).
+
+Techo esperado: 5–6 ms por cuadro. Validación: ABBA b201/b202, fijo y
+recorrido, comparando imagen y dibujos por cuadro.
+
 ### Variables de render y referencia fnv_decomp
 
 | Lugar | Opción | Alcance |

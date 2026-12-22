@@ -39,6 +39,9 @@ pub fn refusal(choice: &Choice) -> Option<&'static str> {
     // Since the geometry family is on (2026-11-16) every family the draw runs in is direct, so a frame is posted, and
     // the first posted frame stops the run (a read of address 0 in 00b66570 on the drawing helper,
     // measure/draw-thread/P0-MEASURE.md). Until that is fixed only the drawing thread's own check work turns it on.
+    if !engine::draw_thread::PACKETS {
+        return Some("this build leaves the drawing side's packet out (NVSW_CAPA_DIBUJO)");
+    }
     if !choice.draw_check {
         return Some(NOT_WORKING_YET);
     }

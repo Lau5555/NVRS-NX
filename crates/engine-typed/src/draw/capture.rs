@@ -51,6 +51,9 @@ pub enum Mode {
 /// `NV_DRAW_THREAD`, read once; a thread's own mode instead while one is set ([`set_thread_mode`]), else the run-wide
 /// mode when one is set ([`set_mode`]: the host's choice, so the game's `Fallout.ini` line turns the packet on too).
 pub fn mode() -> Mode {
+    if !PACKETS {
+        return Mode::Off;
+    }
     static MODE: OnceLock<Mode> = OnceLock::new();
     if let Some(mode) = THREAD_MODE.with(Cell::get) {
         return mode;
@@ -111,6 +114,7 @@ pub const SCRIBBLE_OTHER: u8 = !SCRIBBLE;
 // packet's own bytes, and at the same place in `own_cut`, their values at the cut, and `own_main`, main's): the
 // engine's copied-state view's types, since the packet hands them to the drawing engine for each half ([`serve`]).
 use super::detach::Kind;
+use engine_core::draw_thread::PACKETS;
 use engine_core::own_view::{OwnBlock, OwnView, Range, NONE};
 
 struct Packet {
@@ -372,7 +376,7 @@ pub fn keep_reads_end() -> Vec<(u32, Vec<u8>, u32)> {
 /// writes (a store log mark).
 #[inline]
 fn note_keep_read(e: &Engine, addr: u32, len: u32) {
-    if OPEN.load(Relaxed) >= KEEP_OPEN && KEEP_READS_PAUSED.with(Cell::get) == 0 {
+    if PACKETS && OPEN.load(Relaxed) >= KEEP_OPEN && KEEP_READS_PAUSED.with(Cell::get) == 0 {
         let (low, top) = KEEP_LOCALS.with(Cell::get);
         if addr >= low && u64::from(addr) + u64::from(len) <= u64::from(top) {
             return;
@@ -400,6 +404,9 @@ static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 /// memory's either way.
 #[inline(always)]
 fn held() -> bool {
+    if !PACKETS {
+        return false;
+    }
     let open = OPEN.load(Relaxed);
     open != 0 && (HOLDS.with(Cell::get) || (open >= KEEP_OPEN && keep_reading()))
 }
@@ -410,7 +417,8 @@ fn held() -> bool {
 /// skip its device call on such a value ([`main_must_send`]). One relaxed load while no packet is open.
 #[inline(always)]
 pub fn beside(e: &Engine) -> bool {
-    OPEN.load(Relaxed) != 0
+    PACKETS
+        && OPEN.load(Relaxed) != 0
         && (!HOLDS.with(Cell::get) || PAUSED.with(Cell::get))
         && open_for(run(e))
 }
@@ -485,11 +493,14 @@ fn run(e: &Engine) -> usize {
 
 /// Whether this thread holds an open packet for `e`'s run.
 pub fn is_open(e: &Engine) -> bool {
-    OPEN.load(Relaxed) != 0 && PACKET.with(|p| p.borrow().as_ref().is_some_and(|p| p.run == run(e)))
+    PACKETS && OPEN.load(Relaxed) != 0 && PACKET.with(|p| p.borrow().as_ref().is_some_and(|p| p.run == run(e)))
 }
 
 /// Opens an empty packet on this thread for `e`'s run. False (nothing done) when this thread holds one already.
 pub fn begin(e: &Engine) -> bool {
+    if !PACKETS {
+        return false;
+    }
     let opened = PACKET.with(|p| {
         let mut p = p.borrow_mut();
         if p.is_some() {
@@ -586,6 +597,9 @@ thread_local! {
 /// memory, as before the half began).
 #[inline(always)]
 fn served(view: &Option<Box<OwnView>>) -> Option<&OwnView> {
+    if !PACKETS {
+        return None;
+    }
     let v = view.as_deref()?;
     SERVING.with(Cell::get).then_some(v)
 }
@@ -593,6 +607,9 @@ fn served(view: &Option<Box<OwnView>>) -> Option<&OwnView> {
 /// [`served`], to write the draw's own state.
 #[inline(always)]
 fn served_mut(view: &mut Option<Box<OwnView>>) -> Option<&mut OwnView> {
+    if !PACKETS {
+        return None;
+    }
     let v = view.as_deref_mut()?;
     SERVING.with(Cell::get).then_some(v)
 }
@@ -600,7 +617,7 @@ fn served_mut(view: &mut Option<Box<OwnView>>) -> Option<&mut OwnView> {
 /// Whether `e` holds a view this thread served ([`served`]).
 #[inline(always)]
 pub(crate) fn viewing(e: &Engine) -> bool {
-    e.own_view.is_some() && SERVING.with(Cell::get)
+    PACKETS && e.own_view.is_some() && SERVING.with(Cell::get)
 }
 
 /// The half has ended (or pauses, or joins): what [`serve`] put on `e` goes back into this thread's packet, the
@@ -1028,7 +1045,7 @@ pub struct Report {
 /// value the original leaves. With POISON, a byte found no longer the scribble is a write past the packet,
 /// counted in [`Report::written`].
 pub fn end(e: &mut Engine) -> Report {
-    if !packets_open(OPEN.load(Relaxed)) {
+    if !PACKETS || !packets_open(OPEN.load(Relaxed)) {
         return Report::default();
     }
     unserve(e);
@@ -1299,7 +1316,7 @@ pub fn words<const N: usize>(e: &Engine, object: u32, offset: u32) -> [u32; N] {
 /// goes the other way.
 #[inline(always)]
 pub fn active() -> bool {
-    packets_open(OPEN.load(Relaxed))
+    PACKETS && packets_open(OPEN.load(Relaxed))
 }
 
 /// A value the draw's own state holds ([`own_at`]): its bytes, little-endian, as guest memory keeps them.

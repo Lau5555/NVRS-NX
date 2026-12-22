@@ -57,6 +57,9 @@ static MODE: AtomicU8 = AtomicU8::new(0);
 /// `sDrawItems`), else `NV_DRAW_ITEMS` read once (`1` on, `check`; anything else off).
 #[inline]
 pub fn mode() -> Mode {
+    if !crate::draw_thread::PACKETS {
+        return Mode::Off;
+    }
     match MODE.load(Ordering::Relaxed) {
         1 => Mode::Off,
         2 => Mode::Check,
