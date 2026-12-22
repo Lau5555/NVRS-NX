@@ -45,8 +45,10 @@ jobs:
           # phase-1ne main del 17/12 (Havok nativo en engine-typed) se quedó sin memoria tres veces (también
           # con 128 unidades). Prueba: 12 GB, con swappiness baja para que el swap sea sólo el colchón del pico.
           sudo swapoff -a || true
-          sudo fallocate -l 12G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+          sudo fallocate -l 28G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
           sudo sysctl -w vm.swappiness=10
+          # 22/12: con 12 GB el b209 (Phase 06c427623, engine-typed 22 % más grande) murió por memoria. Prueba
+          # con 28 GB y una línea de memoria por minuto en el paso de compilar.
           free -h; df -h /
 
       - uses: actions/checkout@v4
@@ -115,6 +117,7 @@ jobs:
       - name: Compilar nvhost
         run: |
           mkdir -p ~/cargo-registry
+          (while sleep 60; do echo "[memoria] $(date -u +%T) $(free -m | awk 'NR==2{printf "usada %s libre %s ", $3, $7} NR==3{printf "swap %s", $3}')"; done) &
           COMMAND="cargo build --release -j $JOBS -Z build-std=core,alloc,std,panic_unwind -Z json-target-spec --target /src/nv-rs/aarch64-nintendo-horizon.json -p nvswitch --bin nvhost"
           docker run --rm \
             -e RUSTUP_TOOLCHAIN=nightly -e CARGO_TARGET_DIR=/src/nv-rs/target \
