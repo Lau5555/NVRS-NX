@@ -1462,9 +1462,64 @@ el guion se rindió antes de ver la escena.
 - Los FPS no cambian: 11,0–11,3 en fijo y 12,6–12,9 en recorrido, dentro de
   la variación habitual.
 
-Siguiente paso: limpiar los prefijos huérfanos de `shader_cache_b/`, que es
-el punto 4 y requiere el OK de Lauty, y repartir en subcarpetas (punto 3).
-Mientras tanto, `NVSW_SHADER_PREVIA=0` es la mejor configuración medida.
+Con el OK de Lauty se limpió la caché y `NVSW_SHADER_PREVIA=0` quedó en el
+`entorno.txt` de la consola, que comparten b176 y b200. Resultado abajo.
+
+### Caché limpia, código nativo y perfil de b200 · Claude · 21/12 22:00–23:00
+
+**Caché limpia.** `shader_cache_b/` pasó de 4060 a 283 archivos, todos
+`uam-2c497e2d6f0913b9-*`, el prefijo de b176 y b200. Copia completa en la SD
+externa, `fnv-shader-cache-respaldo-2026-12-21/`. En fijo quedaron 68–73
+creaciones lentas y 6,0–6,2 s (dos pasadas), contra 98 y 8,7 s antes. La
+mediana sigue en ~75 ms, contra 78. **La cantidad de archivos no era la
+causa principal**, así que las subcarpetas (punto 3) prometen poco. Conviene
+probar la lectura anticipada en la carga o un solo archivo.
+
+La referencia `~/fnv/medidas/b190-20dic/entorno.txt` se igualó a la consola.
+El original está al lado como `entorno.txt.antes-previa0`.
+
+**Código nativo.** Mismo NRO b200, escena fija, `NV_TYPED` off/all/all/off.
+`on` no es un valor válido. Datos en `~/fnv/medidas/claude-b200-typed-2216`.
+
+| Pasada | `NV_TYPED` | FPS | Lógica (ms) |
+|---|---|---:|---:|
+| A1 | off | 6,4 | 155,8 |
+| B1 | all | 11,15 | 89,9 |
+| B2 | all | 11,4 | 87,7 |
+| A2 | off | 6,55 | 152,3 |
+
+Con el código nativo hay un 74 % más de FPS y unos 65 ms menos por cuadro.
+No se midió el recorrido.
+
+**No usar `NV_PROFILE` (`perfil.txt`) para elegir qué optimizar.** Con un
+diagnóstico encendido, `typed_direct` manda las llamadas nativas por
+dirección: baja a 4 FPS y desactiva rutas rápidas como `compose_registers`.
+Sus ~578 000 llamadas por cuadro no representan una corrida normal.
+
+**Perfil del host.** Escena fija, 170 s entre cortes, 64 526 muestras del
+hilo 5, 10,9 FPS con el perfilador. Datos y guiones de análisis en la
+carpeta `claude-b200-host-*` más reciente de `~/fnv/medidas`. Tiempo propio:
+
+| Tipo de código en el hilo principal | Porcentaje |
+|---|---:|
+| `engine_typed` (nativo); de eso, `shader` 21,1, `draw` 8,8 y `render` 6,8 | 61,6 % |
+| Funciones de `Engine`, que incluyen cuerpos nativos dentro de `with_stack` | 10,9 % |
+| `engine_platform` y `d3d9_stream` | 7,6 % |
+| Aritmética x87 (`x87_dot3_store32`, 2,4 %) | 4,1 % |
+| Esperas y señales de candados | ~3,1 % |
+| Funciones todavía traducidas | **0,76 %** |
+
+- `shader::batch::render_pass` ocupa el 46,0 % **inclusivo**, contra 44,9 %
+  en b185. `call`, `vcall`, `call_next` y `typed_overridden_listed` suman
+  un 3,4 % propio.
+- **#69 y #103 no pueden mejorar esta escena:** sus funciones suman 0,07 %.
+  Combate y zonas con muchos NPC no se midieron.
+- El hilo 6 (render) aparece esperando en el 81 % de las muestras.
+
+La primera corrida con el perfilador se trabó antes de abrir deko3d, con 0
+cuadros en 260 s. La segunda funcionó. Sospecha, sin confirmar: el
+perfilador pausa hilos mientras el host crea otros. Conviene encenderlo
+después del primer cuadro.
 
 ### Estudio del retraso del mando para b201–b202 · Claude · 21/12
 

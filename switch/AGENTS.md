@@ -13,6 +13,12 @@ clave previa ya no depende del texto de `shaders.rs`, sino de
 `shaders::TRADUCCION`, que se sube cuando cambia el GLSL (la prueba
 `la_traduccion_no_cambio_sin_subir_la_version` avisa). El `[wgpu-dk]`
 de cada 100 pipelines agrega `SD aparte: escritos/encolados`.
+Probada en consola: ninguna creación de 500 ms o más. En la consola quedan
+b200 en B, `NVSW_SHADER_PREVIA=0` en `entorno.txt` y la caché limpia.
+El código nativo da un 74 % más de FPS (`NV_TYPED` off/all). En la escena
+fija sólo queda un 0,76 % del hilo principal en código traducido y
+`render_pass` ocupa un 46 % inclusivo. Para perfilar usar
+`NVSW_PERFIL_HOST=1`, no `perfil.txt`. Detalle en PLAN-HILO-PRINCIPAL.md.
 
 **b199 · Claude · 21/12/2026.** Diagnóstico de pipelines lentos sobre b198.
 Cada creación de wgpu-dk de al menos 50 ms deja `[pipe199]` en `log.txt`

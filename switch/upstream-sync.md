@@ -417,7 +417,8 @@ los SHA-256 en `~/fnv/nro/b200/`, la versión 0.200 del NRO y las cadenas
 ### Revisión de Phase · 21/12 22:00
 
 `main` sigue en `bf261ed7d` sin commits nuevos. Su README dice que hay 35.145
-funciones nativas de 47.770 (74 %). Lo que llama «casi terminado» es el
+funciones nativas de 47.770 (74 %), pero ese número está desactualizado:
+hay 44.446 direcciones con la marca `Typed from` (93 %). Lo que llama «casi terminado» es el
 reparto: ya no quedan funciones sin dueño.
 
 - #106 reclama las últimas 412 funciones sin reservar: 136 se portan desde
