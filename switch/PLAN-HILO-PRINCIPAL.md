@@ -2456,3 +2456,32 @@ la diferencia. **b230** las encola y las escribe un hilo aparte. `NVSW_LOG_DIREC
 
 **Hilo principal cruzando el casino** (inclusivo, escalado a 60 ms por cuadro): dibujar el mundo 27; scripts y tareas después de la IA 9,4;
 animación 6,7; jugador 6,3; audio 4,7; esperas 5,1. Los renglones se solapan. Ninguna función propia pasa de 1,1 ms: está repartido.
+
+## Opciones del INI y dibujo del casino (23/12, b229; b231 y b232 en compilación)
+
+**Opciones del INI**, una pasada cada una entre dos referencias, con pool 512, extracción, índice de la SD y
+tres imágenes. FPS en movimiento:
+
+| Opción | Casino (cruce) | Exteriores (norte / oeste) | Decisión |
+|---|---|---|---|
+| referencias | 15,92 y 15,40 | 23,45 / 23,59 y 24,40 / 24,06 | |
+| `iNumHavokThreads=2` | 15,51 | — | no mejora: fuera |
+| `bTaskletActorSceneGraphUpdates=1` | 16,59 | — | promete (+6 %): repetir |
+| LOD de objetos y personajes 1,5 | — | 23,97 / 23,58 | dentro de la variación; queda como opción del menú |
+| `fSplitDistanceMult=0.5` | — | 24,11 / 24,52 | dentro de la variación: fuera |
+
+**b231:** el menú rápido aplica en vivo distancias, calcomanías y animaciones en tareas: al guardar con A,
+el valor se escribe en el hilo del juego, si en la dirección está la opción de ese nombre. El pasto sigue
+pidiendo reinicio. `NV_NATIVE_RENDERER_STATS` cuenta qué propiedad cambió y por qué un dibujo va por el
+camino de siempre.
+
+**Costo del dibujo en el casino**, ajustado sobre cuatro informes de `ShadowLight` (estimación): 2 µs por
+plantilla, 66 por el camino de siempre y 93 por captura. En la última ventana, por cuadro: 201, 127 y 37.
+
+**b232, luces que titilan:** en la pasada `0x116` (unos 42 dibujos lentos por cuadro) el color de las luces
+cambió en 9.136 de 12.625 envíos, y las otras constantes informadas del píxel casi nunca. Tres cambios
+en 60 cuadros dejaban el dibujo 300 cuadros en el camino lento. Ahora los colores viajan en la tanda como
+constantes de ese dibujo; la posición y el radio siguen pidiendo otra captura. Quedan afuera `0x154`–`0x177`
+y `0x244`–`0x24b`, que usan el color para algo más. Cota estimada: unos 4 ms de los 60 del cuadro. Falta
+verificar en la consola con `NVSW_ESCENA_COMPROBAR` y comparar contra `NVSW_LUCES_PLANTILLA=0`.
+`0x0d0`, `0x132`, `0x0ab` y `0x0e9` cambian también de posición relativa: no las alcanza.
