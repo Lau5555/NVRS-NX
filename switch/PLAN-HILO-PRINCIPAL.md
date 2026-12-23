@@ -2424,3 +2424,9 @@ ajustes del panel: no comparable; tampoco bajó los cuadros largos.
 **Los tirones que quedan ahí no son de celdas:** los envíos lentos duran 51,7, 102 y 151 ms, múltiplos de 3 refrescos. La GPU usa 28 ms por
 envío, así que no es carga: con dos imágenes en la cadena la cola espera a que la pantalla suelte una. Hipótesis a medir con
 `NVSW_LATENCIA=2` (tres imágenes); lo de la línea «no ayuda» se midió con el tope de 128 memorias, que mandaba.
+
+**Tres imágenes (`NVSW_LATENCIA=2`), medido en b229 con tope 512, extracción e índice: confirma la hipótesis.** Celdas, ABBA
+(`claude-b229-imagenes-1236`): oeste 20,19 y 20,09 → 22,91 y 23,14 FPS, cuadros de más de 100 ms 35 y 18 → 8 y 7; norte 23,08 y 22,75 →
+23,01 y 23,53. Salón, una corrida cada uno (`claude-b229-imagenes-salon-1300`): salon-90 19,92 → 27,21 (46 → 2), salon-180 19,89 → 20,57,
+las otras dos vistas en 29,7. Envíos de 50, 100 o 150 ms: 84, 93 y 110 por corrida con dos imágenes; 1, 0 y 0 con tres. Costo: hasta un
+cuadro más entre el mando y la pantalla (lo que buscaba el bloque 166); lo tiene que juzgar el usuario jugando.
