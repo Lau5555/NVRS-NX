@@ -1704,6 +1704,8 @@ pub struct HitchLog {
     /// Hitches this session: all, and the big ones.
     pub hitches: u64,
     pub big: u64,
+    /// Switch (b233): the host gap's parts (ns) summed since [`HitchLog::take_gap_average`], and its frames.
+    gaps: ([u64; engine_core::stage_time::HOST_PARTS], u32),
 }
 
 impl HitchLog {
@@ -1731,7 +1733,29 @@ impl HitchLog {
             stream: engine_platform::stream_hitch::snapshot(),
             hitches: 0,
             big: 0,
+            gaps: Default::default(),
         })
+    }
+
+    /// Switch (b233): the host's time between two frames, each part's average (ms) over the frames since the last
+    /// call; `None` with no frame since. The hitch lines give it only where it is long.
+    pub fn take_gap_average(&mut self) -> Option<String> {
+        let (sums, frames) = std::mem::take(&mut self.gaps);
+        if frames == 0 {
+            return None;
+        }
+        let each = |ns: u64| ns as f64 / 1e6 / f64::from(frames);
+        let parts: Vec<String> = sums
+            .iter()
+            .zip(engine_core::stage_time::HOST_PART_NAMES)
+            .filter(|(ns, _)| **ns > 0)
+            .map(|(ns, name)| format!("{name} {:.3}", each(*ns)))
+            .collect();
+        Some(format!(
+            "{:.3} ms ({}) over {frames} frames",
+            each(sums.iter().sum()),
+            parts.join(", ")
+        ))
     }
 
     /// After one of main's frames: `stages` the stage marks' take of this frame (none when nothing took them). Reads
@@ -1775,6 +1799,12 @@ impl HitchLog {
         let tail = engine_core::stage_time::take_tail();
         // The host's time that ended at this frame's `OnIdle`, taken every frame too.
         let host_gap = engine_core::stage_time::take_host_gap();
+        if let Some(g) = &host_gap {
+            for (sum, part) in self.gaps.0.iter_mut().zip(g.parts) {
+                *sum += part.unwrap_or(0);
+            }
+            self.gaps.1 += 1;
+        }
         let screen = crate::uncap::screen(e);
         let presents = engine_platform::d3d9real::present_count(e).unwrap_or(0);
         let shown = Shown {

@@ -2485,3 +2485,30 @@ constantes de ese dibujo; la posición y el radio siguen pidiendo otra captura. 
 y `0x244`–`0x24b`, que usan el color para algo más. Cota estimada: unos 4 ms de los 60 del cuadro. Falta
 verificar en la consola con `NVSW_ESCENA_COMPROBAR` y comparar contra `NVSW_LUCES_PLANTILLA=0`.
 `0x0d0`, `0x132`, `0x0ab` y `0x0e9` cambian también de posición relativa: no las alcanza.
+
+## Capas de traducción y matemática (23/12, b233)
+
+Perfil del hilo principal en el casino (b229, por 60 ms de cuadro, tiempo propio salvo aviso): esperas y
+candados 9,2; atómicos y TLS 2,8; llamadas del motor 2,4; x87 1,7; D3DX 1,2; `Mem` 1,3; RTTI 0,9;
+DirectSound 0,9; copias y malloc 1,6; tablas hash 0,7. El dibujo del mundo, 27.
+
+- **Producto de transformaciones** (`compose_registers`, 1,97 ms inclusive): `x87_transform_product_store32`
+  hace las trece palabras de a cuatro con NEON. Compilado para cortex-a57 son 289 instrucciones contra 610.
+  Los tests de la PC prueban el algoritmo, no las instrucciones de la consola: eso lo compara
+  `NVSW_MATRICES_COMPROBAR=1` al arrancar.
+- **`dynamic_cast`** (1,43 ms inclusive): la respuesta de la búsqueda con herencia múltiple se recuerda (1024
+  lugares, sin candado). Con herencia virtual no, porque depende del objeto.
+- `NVSW_ATAJOS_233=0` apaga las dos cosas para medir. **Falta medir en la consola.**
+- **`end_main_frame`** (1,24 ms) no son mensajes de Windows: es el turno que el juego le pasa al bucle de
+  `nvhost` y la espera a que vuelva. El registro ahora da el promedio por parte («bloque 233: pase entre
+  cuadros»), con `NVSW_TIRONES` puesto.
+- `cursors_at` (0,89 inclusive) sin tocar: el bucle por período es corto y no se ve qué ahorrar sin medir más.
+
+b230 (registro en su propio hilo), casino cruzado / quieto: viejo 15,89/16,95 y 15,89/17,83; nuevo 14,14/17,30 y
+16,12/17,90; nuevo con `bTaskletActorSceneGraphUpdates` 16,30/18,14. Los tirones de ~300 ms en que el juego espera
+al hilo de dibujo: dos por pasada con el registro viejo, ninguno en las tres del nuevo. Los FPS, iguales. Sin
+explicar: diez segundos lentos (85–98 s) en la segunda pasada.
+
+Otros ports: de renut sólo sirve su compilador de shaders (ya usado), el resto es de la Xbox 360. Su PGO con LTO
+bajó el hilo principal de Katamari de 9,81 a 5,18 ms. F3NX deja el hilo principal solo en el núcleo 0, el dibujo en
+el 1 y Havok, carga y audio en el 2.

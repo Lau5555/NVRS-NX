@@ -20,6 +20,7 @@
 
 use super::{string, FAMILY};
 use engine_core::{entry, typed_call, AbiFn, Engine};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 /// `std::bad_cast`'s vtable (`010f1fc4`).
 const BAD_CAST_VTABLE: u32 = 0x010f_1fc4;
@@ -173,6 +174,79 @@ pub fn find_mi_target_type_instance(
     0
 }
 
+/// Switch (b233): the answers of [`find_mi_target_type_instance`] already worked out. Without
+/// virtual inheritance the answer depends on the locator, the two types and the source's offset
+/// alone, all of them the exe's own constant records; the casts of a frame ask for the same few
+/// again and again, each time through the names of the whole hierarchy.
+///
+/// Every game thread reads and writes it with no lock: an entry's first word is its key mixed with
+/// its second (the target and the answer), so a pair half written by another thread matches no key.
+static REMEMBERED: [[AtomicU64; 2]; 1024] = [const { [const { AtomicU64::new(0) }; 2] }; 1024];
+
+/// The key of a remembered search and its entry, or `None` for one not to remember: a record outside
+/// the exe's image, or an offset too large for the key's spare bits.
+#[inline(always)]
+fn remembered_key(locator: u32, source: u32, offset: u32, target: u32) -> Option<(u64, usize)> {
+    let image = 0x0040_0000..0x0200_0000;
+    if !(image.contains(&locator) && image.contains(&source) && image.contains(&target))
+        || offset >= 1 << 14
+    {
+        return None;
+    }
+    let low = locator | (offset & 0x7f) << 25;
+    let high = source | (offset >> 7) << 25;
+    let key = u64::from(low) | u64::from(high) << 32;
+    let hash = (key ^ u64::from(target) << 13).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    Some((key, (hash >> 54) as usize))
+}
+
+/// The second word of an entry, spread over the first.
+#[inline(always)]
+fn spread(word: u64) -> u64 {
+    word.wrapping_mul(0xff51_afd7_ed55_8ccd).rotate_left(29)
+}
+
+/// [`find_mi_target_type_instance`], from [`REMEMBERED`] when it was asked before. Only on the
+/// console, whose process runs one exe, and while the search isn't replaced or traced.
+#[inline]
+fn find_mi_remembered(
+    e: &mut Engine,
+    locator: u32,
+    complete: u32,
+    source: u32,
+    offset: u32,
+    target: u32,
+) -> u32 {
+    let remember = cfg!(target_os = "horizon")
+        && engine_core::x87::batched()
+        && crate::dispatch::math::registers_ok(e)
+        && e.typed_direct(FAMILY, 0x00ec_419d);
+    let place = if remember {
+        remembered_key(locator, source, offset, target)
+    } else {
+        None
+    };
+    if let Some((key, slot)) = place {
+        let [first, second] = &REMEMBERED[slot];
+        let answer = second.load(Relaxed);
+        if (answer >> 32) as u32 == target && first.load(Relaxed) ^ spread(answer) == key {
+            return answer as u32;
+        }
+    }
+    let found = typed_call!(
+        FAMILY,
+        0x00ec_419d,
+        find_mi_target_type_instance(e, locator, complete, source, offset, target)
+    );
+    if let Some((key, slot)) = place {
+        let answer = u64::from(found) | u64::from(target) << 32;
+        let [first, second] = &REMEMBERED[slot];
+        first.store(key ^ spread(answer), Relaxed);
+        second.store(answer, Relaxed);
+    }
+    found
+}
+
 // Typed from 00ec42a5
 /// `FindVITargetTypeInstance`, virtual inheritance: the complete object locator in `EAX`, then
 /// (complete object, source type, the source subobject's offset, target type). One walk of the base
@@ -293,11 +367,7 @@ pub fn rt_dyn_cast(
             find_si_target_type_instance(e, locator, source, target)
         )
     } else if kind & 2 == 0 {
-        typed_call!(
-            FAMILY,
-            0x00ec_419d,
-            find_mi_target_type_instance(e, locator, complete, source, offset, target)
-        )
+        find_mi_remembered(e, locator, complete, source, offset, target)
     } else {
         typed_call!(
             FAMILY,

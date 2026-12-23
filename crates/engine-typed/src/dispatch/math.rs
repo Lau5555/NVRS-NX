@@ -165,6 +165,18 @@ pub(crate) fn compose_registers(
     out: Ptr<NiTransform>,
     other: Ptr<NiTransform>,
 ) {
+    // Switch (b233): both read whole and multiplied four entries at a time where that is exact
+    // (the slicer's steps below are nothing in this build).
+    if cfg!(target_os = "horizon") && engine_core::x87::batched() {
+        if let (Some(a), Some(b)) = (e.mem.span(this.addr()), e.mem.span(other.addr())) {
+            let a: [u32; 13] = std::array::from_fn(|i| a.u32(4 * i as u32));
+            let b: [u32; 13] = std::array::from_fn(|i| b.u32(4 * i as u32));
+            if let Some(words) = engine_core::x87::x87_transform_product_store32(&a, &b) {
+                store_words(e, out.addr(), &words);
+                return;
+            }
+        }
+    }
     // The slicer's steps, in the order the calls make them.
     for addr in [0x0047_6a80, MATRIX_NEW, MATRIX_NEW, 0x0043_f8d0, MATRIX_NEW] {
         e.typed_slice_step(addr);

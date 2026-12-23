@@ -238,7 +238,7 @@ fn soltar_reserva() {
 /// El bloque de `scripts/patch.py` con el que se compiló: `log.txt` dice cuál corre, para no
 /// mirar la corrida de un build viejo creyendo que es la última.
 #[cfg(target_os = "horizon")]
-const PARCHE: u32 = 232;
+const PARCHE: u32 = 233;
 
 /// Bloque 73: la memoria de transferencia de nvdrv (`__nx_nv_transfermem_size`, weak en libnx con
 /// 8 MiB). nvservices guarda ahí lo de cada handle de nvmap, y deko3d hace un `DkMemBlock` por
@@ -2040,6 +2040,24 @@ fn main() {
     if std::env::var("NVSW_PERFIL_HOST").is_ok_and(|v| v.trim() == "1") {
         perfil_host::arrancar(log);
     }
+    // b233: `NVSW_ATAJOS_233=0` apaga la matriz de a cuatro y la memoria de los `dynamic_cast` (para medir
+    // contra lo de antes); `NVSW_MATRICES_COMPROBAR=1` compara la primera con la de siempre, en este
+    // procesador, y la apaga si una sola da distinto.
+    if std::env::var("NVSW_ATAJOS_233").is_ok_and(|v| v.trim() == "0") {
+        engine_core::x87::set_batched(false);
+        log("[nvhost] bloque 233: atajos apagados");
+    }
+    if std::env::var("NVSW_MATRICES_COMPROBAR").is_ok_and(|v| v.trim() == "1") {
+        match engine_core::x87::x87_transform_product_check(60_000) {
+            Ok((hechas, dejadas)) => log(&format!(
+                "[nvhost] bloque 233: matrices iguales: {hechas} comparadas, {dejadas} por el camino de siempre"
+            )),
+            Err(e) => {
+                engine_core::x87::set_batched(false);
+                log(&format!("[nvhost] bloque 233: MATRICES DISTINTAS, atajos apagados: {e}"));
+            }
+        }
+    }
     // Bloque 110: `comandos.txt` de la SD, líneas «SEGUNDOS comando» (segundos desde el arranque
     // del proceso; `#` comenta): cada comando corre una vez en la consola del juego, entre dos
     // frames de main, cuando pasa su tiempo. Sin el archivo, nada.
@@ -2215,6 +2233,10 @@ fn main() {
         // (una pausa entre frames, sin tocar la SD; por defecto 0).
         if frames % log_cada == 0 {
             log(&format!("[nvhost] frame {frames}"));
+            // b233: el pase del turno entre el juego y este bucle, promedio por cuadro.
+            if let Some(pase) = tirones.as_mut().and_then(|t| t.take_gap_average()) {
+                log(&format!("[nvhost] bloque 233: pase entre cuadros {pase}"));
+            }
         }
         if pausa_us > 0 {
             std::thread::sleep(std::time::Duration::from_micros(pausa_us));

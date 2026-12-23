@@ -983,6 +983,249 @@ fn matrix3_product_fast(a: &[u32; 9], b: &[u32; 9]) -> Option<[u32; 9]> {
     exact.then_some(out)
 }
 
+/// Switch (b233): the product of two transforms (nine words of rotation by rows, three of translation
+/// and the scale) as `NiTransform::operator*` stores it, four entries at a time: the rotations'
+/// product, `a`'s translation plus its scale times its rotation of `b`'s translation, and the scales'
+/// product. Each entry is [`x87_dot3_store32`]'s, [`x87_mul_store32`]'s or a sum stored as a float.
+/// `None` where that isn't certain: a NaN or an infinity, another rounding, or a product near or
+/// below the float's normal range.
+///
+/// Under 24-bit precision the arithmetic is the float's own: a product of floats rounds once, to the
+/// float it is.
+#[inline]
+pub fn x87_transform_product_store32(a: &[u32; 13], b: &[u32; 13]) -> Option<[u32; 13]> {
+    const EXPONENT: u32 = 0x7f80_0000;
+    let finite = |m: &[u32; 13]| m.iter().fold(true, |ok, w| ok & (w & EXPONENT != EXPONENT));
+    if !(finite(a) & finite(b)) {
+        return None;
+    }
+    let word = control_word();
+    if word & ROUNDING_CONTROL != ROUND_NEAREST {
+        return None;
+    }
+    let (a, b) = (a.map(f32::from_bits), b.map(f32::from_bits));
+    // `b`'s rows, each with its word of `b`'s translation as a fourth column.
+    let rows = [
+        [b[0], b[1], b[2], b[9]],
+        [b[3], b[4], b[5], b[10]],
+        [b[6], b[7], b[8], b[11]],
+    ];
+    // A lane marked: a product of nonzero factors at the normal range's edge or below it. (An infinite
+    // product or sum leaves an infinity or a NaN in the entry it is part of, looked at last.)
+    let mut low = Four::ZERO;
+    let mut product = [Four::ZERO; 3];
+    if word & PRECISION_CONTROL != 0 {
+        let rows = rows.map(|r| r.map(f64::from));
+        for (r, out) in product.iter_mut().enumerate() {
+            let x = [a[3 * r], a[3 * r + 1], a[3 * r + 2]].map(f64::from);
+            *out = Four::new(std::array::from_fn(|c| {
+                narrow((x[0] * rows[0][c] + x[1] * rows[1][c]) + x[2] * rows[2][c])
+            }));
+        }
+    } else {
+        let rows = rows.map(Four::new);
+        for (r, out) in product.iter_mut().enumerate() {
+            let p: [Four; 3] = std::array::from_fn(|k| {
+                let x = Four::all(a[3 * r + k]);
+                let p = x.mul(rows[k]);
+                low = low.or(p.low_of(x, rows[k]));
+                p
+            });
+            *out = p[0].add(p[1]).add(p[2]);
+        }
+    }
+    // The translations and, last, the scales.
+    let [p, q, r] = product.map(Four::lanes);
+    let turned = Four::new([p[3], q[3], r[3], b[12]]);
+    let scale = Four::all(a[12]);
+    let scaled = scale.mul(turned);
+    low = low.or(scaled.low_of(scale, turned));
+    // (The scales' product plus -0.0 is itself, whatever its sign.)
+    let moved = Four::new([a[9], a[10], a[11], -0.0]).add(scaled).lanes();
+    let out = [
+        p[0], p[1], p[2], q[0], q[1], q[2], r[0], r[1], r[2], moved[0], moved[1], moved[2],
+        moved[3],
+    ]
+    .map(f32::to_bits);
+    (finite(&out) && !low.marked()).then_some(out)
+}
+
+/// Switch (b233): whether the products of transforms go four entries at a time and the casts already
+/// worked out are remembered; off to measure against the ways before.
+static BATCHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// See [`batched`].
+pub fn set_batched(on: bool) {
+    BATCHED.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the b233 shortcuts are on.
+#[inline(always)]
+pub fn batched() -> bool {
+    BATCHED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Compares [`x87_transform_product_store32`] with the entry by entry helpers over `rounds` pairs of
+/// transforms under each of four control words: ordinary values, zeros, and values at the edges of the
+/// float's range. Answers how many it answered and how many it left, or the first that differs. (The
+/// console runs it on its own instructions; the tests only on theirs.)
+pub fn x87_transform_product_check(rounds: u32) -> Result<(u32, u32), String> {
+    let before = control_word();
+    let mut state = 0x9e37_79b9_7f4a_7c15u64;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let (mut fast, mut slow) = (0, 0);
+    let mut wrong = None;
+    'words: for word in [0x007fu16, 0x027f, 0x037f, 0x0c7f] {
+        set_control_word(word);
+        for round in 0..rounds {
+            let mut m = || -> [u32; 13] {
+                std::array::from_fn(|_| {
+                    let x = next();
+                    let (sign, low) = ((x >> 63) as u32, (x as u32) & 0x007f_ffff);
+                    let exponent = match round % 6 {
+                        0..=2 => 0x70 + ((x >> 32) as u32 % 0x20),
+                        3 if x >> 40 & 3 == 0 => return sign << 31,
+                        3 => 0x7f,
+                        4 => (x >> 32) as u32 % 0x100,
+                        _ => 0x38 + ((x >> 32) as u32 % 0x10),
+                    };
+                    sign << 31 | exponent << 23 | low
+                })
+            };
+            let (a, b) = (m(), m());
+            let Some(got) = x87_transform_product_store32(&a, &b) else {
+                slow += 1;
+                continue;
+            };
+            fast += 1;
+            let mut want = [0u32; 13];
+            for r in 0..3 {
+                let row = [a[3 * r], a[3 * r + 1], a[3 * r + 2]];
+                for c in 0..3 {
+                    want[3 * r + c] = x87_dot3_store32(row, [b[c], b[c + 3], b[c + 6]]);
+                }
+                let turned = x87_dot3_store32(row, [b[9], b[10], b[11]]);
+                let scaled = x87_mul_store32(a[12], turned);
+                want[9 + r] = x87_store32(x87_add(x87_load32(a[9 + r]), x87_m32(scaled)));
+            }
+            want[12] = x87_mul_store32(a[12], b[12]);
+            if got != want {
+                wrong = Some(format!("{word:#x} {a:x?} {b:x?}: {got:x?}, not {want:x?}"));
+                break 'words;
+            }
+        }
+    }
+    set_control_word(before);
+    wrong.map_or(Ok((fast, slow)), Err)
+}
+
+/// Four floats worked on at once ([`x87_transform_product_store32`]).
+#[cfg(target_arch = "aarch64")]
+#[derive(Clone, Copy)]
+struct Four(core::arch::aarch64::float32x4_t);
+
+// NEON is part of every 64-bit ARM: these instructions are always there.
+#[cfg(target_arch = "aarch64")]
+#[allow(unused_unsafe)]
+impl Four {
+    // SAFETY (each block of this `impl`): the instruction is in the target's baseline, and the only
+    // memory read is the array handed over, whole.
+    const ZERO: Four = Four(unsafe { std::mem::transmute::<[f32; 4], _>([0.0; 4]) });
+    #[inline(always)]
+    fn new(v: [f32; 4]) -> Four {
+        Four(unsafe { core::arch::aarch64::vld1q_f32(v.as_ptr()) })
+    }
+    #[inline(always)]
+    fn all(v: f32) -> Four {
+        Four(unsafe { core::arch::aarch64::vdupq_n_f32(v) })
+    }
+    #[inline(always)]
+    fn mul(self, o: Four) -> Four {
+        Four(unsafe { core::arch::aarch64::vmulq_f32(self.0, o.0) })
+    }
+    #[inline(always)]
+    fn add(self, o: Four) -> Four {
+        Four(unsafe { core::arch::aarch64::vaddq_f32(self.0, o.0) })
+    }
+    #[inline(always)]
+    fn or(self, o: Four) -> Four {
+        use core::arch::aarch64::{vorrq_u32, vreinterpretq_f32_u32, vreinterpretq_u32_f32};
+        Four(unsafe {
+            vreinterpretq_f32_u32(vorrq_u32(
+                vreinterpretq_u32_f32(self.0),
+                vreinterpretq_u32_f32(o.0),
+            ))
+        })
+    }
+    /// Marks the lanes of this product of `x` and `y` that are too small though neither factor is 0.
+    #[inline(always)]
+    fn low_of(self, x: Four, y: Four) -> Four {
+        use core::arch::aarch64::{
+            vbicq_u32, vcaleq_f32, vceqzq_f32, vdupq_n_f32, vreinterpretq_f32_u32,
+        };
+        Four(unsafe {
+            let small = vcaleq_f32(self.0, vdupq_n_f32(f32::MIN_POSITIVE));
+            vreinterpretq_f32_u32(vbicq_u32(
+                vbicq_u32(small, vceqzq_f32(x.0)),
+                vceqzq_f32(y.0),
+            ))
+        })
+    }
+    #[inline(always)]
+    fn marked(self) -> bool {
+        use core::arch::aarch64::{vmaxvq_u32, vreinterpretq_u32_f32};
+        unsafe { vmaxvq_u32(vreinterpretq_u32_f32(self.0)) != 0 }
+    }
+    #[inline(always)]
+    fn lanes(self) -> [f32; 4] {
+        unsafe { std::mem::transmute(self.0) }
+    }
+}
+
+/// Four floats worked on at once, one by one where there is no NEON.
+#[cfg(not(target_arch = "aarch64"))]
+#[derive(Clone, Copy)]
+struct Four([f32; 4]);
+
+#[cfg(not(target_arch = "aarch64"))]
+impl Four {
+    const ZERO: Four = Four([0.0; 4]);
+    fn new(v: [f32; 4]) -> Four {
+        Four(v)
+    }
+    fn all(v: f32) -> Four {
+        Four([v; 4])
+    }
+    fn mul(self, o: Four) -> Four {
+        Four(std::array::from_fn(|i| self.0[i] * o.0[i]))
+    }
+    fn add(self, o: Four) -> Four {
+        Four(std::array::from_fn(|i| self.0[i] + o.0[i]))
+    }
+    fn or(self, o: Four) -> Four {
+        Four(std::array::from_fn(|i| {
+            f32::from_bits(self.0[i].to_bits() | o.0[i].to_bits())
+        }))
+    }
+    fn low_of(self, x: Four, y: Four) -> Four {
+        Four(std::array::from_fn(|i| {
+            let low = self.0[i].abs() <= f32::MIN_POSITIVE && x.0[i] != 0.0 && y.0[i] != 0.0;
+            f32::from_bits(if low { u32::MAX } else { 0 })
+        }))
+    }
+    fn marked(self) -> bool {
+        self.0.iter().any(|v| v.to_bits() != 0)
+    }
+    fn lanes(self) -> [f32; 4] {
+        self.0
+    }
+}
+
 // Helpers of several engine crates, kept here so each reaches them: `fistp`
 // (from `units/bsmenu/font.rs`) and `rsqrt_estimate` (from
 // `units/fallout_shared/tesobjectrefr.rs`, which the Havok units call too).
@@ -1879,6 +2122,48 @@ mod soft;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The transforms' product answers, where it answers, what the entry by entry helpers do.
+    #[test]
+    fn the_transform_product_matches_its_entries() {
+        let (fast, slow) = x87_transform_product_check(60_000).unwrap();
+        assert!(fast > 60_000 && slow > 60_000, "{fast} {slow}");
+    }
+
+    /// A clock of the two ways over ordinary transforms; run by hand, optimised.
+    #[test]
+    #[ignore = "a clock, not a check"]
+    fn the_transform_product_clock() {
+        use std::hint::black_box;
+        let before = control_word();
+        set_control_word(0x007f);
+        let m: [u32; 13] = std::array::from_fn(|i| (0.3 + i as f32 * 0.07).to_bits());
+        let nine = |m: &[u32; 13]| -> [u32; 9] { std::array::from_fn(|i| m[i]) };
+        for _ in 0..3 {
+            let t = std::time::Instant::now();
+            for _ in 0..2_000_000 {
+                black_box(x87_transform_product_store32(&black_box(m), &black_box(m)));
+            }
+            let new = t.elapsed();
+            let t = std::time::Instant::now();
+            for _ in 0..2_000_000 {
+                let (a, b) = (black_box(m), black_box(m));
+                black_box(x87_matrix3_product_store32(&nine(&a), &nine(&b)));
+                for r in 0..3 {
+                    let row = [a[3 * r], a[3 * r + 1], a[3 * r + 2]];
+                    let turned = x87_dot3_store32(row, [b[9], b[10], b[11]]);
+                    black_box(x87_mul_store32(a[12], turned));
+                }
+                black_box(x87_mul_store32(a[12], b[12]));
+            }
+            println!(
+                "ns: junto {}, por partes {}",
+                new.as_nanos() / 2_000_000,
+                t.elapsed().as_nanos() / 2_000_000
+            );
+        }
+        set_control_word(before);
+    }
 
     /// The fast path to nearest answers exactly what the exact rounding does wherever it
     /// answers: random values over the whole `f64` range, values on and next to the 24-bit
