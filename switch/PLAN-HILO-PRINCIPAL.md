@@ -2405,3 +2405,22 @@ pantalla» (Bloom de fábrica), profundidad de campo, desenfoque radial, calcoma
 Falta comprobar que un cambio se guarde. Con el paquete de shaders el host está listo a los 44,7 s (b223, sin él, 52,4; la primera vez,
 que lo arma, 59,1), una corrida cada uno. Ruta nueva para los tirones: `switch/scripts/rutas/celdas.txt` (188, volando a velocidad 300,
 40 s al norte y 40 s al oeste); base b229: 21,58 y 19,56 FPS, 6 y 23 cuadros de más de 100 ms.
+
+**Tirones al cruzar celdas (b229, `rutas/celdas.txt`, tope 512 y extracción, una corrida cada uno; `claude-b229-tirones3-1200`).**
+
+| | norte FPS | p99 | oeste FPS | p99 | >100 ms (n+o) |
+|---|---:|---:|---:|---:|---:|
+| base (dos corridas) | 22,7 y 22,1 | 87 y 86 | 19,9 y 20,0 | 208 y 192 | 43 y 29 |
+| `NV_CELL_AHEAD_PRIORITY=1` | 22,2 | 85 | 20,0 | 167 | 37 |
+| `NVSW_INDICE_SD=1` | 23,1 | 70 | 20,2 | 147 | 30 |
+| `NVSW_PIPELINE_FONDO=1` | 22,3 | 82 | 19,6 | 182 | 36 |
+| las tres | 22,8 | 75 | 20,2 | 127 | 31 |
+| `NVSW_PREVIA_Z=2` | 22,8 | 82 | 19,8 | 199 | 41 (no adelantó ningún dibujo en esta ruta) |
+
+El índice contesta 3.971 de 4.000 preguntas y la SD pasa de 15,0 s a 0,2 s en total (en varios hilos): el único efecto claro. El resto está
+dentro de lo que varía la base. `NV_GRID_STEPS` por variable convierte la corrida en prueba (`play_run_taken_as_test`) y no lee los
+ajustes del panel: no comparable; tampoco bajó los cuadros largos.
+
+**Los tirones que quedan ahí no son de celdas:** los envíos lentos duran 51,7, 102 y 151 ms, múltiplos de 3 refrescos. La GPU usa 28 ms por
+envío, así que no es carga: con dos imágenes en la cadena la cola espera a que la pantalla suelte una. Hipótesis a medir con
+`NVSW_LATENCIA=2` (tres imágenes); lo de la línea «no ayuda» se midió con el tope de 128 memorias, que mandaba.
