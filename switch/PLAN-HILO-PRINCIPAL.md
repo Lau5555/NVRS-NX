@@ -2290,3 +2290,9 @@ El `entorno.txt` de la SD fija 128 y manda sobre la build: hay que cambiarlo ah�
 - `NVSW_PREVIA_Z=1` (apagada): profundidad de los opacos antes de cada tanda de pasadas (`wgpu-dk/src/previa.rs`). `2` admite además los que
   sólo escriben RGB. Cada 600 tandas el log dice cuántos dibujos fueron.
 - `NVSW_COLA_KB=1024` (sin poner: 64 KiB, lo de deko3d): memoria propia de la cola.
+
+### Recorrido compacto de visibilidad (`NV_CULL_COMPACT`): descartado · medido 23/12
+
+`check` en b220, base y salón con la cámara quieta: 9659 recorridos, sin objetos viejos, de más, faltantes ni sin decidir. Pero `on` es
+más lento en todos los tramos. b220 con `DKP_CHUNK_POOL=512`, ABBA por `zonas.txt`, dos pasadas por lado: de −18,3 % (188-vuelta, con
+dibujos y posición distintos) a −26,6 % (helios-quieto); base 14,23 → 11,32 FPS, salón 13,85 → 11,16. Queda apagado. La causa no se perfiló.
