@@ -30,6 +30,7 @@ mod objetos;
 #[cfg(target_os = "horizon")]
 pub mod overlay;
 mod pipelines;
+mod previa;
 mod riesgos;
 #[cfg(target_os = "horizon")]
 mod tiempos;

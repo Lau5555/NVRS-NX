@@ -175,6 +175,9 @@ unsafe extern "C" {
     pub fn dkp_pass(cmd: *mut c_void, desc: *const PassDesc);
     pub fn dkp_end_pass(cmd: *mut c_void);
     pub fn dkp_bind(cmd: *mut c_void, pipeline: *mut c_void);
+    /// b222: el programa de fragmento vacío de la pasada previa de profundidad (se hace una vez).
+    pub fn dkp_empty_fragment(ctx: *mut c_void, dksh: *const c_void, size: usize) -> bool;
+    pub fn dkp_depth_only(cmd: *mut c_void, on: bool, width: u32, height: u32);
     pub fn dkp_stencil_reference(cmd: *mut c_void, reference: u32);
     pub fn dkp_blend_constant(cmd: *mut c_void, rgba: *const f32);
     pub fn dkp_viewport(cmd: *mut c_void, x: f32, y: f32, w: f32, h: f32, min: f32, max: f32);

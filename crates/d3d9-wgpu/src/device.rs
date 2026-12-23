@@ -468,6 +468,8 @@ struct PipeKey {
     atoc: bool,
     /// The pass has the occlusion count's target.
     count: bool,
+    /// The pixel shader without the alpha test ([`wgsl::Link::opaque`]): the draw has it off.
+    opaque: bool,
     /// The user clip planes' code ([`Device::clip_link`]).
     clip: wgsl::Clip,
     /// The sun shadows' variant of the pixel shader ([`wgsl::convert_with_sun`]; never listed).
@@ -6168,6 +6170,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             filterable: 0,
             atoc,
             count: false,
+            opaque: false,
             clip: self.clip_link(samples),
             sun: false,
         };
@@ -6504,6 +6507,8 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         let samples = key.samples;
         key.count = self.counting.is_some();
         key.sun = use_sun;
+        // The sun's variant keeps the test (it is made apart, [`Device::sun_variant_ready`]).
+        key.opaque = !use_sun && !p.header.alpha_test && opaque_variants();
         // A variant is made on a thread of its own the first time (its shaders take the driver a
         // while): until it is there, the draw takes the plain pipeline (no hitch, no shadow).
         if key.sun && !self.pipelines.contains_key(&key) {
@@ -6519,6 +6524,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             ) {
                 key.sun = false;
                 use_sun = false;
+                key.opaque = !p.header.alpha_test && opaque_variants();
             }
         }
         // The dump tool (`NV_SUN_SHADOWS_DUMP`): every draw of that present that could take the
@@ -6606,6 +6612,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                     filterable,
                     atoc,
                     count: key.count,
+                    opaque: key.opaque,
                     clip: clip_code(key.clip, planes),
                 };
                 let presents = self.presents;
@@ -7202,6 +7209,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             filterable: e.filterable,
             atoc: e.atoc,
             count: e.count,
+            opaque: e.opaque && opaque_variants(),
             sun: false,
             // How the planes are cut is this adapter's ([`Device::clip_link`]: with clip distances
             // every draw takes them, planes on or off); without them, planes on or off is the
@@ -7646,10 +7654,11 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                     varyings: s.varyings.clone(),
                     clip,
                     count: false,
+                    opaque: false,
                     fixed: true,
                     storage,
                 };
-                let key = ModKey::P((s.id, s.varyings.clone(), false, clip, true, storage));
+                let key = ModKey::P((s.id, s.varyings.clone(), false, clip, true, storage, false));
                 (key, link)
             }
             Stage::Vertex => {
@@ -7666,6 +7675,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                     varyings: varyings.clone(),
                     clip,
                     count: false,
+                    opaque: false,
                     fixed: true,
                     storage,
                 };
@@ -7981,7 +7991,15 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                 fixed,
                 storage,
             ),
-            (ps.id, ps_varyings, key.count, key.clip, fixed, storage),
+            (
+                ps.id,
+                ps_varyings,
+                key.count,
+                key.clip,
+                fixed,
+                storage,
+                key.opaque,
+            ),
         )
     }
 
@@ -8014,6 +8032,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                 varyings: vs_varyings,
                 clip: key.clip,
                 count: false,
+                opaque: false,
                 fixed,
                 storage,
             };
@@ -8032,6 +8051,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                 varyings: ps_varyings,
                 clip: key.clip,
                 count: key.count,
+                opaque: key.opaque,
                 fixed,
                 storage,
             };
@@ -10408,6 +10428,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             filterable: key.filterable,
             atoc: key.atoc,
             count: key.count,
+            opaque: key.opaque,
             clip: clip_code(key.clip, *planes),
         })
     }
@@ -11435,6 +11456,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                     varyings: vkey.2.clone(),
                     clip: vkey.3,
                     count: false,
+                    opaque: false,
                     fixed: vkey.4,
                     storage: vkey.5,
                 },
@@ -11451,6 +11473,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                     varyings: pkey.1.clone(),
                     clip: key.clip,
                     count: key.count,
+                    opaque: key.opaque,
                     fixed: ps.fixed,
                     storage: pkey.5,
                 },
@@ -13848,7 +13871,14 @@ type VKey = (
 );
 /// A pixel module's cache key: the shader, its varyings, the occlusion count, the clip code,
 /// whether at fixed locations, from storage.
-type PKey = (u64, Vec<wgsl::Semantic>, bool, wgsl::Clip, bool, bool);
+type PKey = (u64, Vec<wgsl::Semantic>, bool, wgsl::Clip, bool, bool, bool);
+
+/// Whether draws without the alpha test take the pixel shader without it (`NVSW_OPACOS=0`: every
+/// draw the shader with the test, as before b222).
+fn opaque_variants() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("NVSW_OPACOS").map_or(true, |v| v.trim() != "0"))
+}
 
 /// The varyings a vertex shader writes for a pixel shader with fixed varying locations
 /// ([`Shader::fixed`]), in location order: every one it writes that has a fixed location (the

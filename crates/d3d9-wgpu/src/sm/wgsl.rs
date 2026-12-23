@@ -281,6 +281,10 @@ pub struct Link {
     /// Pixel shaders: also write 1 to the occlusion count's target ([`COUNT_TARGET`]): every
     /// sample that passes the depth and stencil tests (and is not discarded) adds one there.
     pub count: bool,
+    /// Pixel shaders: made without the fixed-function alpha test, for draws with it off (Switch,
+    /// b222): a `discard` anywhere in a shader keeps the GPU from writing the depth before shading,
+    /// so with the test in every shader nothing hidden was rejected early at full strength.
+    pub opaque: bool,
     /// Each varying at its fixed location ([`fixed_slot`]) instead of its place in `varyings`,
     /// and the discard's two clip varyings at [`CLIP_SLOTS`]: a module that links with any
     /// partner, whatever else that partner writes or reads.
@@ -1246,7 +1250,7 @@ impl Gen<'_> {
         // sys[0].y the comparison (`D3DCMPFUNC`, 8 = always); the alpha in steps of 1/4096
         // against sys[0].x (above the reference past it) and sys[0].z (at or above it past it),
         // as the reference machine compares (the device's `alpha_bounds`).
-        if self.sig.colours & 1 != 0 {
+        if self.sig.colours & 1 != 0 && !self.link.opaque {
             let sys = regs_read(self.link, "sys", 0);
             let _ = write!(
                 s,
@@ -2090,6 +2094,36 @@ mod tests {
             s.contains("out.position = opos + vec4<f32>(R.sys[0].xy * opos.w, 0.0, 0.0);"),
             "{s}"
         );
+    }
+
+    /// b222: the shader for draws without the alpha test is the other one less the test: no
+    /// `discard` left in it, and nothing else changed.
+    #[test]
+    fn the_opaque_variant_only_loses_the_alpha_test() {
+        let ps = [
+            0xFFFF_0200,
+            0x0200_001F,
+            0x8000_0000,
+            0xB00F_0000,
+            0x0200_0001,
+            0x800F_0800,
+            0xB0E4_0000,
+            super::super::END,
+        ];
+        let link = |opaque| Link {
+            varyings: vec![Semantic {
+                usage: usage::TEXCOORD,
+                index: 0,
+            }],
+            opaque,
+            ..Link::default()
+        };
+        let (tested, opaque) = (converts(&ps, &link(false)), converts(&ps, &link(true)));
+        assert!(tested.contains("discard"));
+        assert!(!opaque.contains("discard"), "{opaque}");
+        let from = tested.find("    let x = floor(saturate(oC0.w)").unwrap();
+        let to = tested.find("    var out: Out;").unwrap();
+        assert_eq!(format!("{}{}", &tested[..from], &tested[to..]), opaque);
     }
 
     #[test]

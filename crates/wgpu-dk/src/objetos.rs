@@ -363,8 +363,10 @@ impl DeviceInterface for Dispositivo {
             profundidad: desc.depth_stencil.clone(),
             multimuestreo: desc.multisample,
             computo: None,
+            previa: Default::default(),
             nativo: Default::default(),
         };
+        pipeline.previa = crate::previa::clase(&pipeline);
         pipeline.nativo = crate::pipelines::crear(&pipeline);
         DispatchRenderPipeline::custom(Pipeline(Arc::new(pipeline)))
     }
@@ -1033,6 +1035,8 @@ pub(crate) struct PipelineDk {
     pub profundidad: Option<wgpu::DepthStencilState>,
     pub multimuestreo: wgpu::MultisampleState,
     pub computo: Option<Etapa>,
+    /// b222: qué puede hacer con él la pasada previa de profundidad.
+    pub previa: crate::previa::Clase,
     /// Paso 4: el pipeline de deko3d y las texturas combinadas de sus programas.
     pub nativo: crate::pipelines::Nativo,
 }
@@ -1101,6 +1105,7 @@ impl PipelineDk {
             profundidad: None,
             multimuestreo: wgpu::MultisampleState::default(),
             computo: None,
+            previa: Default::default(),
             nativo: Default::default(),
         }
     }

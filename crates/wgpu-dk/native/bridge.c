@@ -48,7 +48,9 @@ enum {
 // de más (dkMemBlockCreate + nvMapCreate + MapBufferEx: 27% del hilo de cola en el perfil del 117).
 // Los chunks son de 64 KiB, así que guardar 128 son 8 MiB. `DKP_CHUNK_POOL` en el entorno lo cambia
 // (0 vuelve a crear y destruir por encoder).
-static uint32_t chunk_pool_limit = 128;
+// b222: 512. A scene of ~1900 draws takes more than 128 chunks a frame: what did not fit was made and
+// destroyed at every submit (the saloon with the extraction on: 9.1 -> 17.5 FPS). Kept as needed, not ahead.
+static uint32_t chunk_pool_limit = 512;
 static bool gpu_wait_unlocked = true;
 // Bloque 132: entre pases, una barrera Primitives (termina las primitivas y el cómputo anteriores)
 // en vez de Full (además vacía la precarga de listas). Full sólo cuando hubo copias del motor de
@@ -367,6 +369,8 @@ typedef struct {
     // only the states that differ (renut's exact-key memos). Forgotten at every pass and segment: a
     // segment's batch may run after another recording's, and a pass is where this backend starts over.
     const Pipeline *bound;
+    // b222: the depth ahead of a pass (dkp_depth_only): binds take the vertex stage and the depth alone.
+    bool depth_only;
     uint32_t stencil_ref;
     uint32_t discard_mask;
     bool depth_discard;
@@ -581,6 +585,14 @@ void *dkp_open(void) {
         DkQueueMaker queue_maker;
         dkQueueMakerDefaults(&queue_maker, ctx->device);
         queue_maker.flags = DkQueueFlags_Graphics | DkQueueFlags_Compute;
+        // b222: `NVSW_COLA_KB=1024`: the queue's own command memory (deko3d's default is 64 KiB, flushed every
+        // eighth), as celosia-nx, nfsmw-nx and renut have it. Unset or out of range: deko3d's default.
+        const char *queue_kb = getenv("NVSW_COLA_KB");
+        const unsigned long kb = queue_kb ? strtoul(queue_kb, NULL, 10) : 0;
+        if (kb >= 128 && kb <= 4096 && (kb & (kb - 1)) == 0) {
+            queue_maker.commandMemorySize = (uint32_t)kb << 10;
+            queue_maker.flushThreshold = queue_maker.commandMemorySize / 8;
+        }
         ctx->queue = dkQueueCreate(&queue_maker);
         if (ctx->queue)
             return ctx;
@@ -1658,6 +1670,72 @@ static void apply_stencil(Command *cmd) {
                            p->stencil_read_mask);
 }
 
+// b222: the empty fragment program the depth-only draws take, made once (never freed: one block).
+static DkMemBlock empty_code;
+static DkShader empty_fragment;
+static bool empty_ready;
+
+bool dkp_empty_fragment(void *ptr, const void *dksh, size_t size) {
+    Context *ctx = ptr;
+    if (empty_ready)
+        return true;
+    if (!ctx || !check_dksh(dksh, size, 1))
+        return false;
+    empty_code = make_memory(ctx->device, (uint64_t)size + DK_SHADER_CODE_UNUSABLE_SIZE,
+                             gpu_flags | DkMemBlockFlags_Code);
+    if (!empty_code)
+        return false;
+    memcpy(dkMemBlockGetCpuAddr(empty_code), dksh, size);
+    DkShaderMaker maker;
+    dkShaderMakerDefaults(&maker, empty_code, 0);
+    dkShaderInitialize(&empty_fragment, &maker);
+    empty_ready = dkShaderIsValid(&empty_fragment) && dkShaderGetStage(&empty_fragment) == DkStage_Fragment;
+    return empty_ready;
+}
+
+// b222: starts or ends the depth-only part of an open pass. At its end the pass is as it opened: the
+// whole viewport and scissor, no pipeline bound (the next bind writes every state).
+void dkp_depth_only(void *command, bool on, uint32_t width, uint32_t height) {
+    Command *cmd = command;
+    if (!require(cmd, cmd->in_pass && empty_ready) || !begin(cmd, 32))
+        return;
+    cmd->depth_only = on;
+    cmd->pipeline = NULL;
+    cmd->bound = NULL;
+    const DkViewport viewport = {0, 0, (float)width, (float)height, 0, 1};
+    const DkScissor scissor = {0, 0, width, height};
+    dkCmdBufSetViewports(cmd->buffer, 0, &viewport, 1);
+    dkCmdBufSetScissors(cmd->buffer, 0, &scissor, 1);
+}
+
+// dkp_bind in the depth-only part: the same vertex program and states (so the same depth, bit for bit),
+// the empty fragment program and no colour written. `begin` has reserved the room.
+static void bind_depth_only(Command *cmd, Pipeline *p) {
+    const Pipeline *q = cmd->bound;
+    if (q != p) {
+        const DkShader *shaders[] = {&p->shaders[0], &empty_fragment};
+        dkCmdBufBindShaders(cmd->buffer, DkStageFlag_GraphicsMask, shaders, 2);
+        dkCmdBufBindRasterizerState(cmd->buffer, &p->raster);
+        if (!q) {
+            DkColorState color;
+            dkColorStateDefaults(&color);
+            DkColorWriteState writes;
+            dkColorWriteStateDefaults(&writes);
+            writes.masks = 0;
+            dkCmdBufBindColorState(cmd->buffer, &color);
+            dkCmdBufBindColorWriteState(cmd->buffer, &writes);
+        }
+        dkCmdBufBindMultisampleState(cmd->buffer, &p->multisample);
+        dkCmdBufSetSampleMask(cmd->buffer, p->sample_mask);
+        dkCmdBufBindDepthStencilState(cmd->buffer, &p->depth_stencil);
+        dkCmdBufBindVtxAttribState(cmd->buffer, p->attribs, p->attrib_count);
+        dkCmdBufBindVtxBufferState(cmd->buffer, p->buffers, p->buffer_count);
+        dkCmdBufSetPrimitiveRestart(cmd->buffer, p->restart_enable, p->restart_index);
+    }
+    cmd->pipeline = p;
+    cmd->bound = p;
+}
+
 void dkp_bind(void *command, void *pipeline_ptr) {
     stat_hit(stat_bind);
     bind_count(0);
@@ -1665,6 +1743,10 @@ void dkp_bind(void *command, void *pipeline_ptr) {
     Pipeline *p = pipeline_ptr;
     if (!require(cmd, cmd->in_pass && p && p->ctx == cmd->ctx) || !begin(cmd, 640))
         return;
+    if (cmd->depth_only) {
+        bind_depth_only(cmd, p);
+        return;
+    }
     // E4b: what the pipeline bound before already wrote is skipped (contents compared, so two pipeline
     // objects with the same state share it). NVSW_BIND_DIFF=0 writes everything, as before.
     const Pipeline *q = bind_diff_enabled() ? cmd->bound : NULL;

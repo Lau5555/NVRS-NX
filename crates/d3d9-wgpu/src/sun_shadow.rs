@@ -5614,6 +5614,7 @@ mod tests {
             centroid: Vec::new(),
             clip: wgsl::Clip::Off,
             count: false,
+            opaque: false,
             fixed: true,
             storage: false,
         };
@@ -5688,6 +5689,7 @@ mod tests {
             centroid: Vec::new(),
             clip: wgsl::Clip::Off,
             count: false,
+            opaque: false,
             fixed: true,
             storage: false,
         };
@@ -5805,6 +5807,7 @@ mod tests {
             centroid: Vec::new(),
             clip: wgsl::Clip::Off,
             count: false,
+            opaque: false,
             fixed: true,
             storage: false,
         };

@@ -49,6 +49,8 @@ pub(crate) struct Entry {
     pub filterable: u32,
     pub atoc: bool,
     pub count: bool,
+    /// The pixel shader without the alpha test; in the line, 4 added to the clip number.
+    pub opaque: bool,
     /// The user clip planes: 0 no plane on (on every adapter); with a plane on, 1 (cut by the
     /// clip distances), 2 (by the discard) or 3 (by the discard per sample), as the adapter
     /// that recorded it cut them: another adapter cuts them its own way. A pipeline with the
@@ -93,7 +95,7 @@ impl Entry {
             self.filterable,
             u8::from(self.atoc),
             u8::from(self.count),
-            self.clip
+            self.clip + 4 * u8::from(self.opaque)
         )
     }
 
@@ -140,6 +142,7 @@ impl Entry {
                 .collect::<Option<Vec<_>>>()?
         };
         let colours: Vec<Option<u32>> = f[7].split(',').map(opt).collect::<Option<Vec<_>>>()?;
+        let clip = u8::try_from(num(f[14])?).ok().filter(|&c| c <= 7)?;
         Some(Entry {
             vs: hex(f[1])?,
             ps: hex(f[2])?,
@@ -154,7 +157,8 @@ impl Entry {
             filterable: num(f[11])?,
             atoc: bit(f[12])?,
             count: bit(f[13])?,
-            clip: u8::try_from(num(f[14])?).ok().filter(|&c| c <= 3)?,
+            opaque: clip >= 4,
+            clip: clip % 4,
         })
     }
 }
@@ -320,6 +324,7 @@ mod tests {
             filterable: 0b1011,
             atoc: true,
             count: false,
+            opaque: true,
             clip: 3,
         }
     }

@@ -129,7 +129,9 @@ fn grabar(escrituras: &[memoria::Escritura], listas: &[Vec<Comando>], cuenta: &m
         riesgos.anotar(crate::riesgos::de_la_cola(escrituras));
         let mut marcas = crate::tiempos::empezar(cmd, listas.iter().map(Vec::len).sum());
         for lista in listas {
-            for c in lista {
+            // b222: hasta qué comando de esta lista llega la última pasada previa de profundidad.
+            let mut cubiertas = 0;
+            for (i, c) in lista.iter().enumerate() {
                 let accesos = crate::riesgos::de(c);
                 if todas || riesgos.choca(&accesos) {
                     barrera(cmd);
@@ -138,7 +140,11 @@ fn grabar(escrituras: &[memoria::Escritura], listas: &[Vec<Comando>], cuenta: &m
                 }
                 riesgos.anotar(accesos);
                 match c {
-                    Comando::Pasada(p) => pasada(cmd, p, cuenta),
+                    Comando::Pasada(p) => {
+                        let grupo = if i >= cubiertas { crate::previa::grupo(&lista[i..]) } else { &[] };
+                        cubiertas = cubiertas.max(i + grupo.len());
+                        pasada(cmd, p, grupo, cuenta)
+                    }
                     Comando::Computo(o) => crate::dibujo::computo(cmd, o, cuenta),
                     Comando::CopiarBuffer { .. }
                     | Comando::LimpiarBuffer { .. }
@@ -258,7 +264,7 @@ fn nombre(c: &Comando) -> &'static str {
 
 /// Una pasada: sus adjuntos y clears (como `begin_render_pass` del puente anterior).
 #[cfg(target_os = "horizon")]
-fn pasada(cmd: Nat, p: &Pasada, cuenta: &mut Cuenta) {
+fn pasada(cmd: Nat, p: &Pasada, previas: &[Comando], cuenta: &mut Cuenta) {
     use crate::{conv, ffi};
     use core::ptr::null_mut;
     if p.colores.len() > 8 {
@@ -346,6 +352,9 @@ fn pasada(cmd: Nat, p: &Pasada, cuenta: &mut Cuenta) {
     {
         let v = p.colores.iter().flatten().next().map(|c| &c.vista).or(p.profundidad.as_ref().map(|d| &d.vista));
         let (w, h) = v.map_or((0, 0), |v| medida(v));
+        if !previas.is_empty() {
+            crate::dibujo::previa(cmd, previas, ancho, alto);
+        }
         crate::tiempos::pasada_empieza(cmd, w, h);
     }
     crate::dibujo::pasada(cmd, &p.ordenes, cuenta);

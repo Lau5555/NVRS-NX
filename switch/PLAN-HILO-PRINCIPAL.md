@@ -2267,3 +2267,26 @@ y cada recaptura cuesta más que el dibujo común.
 **b217** (b210 + arreglo): un dibujo cuya plantilla rompe la luz tres veces en 60 cuadros va por el camino común
 durante 300 cuadros. Sin medir.
 
+
+### El salón, resuelto, y b222 · medido 23/12
+
+**Causa.** El pozo de memoria de comandos guardaba 128 bloques de 64 KiB (`DKP_CHUNK_POOL`). Con ~1900 dibujos por
+cuadro hacen falta más: lo que no entraba se creaba y destruía dentro de cada envío. Corrige lo anotado en b210 y b217: ni la extracción ni
+las recapturas de luces eran la causa. Salón, b217, `ruta-salon.txt`, una pasada por fila:
+
+| Tope | Sin extracción | Con extracción |
+|---|---:|---:|
+| 128 (con cronómetro de GPU) | 11,0 | 9,1 |
+| 512 (con cronómetro) | 12,4 | 17,5 |
+| 512 (sin cronómetro) | 12,35 | 17,25 |
+
+La GPU usa 48,8 ms por cuadro en el salón en todos los casos. `NVSW_LATENCIA=2` (tres imágenes) no ayuda: 10,1 y 8,6 con el tope en 128.
+El `entorno.txt` de la SD fija 128 y manda sobre la build: hay que cambiarlo ahí.
+
+**b222** (sobre b217, sin medir). Tres ideas tomadas de otros ports, código propio:
+
+- `NVSW_OPACOS` (encendida; `0` la apaga): los dibujos sin prueba de alfa usan un shader de píxeles sin ella. Antes todos llevaban un
+  `discard`, que limita el descarte temprano de lo tapado. La primera sesión compila variantes nuevas: descartarla.
+- `NVSW_PREVIA_Z=1` (apagada): profundidad de los opacos antes de cada tanda de pasadas (`wgpu-dk/src/previa.rs`). `2` admite además los que
+  sólo escriben RGB. Cada 600 tandas el log dice cuántos dibujos fueron.
+- `NVSW_COLA_KB=1024` (sin poner: 64 KiB, lo de deko3d): memoria propia de la cola.

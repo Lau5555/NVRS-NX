@@ -37,6 +37,8 @@ struct Estado<'a> {
     inmediatos: [u8; 256],
     inmediatos_sucios: bool,
     indices: Option<(wgpu::IndexFormat, u64)>,
+    /// b222: sólo la etapa de vértices (la pasada previa de profundidad).
+    solo_vertices: bool,
 }
 
 impl<'a> Estado<'a> {
@@ -51,6 +53,7 @@ impl<'a> Estado<'a> {
             inmediatos: [0; 256],
             inmediatos_sucios: false,
             indices: None,
+            solo_vertices: false,
         }
     }
 
@@ -133,6 +136,9 @@ impl<'a> Estado<'a> {
                                 let Some(ranura) = ranura else {
                                     continue;
                                 };
+                                if self.solo_vertices && etapa != 0 {
+                                    continue;
+                                }
                                 unsafe {
                                     match r.clase {
                                         Clase::Uniforme => ffi::dkp_uniform_buffer(self.cmd, BANDERAS[etapa], u32::from(*ranura), dir, tam),
@@ -282,6 +288,124 @@ pub(crate) fn pasada(cmd: Nat, ordenes: &[OrdenDePasada], cuenta: &mut Cuenta) {
             OrdenDePasada::Timestamp { .. } => {}
         }
     }
+}
+
+/// b222: la profundidad de los dibujos opacos de `pasadas` (comandos seguidos sobre los mismos
+/// adjuntos, [`crate::previa::grupo`]), antes de dibujar la primera, que ya está abierta. Después la
+/// GPU descarta lo tapado antes de sombrearlo. Los estados se atan recién en un dibujo que va.
+pub(crate) fn previa(cmd: Nat, pasadas: &[crate::grabacion::Comando], ancho: u32, alto: u32) {
+    use crate::previa::Clase;
+    let mut e = Estado::nuevo(cmd);
+    e.solo_vertices = true;
+    let mut empezada = false;
+    let mut dibujos = 0u64;
+    'todo: for c in pasadas {
+        let crate::grabacion::Comando::Pasada(p) = c else {
+            break;
+        };
+        let mut actual: Option<&PipelineDk> = None;
+        let mut atado: *const PipelineDk = std::ptr::null();
+        let mut vertices: [Option<(u64, u32)>; 16] = [None; 16];
+        let mut vertices_sucios = 0u16;
+        let mut indices = None;
+        let mut vista = [0.0, 0.0, ancho as f32, alto as f32, 0.0, 1.0];
+        let mut recorte = [0, 0, ancho, alto];
+        let mut region_sucia = true;
+        for o in &p.ordenes {
+            match o {
+                OrdenDePasada::Pipeline(p) => actual = Some(p),
+                OrdenDePasada::BindGroup { indice, grupo, desplazamientos } => e.grupo(*indice, grupo, desplazamientos),
+                OrdenDePasada::Indices { buffer, formato, desde, tam: _ } => {
+                    if buffer.direccion != 0 {
+                        indices = Some((*formato, buffer.direccion + desde));
+                    }
+                }
+                OrdenDePasada::Vertices { ranura, buffer, desde, tam } => {
+                    let Some(b) = buffer.as_ref().filter(|b| b.direccion != 0) else {
+                        continue;
+                    };
+                    let r = *ranura as usize;
+                    if r >= vertices.len() {
+                        break 'todo;
+                    }
+                    let t = tam.unwrap_or(b.tam.saturating_sub(*desde)).min(u64::from(u32::MAX)) as u32;
+                    vertices[r] = Some((b.direccion + desde, t));
+                    vertices_sucios |= 1 << r;
+                }
+                OrdenDePasada::Recorte { x, y, ancho, alto } => {
+                    recorte = [*x, *y, *ancho, *alto];
+                    region_sucia = true;
+                }
+                OrdenDePasada::Viewport { x, y, ancho, alto, z_min, z_max } => {
+                    vista = [*x, *y, *ancho, *alto, *z_min, *z_max];
+                    region_sucia = true;
+                }
+                OrdenDePasada::Dibujar { .. } | OrdenDePasada::DibujarIndexado { .. } => {
+                    let Some(p) = actual else {
+                        continue;
+                    };
+                    match p.previa {
+                        Clase::Nada => continue,
+                        Clase::Corta => break 'todo,
+                        Clase::Va => {}
+                    }
+                    let indexado = matches!(o, OrdenDePasada::DibujarIndexado { .. });
+                    if p.nativo.nativa == 0 || (indexado && indices.is_none()) {
+                        continue;
+                    }
+                    if !empezada {
+                        if !crate::previa::vacio_listo() {
+                            return;
+                        }
+                        empezada = true;
+                        unsafe { ffi::dkp_depth_only(e.cmd, true, ancho, alto) };
+                    }
+                    if !std::ptr::eq(atado, p) {
+                        atado = p;
+                        e.pipeline(p, false);
+                    }
+                    if region_sucia {
+                        region_sucia = false;
+                        unsafe {
+                            ffi::dkp_viewport(e.cmd, vista[0], vista[1], vista[2], vista[3], vista[4], vista[5]);
+                            ffi::dkp_scissor(e.cmd, recorte[0], recorte[1], recorte[2], recorte[3]);
+                        }
+                    }
+                    while vertices_sucios != 0 {
+                        let r = vertices_sucios.trailing_zeros();
+                        vertices_sucios &= vertices_sucios - 1;
+                        if let Some((dir, t)) = vertices[r as usize] {
+                            unsafe { ffi::dkp_vertex_buffer(e.cmd, r, dir, t) };
+                        }
+                    }
+                    e.preparar(0..1);
+                    match o {
+                        OrdenDePasada::Dibujar { vertices, instancias } => unsafe {
+                            ffi::dkp_draw(e.cmd, vertices.len() as u32, instancias.len() as u32, vertices.start, instancias.start)
+                        },
+                        OrdenDePasada::DibujarIndexado { indices: rango, vertice_base, instancias } => {
+                            if e.indices != indices {
+                                e.indices = indices;
+                                if let Some((formato, dir)) = indices {
+                                    unsafe { ffi::dkp_index_buffer(e.cmd, crate::conv::index_format(formato), dir) };
+                                }
+                            }
+                            unsafe {
+                                ffi::dkp_draw_indexed(e.cmd, rango.len() as u32, instancias.len() as u32, rango.start, *vertice_base, instancias.start)
+                            };
+                        }
+                        _ => {}
+                    }
+                    dibujos += 1;
+                }
+                _ => {}
+            }
+        }
+    }
+    if empezada {
+        unsafe { ffi::dkp_depth_only(e.cmd, false, ancho, alto) };
+    }
+    crate::previa::anotar(pasadas.len() as u64, dibujos);
 }
 
 /// Un cómputo: sus despachos, con una barrera después de cada uno (lo que escribe uno lo puede
