@@ -2321,3 +2321,16 @@ b222, una sola corrida con shaders sin compilar (no comparable en FPS): GPU 47,3
 Ya probadas sin efecto entonces: `bUseThreadedAI`, partículas, sangre y caras en hilos, `bMTRendering`, refracción y sombras de actores.
 `bMultiThreadAudio=1` dio algo menos. `uGridsToLoad=3` quedó dentro del ruido y no se repite con partidas del usuario: bajar la grilla puede
 dañar una partida.
+
+### Partida de Lauty con b222 y b225 · 23/12
+
+`~/fnv/medidas/usuario-1223-0835` (b222, `NVSW_OPACOS` encendida, extracción apagada, tope 128) y un video de 30 s al aire libre: sin fallas
+de imagen a la vista. 17–20 FPS caminando y mínimos de 11–13 con tirones de 0,5 a 2,9 s, casi todos por hacer pipelines en el hilo de
+render. Parte es de estrenar variantes en la primera sesión de b222.
+
+**Hallazgo:** de los 13,4 s que costaron 99 pipelines, **9,0 fueron `sd_lee`** y 3,8 UAM. Son ~50 ms por programa, esté o no en la SD: la
+carpeta `shader_cache_b` tiene miles de archivos y la FAT la recorre en cada apertura. b200 había sacado la escritura del cuadro; faltaba
+la lectura.
+
+**b225** (`wgpu-dk/src/paquete.rs`): los programas van en `paquete-<UAM>.bin`, con el índice en memoria. La carpeta se lista una vez al
+arrancar. Los sueltos se leen una última vez y se copian al paquete; no se borran. `NVSW_SHADER_PAQUETE=0` vuelve a lo anterior. Sin medir.

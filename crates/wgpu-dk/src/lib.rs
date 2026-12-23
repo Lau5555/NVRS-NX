@@ -29,6 +29,7 @@ mod nativo;
 mod objetos;
 #[cfg(target_os = "horizon")]
 pub mod overlay;
+mod paquete;
 mod pipelines;
 mod previa;
 mod riesgos;

@@ -15,6 +15,7 @@ use std::{
 
 use crate::desglose::{tomar, Desglose};
 use crate::ffi;
+use crate::paquete::Paquete;
 
 /// Where the cache lives; delete it to clear it. Each UAM build and [`FORMAT`] gets a directory,
 /// so a game built with another UAM neither reads nor evicts this one's programs.
@@ -58,6 +59,31 @@ static DIR: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
         _ => {
             log::warn!(target: LOG, "can't use {}: missing; every shader is compiled", dir.display());
             crate::marca(&format!("[wgpu-dk] sin caché de shaders: falta {} (se compila todo)", dir.display()));
+            None
+        }
+    }
+});
+
+/// b225: el paquete (`NVSW_SHADER_PAQUETE=0`: un archivo por programa, como antes). `None` también si no
+/// se pudo abrir.
+static PAQUETE: LazyLock<Option<Paquete>> = LazyLock::new(|| {
+    let dir = DIR.as_ref()?;
+    if std::env::var("NVSW_SHADER_PAQUETE").is_ok_and(|v| v.trim() == "0") {
+        return None;
+    }
+    let inicio = Instant::now();
+    match Paquete::abrir(dir, &format!("paquete-{UAM}.bin")) {
+        Ok(p) => {
+            let (n, bytes, sueltos) = p.resumen();
+            crate::marca(&format!(
+                "[wgpu-dk] bloque 225: paquete de shaders con {n} programas ({} KiB) y {sueltos} archivos sueltos, abierto en {:.0} ms",
+                bytes >> 10,
+                ms(inicio.elapsed())
+            ));
+            Some(p)
+        }
+        Err(e) => {
+            crate::marca(&format!("[wgpu-dk] bloque 225: sin paquete de shaders ({e}); un archivo por programa"));
             None
         }
     }
@@ -139,6 +165,20 @@ pub fn get_or_compile(
 }
 
 fn load(path: &Path, key: u128, stage: i32, glsl_len: usize) -> Option<(Arc<[u8]>, Duration)> {
+    if let Some(paquete) = PAQUETE.as_ref() {
+        if let Some(bytes) = paquete.leer((key, stage)) {
+            match parse(&bytes, key, stage, glsl_len) {
+                Ok(entry) => return Some(entry),
+                Err(problem) => {
+                    log::warn!(target: LOG, "{key:032x} in the pack {problem}; compiling it again");
+                    paquete.olvidar((key, stage));
+                }
+            }
+        }
+        if !path.file_name().is_some_and(|n| paquete.puede_estar_suelto(&n.to_string_lossy())) {
+            return None;
+        }
+    }
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return None,
@@ -148,7 +188,13 @@ fn load(path: &Path, key: u128, stage: i32, glsl_len: usize) -> Option<(Arc<[u8]
         }
     };
     match parse(&bytes, key, stage, glsl_len) {
-        Ok(entry) => Some(entry),
+        Ok(entry) => {
+            if PAQUETE.is_some() {
+                // De ahora en más sale del paquete.
+                guardar(path.to_path_buf(), bytes);
+            }
+            Some(entry)
+        }
         Err(problem) => {
             log::warn!(target: LOG, "{} {problem}; compiling it again", path.display());
             let _ = fs::remove_file(path);
@@ -193,6 +239,9 @@ fn armar(key: u128, stage: i32, glsl_len: usize, took: Duration, dksh: &[u8]) ->
 /// Writes a temporary file and renames it into place, so a reader never sees half a program.
 /// Only the writer thread ([`guardar`]) calls it, so no two threads share a temporary file.
 fn store(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if let Some(paquete) = PAQUETE.as_ref() {
+        return paquete.agregar(bytes);
+    }
     let temp = path.with_extension("tmp");
     fs::write(&temp, bytes)?;
     // libnx's rename (fsFsRenameFile) won't replace a file, such as one another thread stored.
@@ -228,9 +277,24 @@ static ESCRITOR: Mutex<Escritor> = Mutex::new(Escritor { encolados: 0, escritos:
 static COLA: LazyLock<Option<Mutex<mpsc::Sender<Escritura>>>> = LazyLock::new(|| {
     let (tx, rx) = mpsc::channel::<Escritura>();
     let hilo = std::thread::Builder::new().name("nv-shader-sd".into()).spawn(move || {
-        for e in rx {
+        // El paquete se asienta tras 2 s sin escrituras: hacerlo por programa frenaría a los que leen.
+        let mut sin_asentar = false;
+        loop {
+            let e = match rx.recv_timeout(Duration::from_secs(if sin_asentar { 2 } else { 3600 })) {
+                Ok(e) => e,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if std::mem::take(&mut sin_asentar) {
+                        if let Some(Err(err)) = PAQUETE.as_ref().map(Paquete::asentar) {
+                            log::warn!(target: LOG, "flushing the pack: {err}");
+                        }
+                    }
+                    continue;
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            };
             let t = Instant::now();
             let r = store(&e.path, &e.bytes);
+            sin_asentar = PAQUETE.is_some();
             let mut s = ESCRITOR.lock().unwrap();
             s.tiempo += t.elapsed();
             match r {
