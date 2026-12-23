@@ -74,6 +74,9 @@ pub fn set_shader_constants(
         {
             continue;
         }
+        if crate::draw::extract::is_surveying() {
+            crate::draw::extract::survey(e, entry, true);
+        }
         let words = args![
             program, entry, word_2, word_3, word_4, word_5, word_6, word_7, word_8, word_9, word_10
         ];
@@ -103,6 +106,9 @@ pub fn set_shader_constants(
                     let register = e.mem.u32(entry.wrapping_add(0x1c));
                     let data = e.mem.u32(entry.wrapping_add(0x30));
                     let count = e.mem.u32(entry.wrapping_add(0x20));
+                    if crate::draw::extract::is_surveying() {
+                        crate::draw::extract::survey(e, entry, false);
+                    }
                     if crate::draw::extract::is_capturing() {
                         crate::draw::extract::note_constant_upload(
                             program_type,

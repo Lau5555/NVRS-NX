@@ -186,6 +186,33 @@ pub(crate) fn write_replacing(path: &Path, bytes: &[u8]) -> std::io::Result<()> 
     r
 }
 
+/// Writes `bytes` at the end of `path` (made if missing), on a line of their own: a run that ended
+/// in the middle of a write left half a line, which the reader passes over.
+pub(crate) fn append(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut f = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)?;
+    let mut whole = Vec::with_capacity(bytes.len() + 1);
+    if f.seek(SeekFrom::End(0))? > 0 {
+        f.seek(SeekFrom::End(-1))?;
+        let mut last = [0];
+        f.read_exact(&mut last)?;
+        if last[0] != b'\n' {
+            whole.push(b'\n');
+        }
+    }
+    whole.extend_from_slice(bytes);
+    f.seek(SeekFrom::End(0))?;
+    f.write_all(&whole)
+}
+
 /// The fingerprint of every source that decides what the driver compiles (`build.rs`,
 /// `src/fingerprint.rs`): sixteen hex digits.
 const SOURCES: &str = env!("D3D9_WGPU_PIPELINE_SOURCES");
@@ -1048,6 +1075,24 @@ mod tests {
         });
         file.touched(1);
         file.save_if_due(1, true);
+    }
+
+    #[test]
+    fn appending_keeps_what_the_file_had_and_ends_a_line_left_in_half() {
+        let exe = std::env::current_exe().unwrap();
+        let dir = exe
+            .parent()
+            .unwrap()
+            .join(format!("d3d9-wgpu-append-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join("list.txt");
+        append(&file, b"one\ntwo\n").unwrap();
+        append(&file, b"three\n").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"one\ntwo\nthree\n");
+        std::fs::write(&file, b"one\ntw").unwrap();
+        append(&file, b"three\n").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"one\ntw\nthree\n");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// On a Vulkan device, through the real cache: a build's first start reads the previous

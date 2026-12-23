@@ -8088,3 +8088,51 @@ fn update_texture_copies_decoded_dxt_levels_at_their_own_size() {
         object: DESTINATION,
     });
 }
+
+/// Switch (b226), `NVSW_PIPELINE_FONDO=1`: a scene draw whose pipeline is not made is left out until
+/// it is, then drawn as ever; one that lacks only the variant without the alpha test is drawn at
+/// once with the common pipeline; a draw without depth waits for its own.
+#[test]
+fn a_scene_pipeline_made_apart_leaves_its_draw_out_until_it_is_there() {
+    const ALPHATESTENABLE: u32 = 15;
+    const SIZE: u32 = 8;
+    let all = |g: &mut Gpu, red: u8| g.reds().iter().all(|&r| r == red);
+    let Some(mut g) = Gpu::with_env(SIZE, 1, &[("NVSW_PIPELINE_FONDO", "1")]) else {
+        return;
+    };
+    g.colour([1.0, 1.0, 1.0, 1.0]);
+    // With the alpha test (the common pipeline): left out at first.
+    g.state(ALPHATESTENABLE, 1);
+    g.clear(3, 0, 1.0);
+    g.cover(0.5);
+    assert!(all(&mut g, 0), "drawn before its pipeline was made");
+    let start = std::time::Instant::now();
+    let mut frame = 1;
+    while !all(&mut g, 255) {
+        assert!(start.elapsed().as_secs() < 20, "never drawn");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        present(&mut g, frame);
+        frame += 1;
+        g.clear(3, 0, 1.0);
+        g.cover(0.5);
+    }
+    let waited = g.b.inner.device().unwrap().pipelines_made_on_draws();
+    // Without it: its own variant is missing, the common one draws it in this same frame.
+    g.state(ALPHATESTENABLE, 0);
+    g.clear(3, 0, 1.0);
+    g.cover(0.5);
+    assert!(all(&mut g, 255), "not drawn with the common pipeline");
+    assert_eq!(
+        g.b.inner.device().unwrap().pipelines_made_on_draws(),
+        waited
+    );
+    // Without depth: made on its draw.
+    g.state(ZENABLE, 0);
+    g.clear(3, 0, 1.0);
+    g.cover(0.5);
+    assert!(all(&mut g, 255), "a draw without depth was left out");
+    assert_eq!(
+        g.b.inner.device().unwrap().pipelines_made_on_draws(),
+        waited + 1
+    );
+}

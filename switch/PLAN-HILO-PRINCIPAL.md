@@ -2334,3 +2334,27 @@ la lectura.
 
 **b225** (`wgpu-dk/src/paquete.rs`): los programas van en `paquete-<UAM>.bin`, con el índice en memoria. La carpeta se lista una vez al
 arrancar. Los sueltos se leen una última vez y se copian al paquete; no se borran. `NVSW_SHADER_PAQUETE=0` vuelve a lo anterior. Sin medir.
+
+## 23/12: tirones, franjas del salón y b226
+
+**Fotos del salón (b222, `claude-b222-fotos-0836`).** Con `NVSW_OPACOS` sola la imagen es la de siempre; con la extracción sola
+(`NV_NATIVE_RENDERER=1`) hay franjas **y** paredes, estantes y un cartel con luz de más. La culpa es de la extracción. El orden de sumas
+de b223 puede explicar las franjas, no el brillo: **la extracción sigue apagada** hasta encontrarlo.
+
+**Los 12 peores tirones de la sesión del usuario** (61, 22,8 s en total): 8 por pipelines hechos en el dibujo que los pide (hasta
+1,5 s uno solo), 3 por un candado (`011d5a9c`) que tiene el hilo que carga celdas mientras lee de la SD, 1 por el cambio de celda.
+Con `NVSW_OPACOS` los módulos que se preparan al crear cada shader son los comunes, así que cada variante opaca se compila en su primer
+dibujo: 10 tests de `d3d9-wgpu` que cuentan módulos fallan desde b222 y pasan con `NVSW_OPACOS=0`.
+
+b226 trae, todo apagado salvo lo dicho:
+- `NVSW_PIPELINE_FONDO=1`: un pipeline que le falta a la escena se hace en otro hilo; mientras tanto el dibujo usa el común (si sólo falta
+  la variante opaca: misma imagen) o se saltea. Los que dibujan texturas propias, pantalla completa o menús esperan como antes.
+- `pipelines.txt` y `casters.txt` sólo agregan sus líneas nuevas (siempre). Antes se reescribía la lista entera y se renombraba.
+- La plantilla sigue también la oscuridad forzada (`+0x6c`) y el color de emisión del material (siempre, con la extracción).
+- `NVSW_ESCENA_COMPROBAR=N`: uno de cada N dibujos por plantilla va por el camino normal y se anota qué constante, textura o estado difiere.
+- `NV_NATIVE_RENDERER_STATS=2`: qué constantes manda `Lighting30` y cuántas cambian de un cuadro a otro, para llevarlo a plantillas
+  (246 dibujos y 11 ms por cuadro al aire libre).
+
+**Phase y los otros forks (23/12).** `main` en `a1d13428d`: nada de rendimiento desde ayer. Ramas `cell-hitch-*` de bipboop/slaterain:
+`NV_GRID_STEPS` (las celdas del borde de a dos por cuadro) ya está en el árbol, apagada y sin medir en la consola; `NV_BORDER_HAVOK` (lo
+de Havok del borde, al paso de física) y `NV_CELL_AHEAD_PRIORITY` no están.

@@ -104,6 +104,9 @@ impl Device {
             SceneOp::DrawBatch(scene) => {
                 self.execute_native_scene(&scene);
             }
+            SceneOp::CheckNext(scene) => {
+                self.comprobacion.proxima = (scene.len() == 1).then_some(scene);
+            }
         }
     }
 
@@ -169,6 +172,163 @@ impl Device {
             handles,
         });
         self.native_templates.insert(template_id, tpl);
+    }
+
+    /// Compares `p`, about to be drawn the plain way, with its template's draw
+    /// ([`SceneOp::CheckNext`]): the constants its shaders name, its textures, buffers and states.
+    pub(super) fn comprobar_plantilla(&mut self, p: &DrawPacket) {
+        let Some(scene) = self.comprobacion.proxima.take() else {
+            return;
+        };
+        let Some(tpl) = self.native_templates.get(&scene.template_ids[0]).cloned() else {
+            return;
+        };
+        let mut vsf = Box::new([0u8; 4096]);
+        let mut psf = Box::new([0u8; 4096]);
+        vsf[..tpl.vsf.len()].copy_from_slice(&tpl.vsf);
+        psf[..tpl.psf.len()].copy_from_slice(&tpl.psf);
+        apply_dynamic_constants(
+            &scene.frame,
+            &tpl.dynamic,
+            &tpl.base_sun_diffuse,
+            &tpl.base_sun_ambient,
+            scene.flags[0],
+            &scene.world_rot[0],
+            &scene.world_pos_scale[0],
+            tpl.vsf.len(),
+            tpl.psf.len(),
+            &mut vsf,
+            &mut psf,
+            &mut [false; 2],
+        );
+        let pasada = scene.pass_types[0];
+        let c = &mut self.comprobacion;
+        c.vistos += 1;
+        let t = &tpl.packet;
+        if t.block.key != p.block.key {
+            c.anotar(pasada, "clave del pipeline".into(), [0.0; 4], [1.0; 4]);
+            for (k, (a, b)) in (t.block.key.states.iter())
+                .zip(&p.block.key.states)
+                .enumerate()
+                .filter(|(_, (a, b))| a != b)
+            {
+                let v = |x: u32| [x as f32, 0.0, 0.0, 0.0];
+                c.anotar(
+                    pasada,
+                    format!("estado {}", super::PIPELINE_STATES[k]),
+                    v(*a),
+                    v(*b),
+                );
+            }
+        }
+        for (etapa, programa, plantilla, real, enteros, logicos) in [
+            (
+                "vs",
+                &p.block.vs.program,
+                &vsf,
+                &self.regs.vsf,
+                (&tpl.vsi, &self.regs.vsi),
+                (&tpl.vsb, &self.regs.vsb),
+            ),
+            (
+                "ps",
+                &p.block.ps.program,
+                &psf,
+                &self.regs.psf,
+                (&tpl.psi, &self.regs.psi),
+                (&tpl.psb, &self.regs.psb),
+            ),
+        ] {
+            for k in &programa.constants {
+                for r in k.index..k.index.saturating_add(k.count) {
+                    let en = usize::from(r);
+                    let nombre = || format!("{etapa} {}[{}] c{r}", k.name, r - k.index);
+                    match k.set {
+                        2 if en < 256 => {
+                            let lee = |b: &[u8; 4096]| -> [f32; 4] {
+                                std::array::from_fn(|i| {
+                                    let at = en * 16 + 4 * i;
+                                    f32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
+                                })
+                            };
+                            let (a, b) = (lee(plantilla), lee(real));
+                            if a.map(f32::to_bits) != b.map(f32::to_bits) {
+                                c.anotar(pasada, nombre(), a, b);
+                            }
+                        }
+                        1 if en < 16 && enteros.0[en] != enteros.1[en] => c.anotar(
+                            pasada,
+                            nombre(),
+                            enteros.0[en].map(|x| x as f32),
+                            enteros.1[en].map(|x| x as f32),
+                        ),
+                        0 if en < 16 && logicos.0[en] != logicos.1[en] => {
+                            c.anotar(
+                                pasada,
+                                nombre(),
+                                [logicos.0[en] as f32; 4],
+                                [logicos.1[en] as f32; 4],
+                            );
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        for (slot, (a, b)) in t.textures.iter().zip(&p.textures).enumerate() {
+            let v = |x: &Option<Arc<super::Tex>>| {
+                x.as_ref().map_or([0.0; 4], |x| {
+                    [x.id as f32, x.width as f32, x.height as f32, 0.0]
+                })
+            };
+            if a.as_ref().map(|x| x.id) != b.as_ref().map(|x| x.id) {
+                let nombre = (p.block.ps.program.constants.iter())
+                    .find(|k| k.set == 3 && usize::from(k.index) == slot)
+                    .map_or("", |k| k.name.as_str());
+                c.anotar(pasada, format!("textura {slot} {nombre}"), v(a), v(b));
+            }
+            let (a, b) = (t.sampler_keys[slot], p.sampler_keys[slot]);
+            if a != b {
+                c.anotar(
+                    pasada,
+                    format!("muestreo {slot}"),
+                    [a as f32; 4],
+                    [b as f32; 4],
+                );
+            }
+        }
+        let sueltos = [
+            (
+                "vista",
+                t.viewport.map(f32::from_bits)[2..6] != p.viewport.map(f32::from_bits)[2..6],
+            ),
+            ("recorte", t.scissor != p.scissor),
+            ("plantilla de estarcido", t.stencil != p.stencil),
+            ("factor de mezcla", t.blend != p.blend),
+            ("alfa a cobertura", t.atoc != p.atoc),
+            (
+                "buffers",
+                t.sources.bound_streams != p.sources.bound_streams
+                    || t.sources.bound_indices != p.sources.bound_indices,
+            ),
+            (
+                "rango",
+                (t.base_vertex, t.start, t.n, t.kind) != (p.base_vertex, p.start, p.n, p.kind),
+            ),
+            (
+                "prueba de alfa",
+                (t.header.alpha_test, t.header.alpha_func, t.header.alpha_ref)
+                    != (p.header.alpha_test, p.header.alpha_func, p.header.alpha_ref),
+            ),
+        ];
+        for (nombre, distinto) in sueltos {
+            if distinto {
+                c.anotar(pasada, nombre.into(), [0.0; 4], [1.0; 4]);
+            }
+        }
+        if c.vistos % 2000 == 0 {
+            c.decir();
+        }
     }
 
     pub(super) fn invalidate_native_templates_for_handle(&mut self, handle: Handle) {
@@ -304,6 +464,63 @@ impl Device {
         self.regs.dirty = [true; 2];
         self.regs.header_dirty = [true; 2];
         self.native_scratch = scratch;
+    }
+}
+
+/// b226: lo que difiere entre las plantillas y el camino de siempre (`NVSW_ESCENA_COMPROBAR=N`: uno
+/// de cada N dibujos por plantilla va por el de siempre y se compara).
+#[derive(Default)]
+pub(super) struct Comprobacion {
+    proxima: Option<Box<ExtractedScene>>,
+    vistos: u64,
+    filas: std::collections::BTreeMap<(u16, String), Diferencia>,
+}
+
+#[derive(Default)]
+struct Diferencia {
+    veces: u64,
+    /// Las que pasan de 1 en 1000.
+    grandes: u64,
+    /// La mayor: la plantilla y el dibujo de siempre.
+    cuanto: f32,
+    ejemplo: ([f32; 4], [f32; 4]),
+}
+
+impl Comprobacion {
+    pub(super) fn espera(&self) -> bool {
+        self.proxima.is_some()
+    }
+
+    fn anotar(&mut self, pasada: u16, que: String, plantilla: [f32; 4], real: [f32; 4]) {
+        let d = self.filas.entry((pasada, que)).or_default();
+        let cuanto = (plantilla.iter().zip(&real))
+            .map(|(a, b)| (a - b).abs() / a.abs().max(b.abs()).max(1e-3))
+            .fold(0.0, f32::max);
+        d.veces += 1;
+        d.grandes += u64::from(cuanto > 1e-3);
+        if d.veces == 1 || cuanto > d.cuanto {
+            d.cuanto = cuanto;
+            d.ejemplo = (plantilla, real);
+        }
+    }
+
+    fn decir(&mut self) {
+        use std::fmt::Write;
+        let mut t = format!(
+            "[escena] comprobados {} dibujos por plantilla; {} cosas distintas",
+            self.vistos,
+            self.filas.len()
+        );
+        let mut filas: Vec<_> = self.filas.iter().collect();
+        filas.sort_by_key(|(_, d)| std::cmp::Reverse((d.grandes, d.veces)));
+        for ((pasada, que), d) in filas.into_iter().take(60) {
+            let _ = write!(
+                t,
+                "\n  pasada {pasada:#05x} {que}: {} veces, {} grandes; plantilla {:?}, real {:?}",
+                d.veces, d.grandes, d.ejemplo.0, d.ejemplo.1
+            );
+        }
+        crate::say(&t);
     }
 }
 
@@ -725,7 +942,8 @@ mod tests {
         };
         let mut old_order_differs = 0;
         for _ in 0..2000 {
-            let mut a: [f32; 16] = std::array::from_fn(|i| next(if i >= 12 { 4000.0 } else { 2.0 }));
+            let mut a: [f32; 16] =
+                std::array::from_fn(|i| next(if i >= 12 { 4000.0 } else { 2.0 }));
             (a[3], a[7], a[11], a[15]) = (0.0, 0.0, 0.0, 1.0);
             let b: [f32; 16] = std::array::from_fn(|i| next(if i >= 12 { 9000.0 } else { 3.0 }));
             let ours = mat4_mul_transpose(&a, &b);

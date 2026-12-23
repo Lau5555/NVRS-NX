@@ -237,6 +237,9 @@ pub enum SceneOp {
     RetireTemplates(Vec<u32>),
     /// Execute a frame-boundary SoA scene batch through `Prepare -> Queue -> Render`.
     DrawBatch(Box<ExtractedScene>),
+    /// Switch (b226): compares the next reference draw with what this one template draw would have
+    /// been; an empty scene disarms it.
+    CheckNext(Box<ExtractedScene>),
 }
 
 const OP_CAPTURE_NEXT: u8 = 1;
@@ -244,6 +247,7 @@ const OP_INVALIDATE: u8 = 2;
 const OP_DRAW_BATCH: u8 = 3;
 const OP_UPDATE_DYNAMIC: u8 = 4;
 const OP_RETIRE_TEMPLATES: u8 = 5;
+const OP_CHECK_NEXT: u8 = 6;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SceneDecodeError(&'static str);
@@ -293,7 +297,10 @@ impl SceneOp {
                 }
             }
             SceneOp::DrawBatch(scene) => {
-                Self::encode_batch_body(scene, out);
+                Self::encode_batch_body(OP_DRAW_BATCH, scene, out);
+            }
+            SceneOp::CheckNext(scene) => {
+                Self::encode_batch_body(OP_CHECK_NEXT, scene, out);
             }
         }
     }
@@ -304,11 +311,11 @@ impl SceneOp {
         // Frame header (~260 B) + per-draw SoA payload (83 B/draw).
         out.reserve(300 + scene.len() * 84);
         put_u32(out, SCENE_MAGIC);
-        Self::encode_batch_body(scene, out);
+        Self::encode_batch_body(OP_DRAW_BATCH, scene, out);
     }
 
-    fn encode_batch_body(scene: &ExtractedScene, out: &mut Vec<u8>) {
-        out.push(OP_DRAW_BATCH);
+    fn encode_batch_body(op: u8, scene: &ExtractedScene, out: &mut Vec<u8>) {
+        out.push(op);
         let f = &scene.frame;
         put_f32_slice(out, &f.view_proj);
         put_f32_slice(out, &f.camera_origin);
@@ -408,7 +415,7 @@ impl SceneOp {
                 }
                 Ok(SceneOp::RetireTemplates(ids))
             }
-            OP_DRAW_BATCH => {
+            OP_DRAW_BATCH | OP_CHECK_NEXT => {
                 let mut frame = FrameSceneData::default();
                 r.f32_slice(&mut frame.view_proj)?;
                 r.f32_slice(&mut frame.camera_origin)?;
@@ -461,7 +468,12 @@ impl SceneOp {
                 if !r.at_end() {
                     return Err(SceneDecodeError("trailing bytes in DrawBatch"));
                 }
-                Ok(SceneOp::DrawBatch(Box::new(scene)))
+                let scene = Box::new(scene);
+                Ok(if op == OP_DRAW_BATCH {
+                    SceneOp::DrawBatch(scene)
+                } else {
+                    SceneOp::CheckNext(scene)
+                })
             }
             _ => Err(SceneDecodeError("unknown native scene op")),
         }
@@ -646,6 +658,8 @@ mod tests {
             [1.0, 2.0, 3.0, 1.0],
             [1.0, 2.0, 3.0, 5.0],
         );
+        let check = SceneOp::CheckNext(Box::new(scene.clone()));
+        assert_eq!(SceneOp::decode(&check.encode()), Ok(check));
         let batch = SceneOp::DrawBatch(Box::new(scene));
         assert_eq!(SceneOp::decode(&batch.encode()), Ok(batch));
     }

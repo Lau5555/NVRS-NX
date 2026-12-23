@@ -269,6 +269,7 @@ struct ExtractState {
     encode_buf: Vec<u8>,
     frame_count: u64,
     frame_items: u64,
+    check_count: u64,
     stats_by_vtable: FastMap<u32, ShaderStat>,
     bail_by_pair: FastMap<(u32, u32), u64>,
     miss_reasons: [u64; 6], // 0=first, 1=destroy_gen, 2=hdr, 3=light, 4=prop, 5=data/buf
@@ -298,6 +299,7 @@ impl Default for ExtractState {
             encode_buf: Vec::with_capacity(128 * 1024),
             frame_count: 0,
             frame_items: 0,
+            check_count: 0,
             stats_by_vtable: FastMap::default(),
             bail_by_pair: FastMap::default(),
             miss_reasons: [0; 6],
@@ -311,6 +313,96 @@ static CAPTURING: AtomicBool = AtomicBool::new(false);
 #[inline(always)]
 pub(crate) fn is_capturing() -> bool {
     CAPTURING.load(Ordering::Relaxed)
+}
+
+/// Switch (b226), with `NV_NATIVE_RENDERER_STATS=2`: which constants the draws no template covers send,
+/// and how often each differs from the same geometry's last one. What a template must follow by itself
+/// (the camera's, the lights') before [`check_vtable_pair`] may let the lighting 3.0 shader in.
+static SURVEYING: AtomicBool = AtomicBool::new(false);
+
+#[derive(Default)]
+struct Survey {
+    /// The draw under way: its geometry and pass type.
+    draw: (u32, u32),
+    /// By geometry, pass type, program and register: the last words' hash.
+    last: FastMap<(u32, u32, u32), u64>,
+    /// By pass type, program and register: the data's address, the registers, the kind's words, the
+    /// times sent and the times changed.
+    rows: std::collections::BTreeMap<(u32, u32, u32), (u32, u32, u32, u64, u64)>,
+}
+
+thread_local! {
+    static SURVEY: RefCell<Survey> = RefCell::new(Survey::default());
+}
+
+fn survey_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("NV_NATIVE_RENDERER_STATS").is_ok_and(|v| v.trim() == "2"))
+}
+
+#[inline(always)]
+pub(crate) fn is_surveying() -> bool {
+    SURVEYING.load(Ordering::Relaxed)
+}
+
+/// One entry of a constant map about to be sent (`predefined`: its value is worked out by the map, so
+/// only its words are kept).
+pub(crate) fn survey(e: &Engine, entry: u32, predefined: bool) {
+    let word = |at: u32| e.mem.u32(entry.wrapping_add(at));
+    let (program, register, count) = (word(0x18), word(0x1c), word(0x20));
+    let data = if predefined { word(0x24) } else { word(0x30) };
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    if !predefined && data != 0 {
+        for k in 0..count.min(64) * 4 {
+            hash = mix(
+                hash,
+                super::capture::own_at::<u32>(e, data.wrapping_add(4 * k)),
+            );
+        }
+    }
+    SURVEY.with(|s| {
+        let s = &mut *s.borrow_mut();
+        let (geometry, pass_type) = s.draw;
+        if s.last.len() > 65_536 {
+            s.last.clear();
+        }
+        let at = (program << 16) | (register & 0xffff);
+        let old = s.last.insert((geometry, pass_type, at), hash);
+        let row =
+            s.rows
+                .entry((pass_type, program, register))
+                .or_insert((data, count, word(0x14), 0, 0));
+        row.3 += 1;
+        row.4 += u64::from(old.is_some_and(|old| old != hash));
+    });
+}
+
+/// Runs a draw the plain way with its constants surveyed, when that is asked for.
+fn surveyed<R>(e: &mut Engine, draw: (u32, u32), run: impl FnOnce(&mut Engine) -> R) -> R {
+    if !survey_on() {
+        return run(e);
+    }
+    SURVEY.with(|s| s.borrow_mut().draw = draw);
+    SURVEYING.store(true, Ordering::Relaxed);
+    let out = run(e);
+    SURVEYING.store(false, Ordering::Relaxed);
+    out
+}
+
+/// The survey's rows since the last report, one line each.
+fn survey_report(out: &mut String) {
+    use std::fmt::Write;
+    SURVEY.with(|s| {
+        for ((pass, program, register), (data, count, kind, seen, changed)) in
+            std::mem::take(&mut s.borrow_mut().rows)
+        {
+            let _ = write!(
+                out,
+                "\n  constante pasada={pass:#05x} {}{register} x{count} de {data:08x} tipo {kind:08x}: {seen} envíos, {changed} distintos",
+                if program == 2 { "ps c" } else { "vs c" }
+            );
+        }
+    });
 }
 
 /// Records an enabled constant-map upload observed during a cold-draw reference pass.
@@ -359,7 +451,7 @@ fn stats_on() -> bool {
     *ON.get_or_init(|| {
         std::env::var("NV_NATIVE_RENDERER_STATS")
             .ok()
-            .is_some_and(|v| matches!(v.trim(), "1" | "on" | "true"))
+            .is_some_and(|v| matches!(v.trim(), "1" | "2" | "on" | "true"))
     })
 }
 
@@ -545,6 +637,9 @@ pub fn end_world(e: &mut Engine) {
                 per(cnt)
             );
         }
+        if survey_on() {
+            survey_report(&mut t);
+        }
         native_renderer::log_line(&t);
     }
 }
@@ -634,6 +729,19 @@ pub fn flush(e: &mut Engine) {
     });
 }
 
+/// Switch (b226), `NVSW_ESCENA_COMPROBAR=N`: one of every N template draws goes the plain way instead
+/// and is compared with its template on the render thread (0: none).
+#[inline]
+fn check_every() -> u64 {
+    static N: OnceLock<u64> = OnceLock::new();
+    *N.get_or_init(|| {
+        std::env::var("NVSW_ESCENA_COMPROBAR")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(0)
+    })
+}
+
 fn set_active(on: bool) {
     STATE.with(|s| s.borrow_mut().active = on);
 }
@@ -671,6 +779,7 @@ where
         Ineligible,
         Unpacked,
         Pushed,
+        Check(Box<ExtractedScene>),
         NeedEndPass {
             template_id: u32,
             sort_bucket_key: u64,
@@ -895,6 +1004,13 @@ where
             st.sun_light_ptr,
             st.cached_sun,
         );
+        let light_sig = hash_darkness_and_material(
+            e,
+            light_sig,
+            geom_addr.wrapping_add(NiGeometry::m_PropertyState.off),
+            shader_prop,
+            globals.hdr_on,
+        );
         let has_dir_sun = sun_info.is_some();
         let uses_hdr_light_scale = !is_fc_fd && (prop_flags & 0x400 != 0) && globals.hdr_on;
         let hdr_bits = if uses_hdr_light_scale {
@@ -970,6 +1086,23 @@ where
                 let draw_flags = c.draw_flags;
                 let (rot, pos_scale) = read_world_transform(e, geom_addr, geom_span);
                 let bound = read_world_bound(e, bound_ptr);
+                if check_every() != 0 {
+                    st.check_count += 1;
+                    if st.check_count % check_every() == 0 {
+                        let mut one = ExtractedScene::with_capacity(1);
+                        one.frame = st.batch.frame;
+                        one.push_draw(
+                            template_id,
+                            sort_bucket_key,
+                            u16::try_from(pass_type).unwrap_or(0),
+                            draw_flags,
+                            rot,
+                            pos_scale,
+                            bound,
+                        );
+                        return Probe::Check(Box::new(one));
+                    }
+                }
                 if e.global::<u32>(CURRENT_SHADER) == 0 {
                     st.batch.push_draw(
                         template_id,
@@ -1043,7 +1176,7 @@ where
         Probe::Ineligible => {
             flush(e);
             if let Some(start) = t0 {
-                run_reference(e);
+                surveyed(e, (geom_addr, pass_type), run_reference);
                 STATE.with(|s| {
                     *s.borrow_mut()
                         .bail_by_pair
@@ -1092,6 +1225,16 @@ where
                     u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX),
                 );
             }
+            true
+        }
+        Probe::Check(one) => {
+            flush(e);
+            submit_op(e, &SceneOp::CheckNext(one));
+            run_reference(e);
+            submit_op(
+                e,
+                &SceneOp::CheckNext(Box::new(ExtractedScene::with_capacity(0))),
+            );
             true
         }
         Probe::NeedEndPass {
@@ -1843,6 +1986,40 @@ fn hash_pass_lights(
         }
     }
     (h, sun_info)
+}
+
+/// Switch (b226): what the lights' and the ambient's constants also come from and the template did
+/// not follow: the property's forced darkness (+0x6c, which `lighting::light_setup` multiplies every
+/// light by), and the material's emissive colour with its scale (`accumulator::accumulate_light_color`
+/// and `group_c::material_colour_constant`), when it has one.
+fn hash_darkness_and_material(
+    e: &Engine,
+    mut h: u64,
+    state: u32,
+    shader_prop: u32,
+    hdr_on: bool,
+) -> u64 {
+    if shader_prop != 0 {
+        h = mix(h, e.global::<u32>(shader_prop.wrapping_add(0x6c)));
+    }
+    let material = e.global::<u32>(state.wrapping_add(8));
+    if material == 0 {
+        return h;
+    }
+    let mut source = super::packet::material_colour(e, material);
+    if source == 0 {
+        source = material.wrapping_add(0x28);
+    }
+    let colour = [0u32, 1, 2].map(|k| super::packet::colour_word(e, source, k));
+    if colour == [0u32, 1, 2].map(|k| super::packet::neutral_colour_word(e, k)) {
+        return h;
+    }
+    h = colour.into_iter().fold(h, mix);
+    h = mix(h, super::packet::material_scale(e, material));
+    if hdr_on {
+        h = mix(h, super::packet::hdr_effect_scale(e));
+    }
+    h
 }
 
 #[inline(always)]

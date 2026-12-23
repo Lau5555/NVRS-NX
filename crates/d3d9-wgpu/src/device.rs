@@ -10,6 +10,7 @@
 //! A draw goes through the executor's packet ([`packet`]): the Direct3D 9 side builds it from the
 //! state ([`Device::draw_packet`]) and the executor draws it ([`Device::execute_draw`]).
 
+mod fondo;
 mod native;
 mod native_scene;
 mod packet;
@@ -763,20 +764,30 @@ impl ListFile {
             return;
         }
         let _one = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+        // Switch (b226): only the new lines, at the file's end. The whole list was written again and
+        // renamed each time a place had a new pipeline. The list is read with the shipped one, which
+        // need not be in the file.
+        let append = cfg!(target_os = "horizon");
         let text = {
             let lines = self.lines.lock().unwrap_or_else(|e| e.into_inner());
-            if lines.len() == self.written.load(Ordering::Relaxed) {
+            let written = self.written.load(Ordering::Relaxed);
+            if lines.len() == written {
                 return;
             }
             self.written.store(lines.len(), Ordering::Relaxed);
             let mut t = String::new();
-            for l in lines.iter() {
+            for l in &lines[if append { written } else { 0 }..] {
                 t.push_str(l);
                 t.push('\n');
             }
             t
         };
-        if let Err(e) = cache::write_replacing(&self.file, text.as_bytes()) {
+        let wrote = if append {
+            cache::append(&self.file, text.as_bytes())
+        } else {
+            cache::write_replacing(&self.file, text.as_bytes())
+        };
+        if let Err(e) = wrote {
             self.failed.store(true, Ordering::Relaxed);
             eprintln!(
                 "NV_D3D9 wgpu: pipeline list {}: not written: {e}: none written this run",
@@ -1697,6 +1708,8 @@ pub struct Device {
     native_template_handles: Map<Handle, HashSet<u32>>,
     native_scratch: native_scene::NativeSceneScratch,
     capture_next: Option<(u32, d3d9_stream::scene::DynamicBindings, [f32; 3], [f32; 3])>,
+    /// b226: the template draw the next one is compared with, and what differed.
+    comprobacion: native_scene::Comprobacion,
     /// Textures and surfaces destroyed since the last `Present`, by id: the cached bind groups and
     /// depth stand-ins that hold them are dropped then ([`Device::purge_destroyed`]).
     destroyed: HashSet<u64>,
@@ -1818,6 +1831,8 @@ pub struct Device {
     sun_threads: crate::joining::Threads,
     /// The still casters' pipeline layout (the registers alone).
     sun_caster_layout: Option<wgpu::PipelineLayout>,
+    /// The scene's missing pipelines, made apart ([`fondo`]).
+    fondo: fondo::Fondo,
 }
 
 /// A sun-shadow caster pipeline's key: vertex shader, declaration, strides, primitive type,
@@ -2588,6 +2603,7 @@ impl Device {
             native_template_handles: Map::default(),
             native_scratch: native_scene::NativeSceneScratch::default(),
             capture_next: None,
+            comprobacion: native_scene::Comprobacion::default(),
             destroyed: HashSet::new(),
             next_id: 1,
             buffers_made: 0,
@@ -2627,6 +2643,7 @@ impl Device {
             sun_failed: HashSet::new(),
             sun_threads: crate::joining::Threads::default(),
             sun_caster_layout: None,
+            fondo: fondo::Fondo::default(),
         };
         // The card's times when asked for (`NV_WGPU_GPU_TIMES`): none where the driver has no
         // timestamps (said once).
@@ -6242,6 +6259,9 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                 if self.capture_next.is_some() {
                     self.maybe_capture_template(&p);
                 }
+                if self.comprobacion.espera() {
+                    self.comprobar_plantilla(&p);
+                }
                 self.execute_draw(&p, up.map(|u| u.0));
             }
             None => self.skipped += 1,
@@ -6451,6 +6471,14 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         }
     }
 
+    /// The packet's header inputs, when they are not the ones the blocks were made from.
+    fn take_packet_header(&mut self, p: &DrawPacket) {
+        for (k, _) in p.touch.iter().enumerate().filter(|(_, t)| **t) {
+            self.regs.touch(k);
+        }
+        self.regs.take_header(&p.header, p.header_gen);
+    }
+
     /// The executor's draw: `p` drawn (`up`: the vertices of a draw that passed them by address,
     /// copied into the batch's vertex ring). See [`packet`] for what it reads besides the packet.
     fn execute_draw(&mut self, p: &DrawPacket, up: Option<&[u8]>) {
@@ -6555,6 +6583,19 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                     .collect::<Vec<_>>()
                     .join(",")
             );
+        }
+        // b226: one the scene has not yet is made apart, the draw going on without it.
+        if !matches!(&self.last_pipeline, Some((k, _, _)) if *k == key)
+            && !self.pipelines.contains_key(&key)
+        {
+            match self.pipeline_de_fondo(&key, p) {
+                fondo::Que::Esperar => {}
+                fondo::Que::Comun => key.opaque = false,
+                fondo::Que::Saltear => {
+                    self.take_packet_header(p);
+                    return;
+                }
+            }
         }
         // The last draw's pipeline again (most draws), else the cache's, else a new one.
         // With a list, the plane state too: one pipeline with the clip distances serves draws
@@ -6742,11 +6783,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         } else {
             None
         };
-        // The packet's header inputs, when they are not the ones the blocks were made from.
-        for (k, _) in p.touch.iter().enumerate().filter(|(_, t)| **t) {
-            self.regs.touch(k);
-        }
-        self.regs.take_header(&p.header, p.header_gen);
+        self.take_packet_header(p);
         // A fixed-function stage's constants: the vertex shader's from this viewport (its depth
         // range the pass's), the pixel shader's from the states.
         self.ffp_constants(
@@ -6889,7 +6926,8 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                     let prof = depth.map_or((0, 0, 0), |d| (d.3, d.4, d.2));
                     let tag = ps.stable
                         ^ vs.stable.rotate_left(17)
-                        ^ (u64::from(vw) << 40 | u64::from(vh) << 20 | u64::from(prof.0)).rotate_left(5);
+                        ^ (u64::from(vw) << 40 | u64::from(vh) << 20 | u64::from(prof.0))
+                            .rotate_left(5);
                     let (pss, vss, face, nn) = (ps.stable, vs.stable, ps.face, p.n);
                     t.span_draw(tag, move || {
                         format!(
@@ -8014,28 +8052,14 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         inputs: &[wgsl::Input],
         storage: bool,
     ) -> (VKey, PKey, Vec<ModuleTask>) {
-        let fixed = ps.fixed;
         let (vkey, pkey) = self.module_keys(key, vs, ps, inputs, storage);
-        let (vs_varyings, ps_varyings) = (vkey.2.clone(), pkey.1.clone());
         // Made ahead, or being made, on the module threads ([`Device::queue_modules`]).
         self.collect_modules();
         self.settle_module(&ModKey::V(vkey.clone()));
         self.settle_module(&ModKey::P(pkey.clone()));
         let mut tasks = Vec::new();
         if !self.vs_modules.contains_key(&vkey) {
-            // Every varying at the centroid, whatever the pixel shader declares: no varying is
-            // extrapolated outside a thin triangle on a multisampled target (the white orbs; the
-            // converter's module documentation).
-            let link = wgsl::Link {
-                inputs: inputs.to_vec(),
-                centroid: wgsl::centroid_everywhere(vs_varyings.len()),
-                varyings: vs_varyings,
-                clip: key.clip,
-                count: false,
-                opaque: false,
-                fixed,
-                storage,
-            };
+            let link = fondo::vertex_link(&vkey);
             let t = std::time::Instant::now();
             let source = wgsl::convert(&vs.program, &link);
             tasks.push(ModuleTask {
@@ -8045,16 +8069,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             });
         }
         if !self.ps_modules.contains_key(&pkey) {
-            let link = wgsl::Link {
-                inputs: Vec::new(),
-                centroid: wgsl::centroid_everywhere(ps_varyings.len()),
-                varyings: ps_varyings,
-                clip: key.clip,
-                count: key.count,
-                opaque: key.opaque,
-                fixed,
-                storage,
-            };
+            let link = fondo::pixel_link(&pkey);
             let t = std::time::Instant::now();
             let source = wgsl::convert(&ps.program, &link);
             tasks.push(ModuleTask {
@@ -8135,7 +8150,21 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
     ) -> Option<PipelineJob> {
         let vm = self.vs_modules.get(vkey)?.clone()?;
         let pm = self.ps_modules.get(pkey)?.clone()?;
-        let layout = self.sampler_layout_regs(samplers, vkey.5);
+        let shape = self.pipeline_shape(key, ps, vkey.5, attributes, topology, samplers);
+        Some(shape(vm, pm))
+    }
+
+    /// [`Device::pipeline_job`] but for its modules, given to what it answers (on any thread).
+    fn pipeline_shape(
+        &mut self,
+        key: &PipeKey,
+        ps: &Shader,
+        storage: bool,
+        attributes: &[Vec<wgpu::VertexAttribute>; 8],
+        topology: wgpu::PrimitiveTopology,
+        samplers: &[(u32, u8, bool)],
+    ) -> impl FnOnce(wgpu::ShaderModule, wgpu::ShaderModule) -> PipelineJob + Send + use<> {
+        let layout = self.sampler_layout_regs(samplers, storage);
         let group_layouts = self.sampler_layouts[samplers].0.clone();
         // One layout per stream slot up to the last used (a slot's index is its stream's number).
         let last = attributes
@@ -8198,33 +8227,36 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             topology,
             wgpu::PrimitiveTopology::TriangleStrip | wgpu::PrimitiveTopology::LineStrip
         );
-        Some(PipelineJob {
+        let primitive = wgpu::PrimitiveState {
+            topology,
+            strip_index_format: strip.then_some(if key.index32 {
+                wgpu::IndexFormat::Uint32
+            } else {
+                wgpu::IndexFormat::Uint16
+            }),
+            front_face: wgpu::FrontFace::Cw,
+            cull_mode: state::cull(s[rs::CULLMODE]),
+            unclipped_depth: false,
+            polygon_mode: wgpu::PolygonMode::Fill,
+            conservative: false,
+        };
+        let depth_stencil = key.depth.map(|f| state::depth_stencil(&s, f));
+        let multisample = wgpu::MultisampleState {
+            count: key.samples,
+            mask: !0,
+            alpha_to_coverage_enabled: key.atoc,
+        };
+        move |vm, pm| PipelineJob {
             layout,
             group_layouts,
             vm,
             pm,
             buffers,
-            primitive: wgpu::PrimitiveState {
-                topology,
-                strip_index_format: strip.then_some(if key.index32 {
-                    wgpu::IndexFormat::Uint32
-                } else {
-                    wgpu::IndexFormat::Uint16
-                }),
-                front_face: wgpu::FrontFace::Cw,
-                cull_mode: state::cull(s[rs::CULLMODE]),
-                unclipped_depth: false,
-                polygon_mode: wgpu::PolygonMode::Fill,
-                conservative: false,
-            },
-            depth_stencil: key.depth.map(|f| state::depth_stencil(&s, f)),
-            multisample: wgpu::MultisampleState {
-                count: key.samples,
-                mask: !0,
-                alpha_to_coverage_enabled: key.atoc,
-            },
+            primitive,
+            depth_stencil,
+            multisample,
             targets,
-        })
+        }
     }
 
     /// A pipeline made on a draw that needs it (not made ahead): it holds that draw, and so its
@@ -12381,6 +12413,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         self.prepare_listed();
         self.collect_sun_variants();
         self.collect_sun_casters();
+        self.juntar_fondo();
         self.end_pass();
         // What the lighting thread made by now: the parts draw with it from the next frame.
         self.collect_lighting(false);
@@ -12712,7 +12745,9 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             // The counter's time is taken where the frame reaches the swap chain: on the queue
             // thread, once its present has returned.
             #[cfg(target_os = "horizon")]
-            let sizes = back.as_ref().map(|b| ((b.width, b.height), (t.texture.width(), t.texture.height())));
+            let sizes = back
+                .as_ref()
+                .map(|b| ((b.width, b.height), (t.texture.width(), t.texture.height())));
             let meter = fps.then(|| self.fps_meter.clone());
             self.on_queue(move |queue| {
                 let _dpi = hwnd.map(crate::window::DpiScope::of);
@@ -12909,7 +12944,11 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                 format!("{width}x{height} {:.1} MB en {count}", mb(bytes))
             })
             .collect();
-        let sizes = if sizes.is_empty() { String::from("nada") } else { sizes.join(", ") };
+        let sizes = if sizes.is_empty() {
+            String::from("nada")
+        } else {
+            sizes.join(", ")
+        };
         format!(
             "{:.1} MB en {textures} texturas ({sizes}), {:.1} MB en {copy_count} copias para muestrear, {:.1} MB en {buffers} búferes (+{:.1} MB de copias), {:.1} MB en {levels} espejos de lectura",
             mb(texture_bytes),
@@ -14708,7 +14747,10 @@ const TARGET_COPY_IDLE: u64 = 30;
 /// Milliseconds since the process started, for [`LAST_PRESENT_MS`].
 fn stall_ms() -> u64 {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
+    START
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_millis() as u64
 }
 
 /// When the last present happened ([`stall_ms`]): a gap of ten seconds is a load.
@@ -15139,6 +15181,7 @@ impl Drop for Device {
         // The queue thread's work done and the thread ended first (it submits and presents).
         drop(self.submitter.take());
         self.sun_threads.join();
+        self.fondo.terminar();
         drop(self.lighting_worker.take());
         if self.surface.is_some() {
             frame_rate::window_device(false);
