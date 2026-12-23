@@ -2661,3 +2661,17 @@ la prueba de desenrollado y sale siempre.
 **Skyrim** (portátil, 1020/384 MHz, exterior de noche sin gente, `~/fnv/medidas/skyrim-1223`, 16 lecturas quieto y 16 girando la cámara): 30,0 FPS en
 31 de 32 lecturas (29,7 la otra). Núcleos 0/1/2, con el sistema incluido: 45/41/41 % quieto y hasta 58/52/52 % girando, o sea ~42 y ~54 ms de CPU por
 cuadro. Se reparten casi igual: ningún hilo queda solo con el cuadro. GPU 43–88 %.
+
+**Skyrim en un interior** (`~/fnv/medidas/skyrim-1223/interior`, establos de Carrera Blanca, dos personas cerca, diálogo abierto, 16 lecturas): 30,0
+FPS siempre; núcleos 0/1/2 a 26/20/20 %, sistema incluido: ~22 ms de CPU por cuadro. GPU 23–63 % a 384 MHz. Es una sala chica: no equivale
+al casino.
+
+## b239 en el casino (23/12)
+
+`~/fnv/medidas/claude-b239-general-2027`, cruce / quieto: con las plantillas siguiendo 20,15 / 23,53 y 20,17 / 23,95; con
+`NVSW_PLANTILLA_SIGUE=0` 20,89 / 23,56 y 20,99 / 23,74. Seguir las luces cuesta ~0,8 FPS cruzando y nada quieto. Con el comprobador 19,33 / 20,93.
+
+**Comprobador** (46.000 dibujos; la b237 comparó 136.000): ya no salen `ObjToCubeSpace`, `BoundWorldCenter` ni la w del desvanecido, y las luces
+de los que se mueven quedan dentro de la tolerancia. Las filas «(no puesto)» son registros que el dibujo de siempre no escribe. Quedan dos por mirar:
+`Toggles` verde (hay niebla o no), 375 dibujos: la firma mira `fog_index` antes de que el dibujo lo ponga, sin confirmar; y `LightData[1]` en la
+pasada 0x132, 371. Juntas, 1,6 % de lo comparado. `EmittanceColor` y `AmbientColor` siguen siendo restos de otro dibujo.
