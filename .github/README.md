@@ -57,6 +57,9 @@ Everything here is in the test builds, not in the public download yet.
 3. Put your own `FalloutNV.exe` and `Data/` folder in `sdmc:/switch/fnv-game-link/`.
 4. Start it as an application (a forwarder, or hold R while opening a game), not from the album.
 
+**Found a problem?** [Report it here](https://github.com/Lau5555/NVRS-NX/issues), in English or Spanish: the build, the place,
+what happened, and a screenshot if you can.
+
 ## For developers
 
 - [Current code](https://github.com/Lau5555/NVRS-NX/tree/local/switch-phase-b222), and its
@@ -70,7 +73,7 @@ Everything here is in the test builds, not in the public download yet.
 Es Fallout: New Vegas en la Switch, para consolas con Atmosphère. **Se puede jugar, pero todavía va lento:** la versión
 pública (b170) da 16–17 FPS caminando por Goodsprings. Las versiones de prueba dan 20–24 FPS en terreno abierto y
 unos 20 en el casino de Primm (dato provisorio). La meta es 30 FPS estables sin overclock. No incluye archivos del juego: hace falta tu
-propia copia.
+propia copia. Si encontrás una falla, [avisá acá](https://github.com/Lau5555/NVRS-NX/issues).
 
 ## Credits and license
 
