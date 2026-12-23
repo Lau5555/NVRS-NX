@@ -2379,3 +2379,8 @@ adelantadas se cargan con prioridad 3, detrás de las referencias lejanas; si al
 juego las cancela y las carga en el principal. El interruptor les pone un tope (1 a 3) para que lleguen antes. Un solo archivo del motor
 (`cell_entry_wait.rs`, igual en nuestro árbol) y apagado por defecto. `NV_BORDER_HAVOK` (`9cc998932`) toca 11 archivos, incluidos
 guardar y cargar: después. Traer este segundo lo decide el usuario.
+
+**Salón con la extracción, b223 (`claude-b223-fotos-0959`): sin franjas ni brillo de más.** En dos vistas iguales la luz media de la
+imagen es la misma que sin extracción (20,2/16,2/14,2 y 15,3/11,7/9,4; con b222 23,2/18,6/16,2 y 16,5/13,0/11,0). Las dos fallas eran la
+misma causa: el orden de la suma de la matriz de posición, que daba otra profundidad que la del camino común. No hizo falta el
+comprobador (`NVSW_ESCENA_COMPROBAR`). Falta mirar otros lugares antes de encenderla por defecto.
