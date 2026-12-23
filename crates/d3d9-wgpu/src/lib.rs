@@ -79,6 +79,11 @@ pub(crate) fn say(line: &str) {
         { use std::io::Write as _; let _ = writeln!(std::io::stderr(), "{line}"); }
     }
     sink::line(line);
+    // b230: con el hilo del registro en marcha `log.txt` ya la tiene; la copia costaba otra escritura en la SD.
+    #[cfg(target_os = "horizon")]
+    if !sink::hay_que_copiar() {
+        return;
+    }
     #[cfg(target_os = "horizon")]
     {
         use std::io::Write;
@@ -135,6 +140,18 @@ pub mod sink {
         if let Some(write) = SINK.get() {
             write(text);
         }
+    }
+
+    static SIN_COPIA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    /// b230: el escritor instalado alcanza; [`crate::say`] deja de repetir cada línea en `aviso.txt`.
+    pub fn sin_copia() {
+        SIN_COPIA.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    #[cfg(target_os = "horizon")]
+    pub(crate) fn hay_que_copiar() -> bool {
+        !SIN_COPIA.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Si el binario ya instaló su escritor: en la consola sí (`nvhost` lo hace antes de crear el

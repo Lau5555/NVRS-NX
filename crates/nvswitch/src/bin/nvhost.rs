@@ -238,7 +238,7 @@ fn soltar_reserva() {
 /// El bloque de `scripts/patch.py` con el que se compiló: `log.txt` dice cuál corre, para no
 /// mirar la corrida de un build viejo creyendo que es la última.
 #[cfg(target_os = "horizon")]
-const PARCHE: u32 = 229;
+const PARCHE: u32 = 230;
 
 /// Bloque 73: la memoria de transferencia de nvdrv (`__nx_nv_transfermem_size`, weak en libnx con
 /// 8 MiB). nvservices guarda ahí lo de cada handle de nvmap, y deko3d hace un `DkMemBlock` por
@@ -258,6 +258,11 @@ mod compat;
 #[path = "../ruta.rs"]
 mod ruta;
 
+/// b230: la cola de `log.txt`.
+#[cfg(target_os = "horizon")]
+#[path = "../registro.rs"]
+mod registro;
+
 /// El archivo de marcas del puerto: `log`, `log_al_archivo` y las marcas de la capa deko3d —que
 /// llegan por [`d3d9_wgpu::nativo::log_sink`]— escriben por acá, así el tope y el formato son de un solo
 /// lugar. Se abre y se cierra por línea: en la SD un archivo abierto para escritura es exclusivo y
@@ -266,6 +271,7 @@ mod ruta;
 #[cfg(target_os = "horizon")]
 mod log_file {
     use std::io::Write;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
 
     /// El archivo de marcas. El directorio ya existe en la SD (ver [`Log::open`]).
@@ -293,14 +299,68 @@ mod log_file {
     }
 
     static OPEN: Mutex<Option<Log>> = Mutex::new(None);
+    static COLA: super::registro::Cola = super::registro::Cola::new();
+    /// Ya hay un hilo que escribe la cola ([`en_segundo_plano`]).
+    static APARTE: AtomicBool = AtomicBool::new(false);
 
-    /// Una línea al archivo, volcada en el acto.
+    /// Una línea al registro: en el acto hasta que arranca el hilo aparte; después, a la cola.
     pub fn write(line: &str) {
-        let mut slot = match OPEN.lock() {
-            Ok(slot) => slot,
-            // Un pánico con el archivo tomado no puede callar las líneas que vienen.
-            Err(poisoned) => poisoned.into_inner(),
-        };
+        if APARTE.load(Ordering::Acquire) {
+            COLA.agregar(line);
+            return;
+        }
+        // Un pánico con el archivo tomado no puede callar las líneas que vienen.
+        let mut slot = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+        escribir(&mut slot, line);
+    }
+
+    /// b230: desde acá las líneas las escribe un hilo propio, juntas cada 200 ms como mucho, y `aviso.txt` (una copia de lo
+    /// mismo) no se escribe más. `NVSW_LOG_DIRECTO=1` deja todo como antes. Un cierre ordenado y un pánico vuelcan lo que
+    /// falte; si el proceso muere de golpe se pierden las líneas de los últimos 200 ms.
+    pub fn en_segundo_plano() {
+        if std::env::var("NVSW_LOG_DIRECTO").is_ok_and(|v| v.trim() == "1") {
+            return;
+        }
+        let hilo = std::thread::Builder::new().name("nv-registro".into()).spawn(|| loop {
+            COLA.esperar(std::time::Duration::from_millis(200));
+            let mut slot = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+            volcar_en(&mut slot);
+        });
+        if hilo.is_err() {
+            return;
+        }
+        unsafe extern "C" {
+            fn atexit(f: extern "C" fn()) -> i32;
+        }
+        extern "C" fn al_salir() {
+            volcar();
+        }
+        // SAFETY: `al_salir` es una función del binario, sin argumentos ni pánicos.
+        unsafe { atexit(al_salir) };
+        APARTE.store(true, Ordering::Release);
+        d3d9_wgpu::sink::sin_copia();
+    }
+
+    fn volcar_en(slot: &mut Option<Log>) {
+        let texto = COLA.tomar();
+        if !texto.is_empty() {
+            escribir(slot, texto.trim_end_matches('\n'));
+        }
+    }
+
+    /// Lo que falte escribir, desde este hilo. Espera el archivo hasta un segundo: quien entra en pánico puede tenerlo.
+    pub fn volcar() {
+        for _ in 0..100 {
+            match OPEN.try_lock() {
+                Ok(mut slot) => return volcar_en(&mut slot),
+                Err(std::sync::TryLockError::Poisoned(e)) => return volcar_en(&mut e.into_inner()),
+                Err(std::sync::TryLockError::WouldBlock) => std::thread::sleep(std::time::Duration::from_millis(10)),
+            }
+        }
+    }
+
+    /// Una o varias líneas al archivo, volcadas en el acto.
+    fn escribir(slot: &mut Option<Log>, line: &str) {
         let log = slot.get_or_insert_with(Log::open);
         if log.full {
             return;
@@ -350,7 +410,10 @@ fn log(message: &str) {
 /// archivo con su mensaje y su ubicación.
 #[cfg(target_os = "horizon")]
 fn install_panic_hook() {
-    std::panic::set_hook(Box::new(|info| log(&format!("[nvhost] PÁNICO: {info}"))));
+    std::panic::set_hook(Box::new(|info| {
+        log(&format!("[nvhost] PÁNICO: {info}"));
+        log_file::volcar();
+    }));
 }
 
 /// El perfilador del motor (`NV_PROFILE`) contesta «¿dónde está el juego?» cuando un frame no
@@ -1799,6 +1862,7 @@ fn main() {
         let overlays = std::env::var("NVSW_SALTYNX").ok().filter(|s| !s.trim().is_empty())
             .or_else(|| d3d9_wgpu::frame_rate::panel::startup_setting("nv-rs Switch", "bSaltyNX"));
         d3d9_wgpu::nativo::overlay::start(overlays.is_some_and(|v| v.trim() == "1"));
+        log_file::en_segundo_plano();
         let _ = std::thread::Builder::new().name("nv-latido".into()).spawn(latido);
         #[cfg(target_os = "horizon")]
         log(&format!("[const198] modo efectivo {:?}", host::constant_span::init()));

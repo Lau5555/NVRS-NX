@@ -1,0 +1,20 @@
+# El casino Vikki and Vance desde la partida del usuario dentro del casino (poner su nombre) (sólo se lee): cuatro vistas. No guarda partida.
+menu 5
+orden load "Save 16   NOMBRE  The Vikki and Vance Casino  04 30 09"
+mundo 15
+orden tgm
+mover 2
+medir casino-partida 25
+orden player.setangle x 0
+orden player.setangle z 0
+mover 2
+medir casino-0 25
+orden player.setangle z 90
+mover 2
+medir casino-90 25
+orden player.setangle z 180
+mover 2
+medir casino-180 25
+orden player.setangle z 270
+mover 2
+medir casino-270 25
