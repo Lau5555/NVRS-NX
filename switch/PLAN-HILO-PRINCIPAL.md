@@ -2565,3 +2565,18 @@ Probado en la PC con ocho hilos cruzándose bloques; **falta la consola**. `NVSW
 
 En el mismo perfil, `switch_mode` (3,7 ms) es la espera al hilo de render, congelado por el registro en la SD: la
 b230 lo sacó, así que no es un blanco. El audio (4,7 ms) en su propio hilo ya se probó y no sirvió.
+
+## Tirones cuando aparece un personaje, y builds que mueren (23/12)
+
+**Personajes.** En las mediciones b220–b230 (sin contar `b222-ideas-0428`), de 45 tirones en que el principal espera más
+de 80 ms en `0086e650`, 41 son del cuadro en que termina de cargar un `QueuedCharacter` (`01016cec`) y entran 19
+cuerpos de Havok. El tirón dura unos 200 ms; el principal espera 150–210 a los hilos de tareas de la IA, que piden
+unos 13.400 bloques del juego. Se repite en el mismo punto de la ruta de celdas. Sospecha sin confirmar:
+`init_animation`, que arma todas las secuencias del personaje. El perfil de b216 no pasa por ese punto. Se mira con
+`guiones-claude/perfil-personajes.sh BUILD` (hilos 5, 20, 21, 30 y 31).
+
+**CI.** `engine-typed` llega a 32 GB entre RAM y swap en una máquina de 16; 11 de 14 fallas revisadas son «lost
+communication». Propuesto, sin aplicar: `--memory=13g --memory-swap=40g` en el `docker run` que compila, para que el
+agente de GitHub conserve memoria.
+
+El «PÁNICO» del arranque en todos los registros es la prueba de desenrollado de la etapa 1, a propósito.
