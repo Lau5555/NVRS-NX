@@ -2296,3 +2296,15 @@ El `entorno.txt` de la SD fija 128 y manda sobre la build: hay que cambiarlo ah�
 `check` en b220, base y salón con la cámara quieta: 9659 recorridos, sin objetos viejos, de más, faltantes ni sin decidir. Pero `on` es
 más lento en todos los tramos. b220 con `DKP_CHUNK_POOL=512`, ABBA por `zonas.txt`, dos pasadas por lado: de −18,3 % (188-vuelta, con
 dibujos y posición distintos) a −26,6 % (helios-quieto); base 14,23 → 11,32 FPS, salón 13,85 → 11,16. Queda apagado. La causa no se perfiló.
+
+### Franjas en el salón con la extracción, y b223 · 23/12
+
+Con b222, extracción y `NVSW_OPACOS` encendidos, el piso y las paredes del salón muestran franjas blancas (capas que se pelean por la
+profundidad). Las capturas viejas de b210 en el salón sólo mostraban una pared oscura y no lo vieron.
+
+**Causa probable, por código:** `native_scene::mat4_mul_transpose` sumaba todas las filas en orden, y `D3DXMatrixMultiplyTranspose`
+(`engine-platform/d3dx.rs::multiply`) suma las filas 0 y 3 de a pares. Cambiaba el último bit de 2108 de 32.000 valores de prueba. Una
+pared con una pasada por la extracción y otra por el camino común (`Lighting30`, o la regla de luces de b217) queda con dos profundidades.
+b223 usa el mismo orden y lo fija con un test. **Falta confirmarlo en la consola**, y descartar que `NVSW_OPACOS` tenga parte.
+
+b222, una sola corrida con shaders sin compilar (no comparable en FPS): GPU 47,3–48,2 ms en el salón contra 48,8 de b217.

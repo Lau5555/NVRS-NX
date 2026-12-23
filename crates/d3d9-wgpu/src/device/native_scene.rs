@@ -551,6 +551,10 @@ pub(crate) fn make_world_matrix(
 }
 
 /// Row-major `transpose(a * b)` matching `D3DXMatrixMultiplyTranspose`.
+///
+/// Switch (b223): bit for bit, in the DLL's order of sums (`engine-platform`'s `d3dx::multiply`: rows
+/// 0 and 3 add in pairs). A wall's other passes go by the plain path, and one bit of difference here
+/// put them in front of or behind each other in stripes (seen in the Prospector saloon).
 #[inline]
 pub(crate) fn mat4_mul_transpose(a: &[f32; 16], b: &[f32; 16]) -> [f32; 16] {
     let mut out = [0.0f32; 16];
@@ -560,7 +564,12 @@ pub(crate) fn mat4_mul_transpose(a: &[f32; 16], b: &[f32; 16]) -> [f32; 16] {
         let a2 = a[4 * r + 2];
         let a3 = a[4 * r + 3];
         for c in 0..4usize {
-            out[4 * c + r] = a0 * b[c] + a1 * b[4 + c] + a2 * b[8 + c] + a3 * b[12 + c];
+            let p = [a0 * b[c], a1 * b[4 + c], a2 * b[8 + c], a3 * b[12 + c]];
+            out[4 * c + r] = if r == 0 || r == 3 {
+                (p[0] + p[1]) + (p[2] + p[3])
+            } else {
+                ((p[0] + p[1]) + p[2]) + p[3]
+            };
         }
     }
     out
@@ -702,6 +711,40 @@ mod tests {
         assert!((eye_local[0] - 2.0).abs() < 1e-5);
         assert!((eye_local[1] - (-1.0)).abs() < 1e-5);
         assert!((eye_local[2] - 3.0).abs() < 1e-5);
+    }
+
+    /// b223: the sums in the order of `engine-platform`'s `d3dx::multiply`, over many matrices.
+    #[test]
+    fn the_view_projection_product_is_the_plain_paths_bit_for_bit() {
+        let mut seed = 0x2545_f491u32;
+        let mut next = |scale: f32| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            (seed as f32 / u32::MAX as f32 - 0.5) * scale
+        };
+        let mut old_order_differs = 0;
+        for _ in 0..2000 {
+            let mut a: [f32; 16] = std::array::from_fn(|i| next(if i >= 12 { 4000.0 } else { 2.0 }));
+            (a[3], a[7], a[11], a[15]) = (0.0, 0.0, 0.0, 1.0);
+            let b: [f32; 16] = std::array::from_fn(|i| next(if i >= 12 { 9000.0 } else { 3.0 }));
+            let ours = mat4_mul_transpose(&a, &b);
+            for i in 0..4 {
+                for j in 0..4 {
+                    let p: [f32; 4] = std::array::from_fn(|k| a[4 * i + k] * b[4 * k + j]);
+                    let plain = if i == 0 || i == 3 {
+                        (p[0] + p[1]) + (p[2] + p[3])
+                    } else {
+                        ((p[0] + p[1]) + p[2]) + p[3]
+                    };
+                    assert_eq!(ours[4 * j + i].to_bits(), plain.to_bits());
+                    let old = p[0] + p[1] + p[2] + p[3];
+                    old_order_differs += u32::from(old.to_bits() != plain.to_bits());
+                }
+            }
+        }
+        println!("words the order before b223 made otherwise: {old_order_differs} of 32000");
+        assert!(old_order_differs > 0);
     }
 
     #[test]
