@@ -2430,3 +2430,16 @@ envío, así que no es carga: con dos imágenes en la cadena la cola espera a qu
 23,01 y 23,53. Salón, una corrida cada uno (`claude-b229-imagenes-salon-1300`): salon-90 19,92 → 27,21 (46 → 2), salon-180 19,89 → 20,57,
 las otras dos vistas en 29,7. Envíos de 50, 100 o 150 ms: 84, 93 y 110 por corrida con dos imágenes; 1, 0 y 0 con tres. Costo: hasta un
 cuadro más entre el mando y la pantalla (lo que buscaba el bloque 166); lo tiene que juzgar el usuario jugando.
+
+**Partida del usuario en b229 (23/12, tope 512, extracción, índice y tres imágenes).** El mando se siente bien con tres imágenes; el menú
+rápido funciona. Quedan pocos tirones en exteriores. Lo lento ahora es el hilo principal, no la GPU:
+
+| Lugar | FPS (ventanas de 120 cuadros) | Dibujos | Esperas |
+|---|---:|---:|---|
+| Casino Vikki and Vance | 14,2 · 15,0 · 15,1 · 15,6; una de 9,6 | 445–1.072 | GPU 0; principal espera 0,1–3 ms (8 en la de 9,6) |
+| Calle de Primm | 17–18 | 515–545 | GPU 0; principal 0–3 ms |
+| Pelea con hormigas de fuego | 8,4–10,5 | 800–1.057 | principal 0–16 ms |
+
+Captura del casino: un núcleo al 99 %, GPU al 70 %. Falta el perfil del hilo principal ahí. En el casino hay además tirones de 200 a 580 ms
+con el hilo de render ocupado 190–680 ms, y sólo 2–3 pipelines nuevas de ~10 ms cada una: el resto no tiene causa en el registro. En
+exteriores, dos pipelines nuevas costaron 1.834 y 475 ms.
