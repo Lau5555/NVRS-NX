@@ -2395,3 +2395,7 @@ pasada previa queda como candidata para cuando mande la GPU, sin fotos todavía;
 puesta mientras otro hilo destruye el motion o le cambia el tipo. El candado de clonado (`0126813c`) no cubre a ese otro hilo. b229 espera
 hasta 20 ms y, si no vuelve, deja la inercia por defecto; la línea «bloque 229» dice cuál de los dos casos fue. Es una hipótesis hasta ver
 esa línea en la consola.
+
+**b220 contra b221 (ABBA, `zonas.txt`, tope 512, `claude-b220-b221-*` del 23/12): b221 gana en los once tramos**, de +3,2 a +8,6 %
+(base 14,19 → 15,02; Novac 16,83 → 17,98; Helios 17,73 → 18,56; 188 20,62 → 22,39; salón 13,80 → 14,31; Goodsprings 15,72 → 16,23).
+Las dos pasadas de cada uno difieren en 0,6 FPS o menos. Entra en la propuesta de b218.
