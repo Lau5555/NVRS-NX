@@ -2603,3 +2603,18 @@ los dos, y marca `(no puesto)` lo que el dibujo normal no escribió. A mirar: `A
 `EmittanceColor` en `0x0c9` y el orden de las luces.
 
 **CI:** la primera build con el límite de memoria terminó en 28 min. b234 y b236 se cayeron por el runner sin él y se relanzaron.
+
+## b235 en el casino, y la causa del tirón de los personajes (23/12)
+
+**Casino (`claude-b235-dibujo-1710`, cruce, una pasada por variante salvo la completa):** b230 15,9 y 16,1 FPS; b235 20,1 y 19,9. Sin carteles
+19,5; sin atajos de la b233 18,6; sin carteles, reflejos ni luces 17,4. La b230 no está intercalada con la b235. Falta decidir si las
+diferencias del comprobador se ven.
+
+**Tirón al aparecer un personaje: es su camino, recalculado en el momento (`claude-b235-personajes-1737`).** Muestras de `sequence_2` sólo en
+ventanas de menos de 17 FPS: `update_actors` → `actor_mover::update` → `rebuild_handler` (`009dd2d0`) → `check_path_from` (`006d5420`) →
+suavizador (`smoother_pov`). De las 145 muestras de `rebuild_handler` en toda la ruta, 134 caen ahí, unos 370 ms; el principal esperó 178 y
+172 ms en `0086e650`. En la b230 hay casi las mismas (144). Pasa cuando el personaje cambia de nivel de proceso.
+`bBackgroundPathing=1` ya está puesto, pero esta comprobación no pasa por esa cola: se hace en el hilo de IA y el principal la espera.
+Salidas a estudiar, sin elegir: pedirla por la cola de fondo como un camino nuevo, o abaratar el suavizador (`connect_range`,
+`triple_check_segment`). En esa ruta quedan otros tirones con otra causa: 372 ms durmiendo, 276 ms por el candado de `004538e0`.
+
