@@ -2548,3 +2548,20 @@ pasadas `0x42`–`0x51`. Lo que hizo falta:
 Siguen por el camino común: partículas (`0x52`–`0x57`), `0x2dc`–`0x2ef`, piel, controladores, texturas que se
 desplazan y plantilla de recorte (*stencil*). Un color que cambia en cada cuadro termina en «luz inestable», como
 antes. Cota: de 1,4 ms a unos 0,1. `NVSW_CARTELES_PLANTILLA=0` lo apaga; `NVSW_ESCENA_COMPROBAR=N` compara cada constante.
+
+## Un solo candado para pedir memoria (23/12, b236, sin medir)
+
+`malloc` de newlib tiene un candado para todo el proceso. Perfil del casino (b229, por 60 ms de cuadro, inclusivo de
+`rmutexLock`): hilo principal 2,23 ms, render 1,46 y el hilo 14 del perfil 1,51. En el principal piden sobre todo
+`resort_lights`, `blend_values`, la extracción y `set_voice_state`. Ya estaba anotado como pendiente (~1 ms).
+
+`crates/nvswitch/src/bloques.rs`: cada hilo guarda los bloques de hasta 2.040 bytes que suelta (tope 512 KiB) y los
+vuelve a dar; lo que sobra pasa por lotes a un depósito común, porque lo que pide el principal lo suele soltar el de
+render. Los bloques siguen siendo de `malloc`, del tamaño que newlib daría igual. Nunca espera: si el depósito está
+ocupado va a `malloc`. No alcanza a lo que piden deko3d y libnx desde C. Cota: 2 ms del hilo principal.
+
+Probado en la PC con ocho hilos cruzándose bloques; **falta la consola**. `NVSW_BLOQUES=0` lo apaga. Con
+`NVSW_TIRONES`, la línea «bloque 236» cuenta cuántos pedidos chicos siguen yendo a `malloc`.
+
+En el mismo perfil, `switch_mode` (3,7 ms) es la espera al hilo de render, congelado por el registro en la SD: la
+b230 lo sacó, así que no es un blanco. El audio (4,7 ms) en su propio hilo ya se probó y no sirvió.

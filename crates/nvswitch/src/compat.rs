@@ -693,7 +693,14 @@ unsafe extern "C" fn thread_start(start: *mut c_void) {
     if let Some(entry) = entry {
         unsafe { entry(arg) }
     }
+    // b236: lo que el hilo guardó vuelve al sistema (en otra función: ver `set_thread_pointer`).
+    if let Some(fin) = FIN_DE_HILO.get() {
+        fin();
+    }
 }
+
+/// b236: lo que hay que hacer cuando un hilo termina (`bloques::fin_de_hilo`). Vacía en el binario de dibujo.
+pub static FIN_DE_HILO: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
 
 /// El heap de la reserva de emergencia (`nvhost`'s `heap`), si el programa la tiene: se suelta
 /// antes de pedir una pila más chica. Vacía en el binario de dibujo, que no la toma.

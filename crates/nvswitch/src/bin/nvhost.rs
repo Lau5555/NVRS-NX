@@ -24,7 +24,8 @@ use std::path::PathBuf;
 /// faltaba.
 #[cfg(target_os = "horizon")]
 mod heap {
-    use std::alloc::{GlobalAlloc, Layout, System};
+    use crate::bloques::Bloques;
+    use std::alloc::{GlobalAlloc, Layout};
     use std::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
 
     /// Los bytes vivos del heap del proceso y el pico que llegó a tener.
@@ -73,9 +74,9 @@ mod heap {
         }
         // SAFETY: el contrato del asignador del sistema con la misma disposición.
         let p = if zeroed {
-            unsafe { System.alloc_zeroed(layout) }
+            unsafe { Bloques.alloc_zeroed(layout) }
         } else {
-            unsafe { System.alloc(layout) }
+            unsafe { Bloques.alloc(layout) }
         };
         if !p.is_null() {
             grown(layout.size() as u64);
@@ -166,7 +167,7 @@ mod heap {
     unsafe impl GlobalAlloc for Counted {
         unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
             // SAFETY: el contrato de `alloc` se cumple tal cual.
-            let p = unsafe { System.alloc(layout) };
+            let p = unsafe { Bloques.alloc(layout) };
             if !p.is_null() {
                 grown(layout.size() as u64);
                 return p;
@@ -176,7 +177,7 @@ mod heap {
         }
         unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
             // SAFETY: el contrato de `alloc_zeroed` se cumple tal cual.
-            let p = unsafe { System.alloc_zeroed(layout) };
+            let p = unsafe { Bloques.alloc_zeroed(layout) };
             if !p.is_null() {
                 grown(layout.size() as u64);
                 return p;
@@ -186,7 +187,7 @@ mod heap {
         }
         unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
             // SAFETY: el contrato de `realloc` se cumple tal cual.
-            let p = unsafe { System.realloc(ptr, layout, new_size) };
+            let p = unsafe { Bloques.realloc(ptr, layout, new_size) };
             if !p.is_null() {
                 freed(layout.size() as u64);
                 grown(new_size as u64);
@@ -200,7 +201,7 @@ mod heap {
                 return std::ptr::null_mut();
             }
             // SAFETY: el bloque y su disposición son los que dio este asignador.
-            let p = unsafe { System.realloc(ptr, layout, new_size) };
+            let p = unsafe { Bloques.realloc(ptr, layout, new_size) };
             if !p.is_null() {
                 freed(layout.size() as u64);
                 grown(new_size as u64);
@@ -210,7 +211,7 @@ mod heap {
         unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
             freed(layout.size() as u64);
             // SAFETY: el bloque y su disposición son los que dio este asignador.
-            unsafe { System.dealloc(ptr, layout) }
+            unsafe { Bloques.dealloc(ptr, layout) }
         }
     }
 
@@ -238,7 +239,7 @@ fn soltar_reserva() {
 /// El bloque de `scripts/patch.py` con el que se compiló: `log.txt` dice cuál corre, para no
 /// mirar la corrida de un build viejo creyendo que es la última.
 #[cfg(target_os = "horizon")]
-const PARCHE: u32 = 235;
+const PARCHE: u32 = 236;
 
 /// Bloque 73: la memoria de transferencia de nvdrv (`__nx_nv_transfermem_size`, weak en libnx con
 /// 8 MiB). nvservices guarda ahí lo de cada handle de nvmap, y deko3d hace un `DkMemBlock` por
@@ -252,6 +253,11 @@ static __nx_nv_transfermem_size: u32 = 64 << 20;
 #[cfg(target_os = "horizon")]
 #[path = "../compat.rs"]
 mod compat;
+
+/// b236: los bloques chicos guardados por hilo.
+#[cfg(target_os = "horizon")]
+#[path = "../bloques.rs"]
+mod bloques;
 
 /// b207: la ruta de medición (`ruta.txt`).
 #[cfg(target_os = "horizon")]
@@ -1744,6 +1750,7 @@ fn main() {
         // Bloque 67: si el cierre viene de libnx, que antes de desmontar la SD pare los hilos del
         // sonido y los espere (`compat` lo hace en `userAppExit`, el primero que llama `__appExit`).
         let _ = compat::STOP_SOUND.set(host::stop_sound_for_exit);
+        let _ = compat::FIN_DE_HILO.set(bloques::fin_de_hilo);
         log(&format!(
             "[nvhost] bloque 64: el hilo principal es 0x{:x}",
             compat::hilo_actual()
@@ -1878,6 +1885,10 @@ fn main() {
         // Bloque 148: la línea vieja del 60 («vanilla, hilos de a uno») ya no era cierta desde el 103
         // y el 134; la que manda es la de `hilos:` más abajo.
         heap::contar(std::env::var("NVSW_CONTAR_MEMORIA").is_ok_and(|v| v.trim() == "1"));
+        if std::env::var("NVSW_BLOQUES").is_ok_and(|v| v.trim() == "0") {
+            bloques::apagar();
+            log("[nvhost] bloque 236: NVSW_BLOQUES=0, sin bloques guardados por hilo");
+        }
         log(&format!(
             "[nvhost] bloque 148: perfil NV_PRESET={}, hilos NV_THREADS={}, cuenta de memoria {}",
             std::env::var("NV_PRESET").unwrap_or_default(),
@@ -2234,6 +2245,11 @@ fn main() {
         if frames % log_cada == 0 {
             log(&format!("[nvhost] frame {frames}"));
             // b233: el pase del turno entre el juego y este bucle, promedio por cuadro.
+            #[cfg(target_os = "horizon")]
+            if tirones.is_some() {
+                let (pedidos, sueltos, lotes) = bloques::cuentas();
+                log(&format!("[nvhost] bloque 236: de los bloques chicos, desde la línea anterior: {pedidos} a malloc, {sueltos} a free, {lotes} lotes de otro hilo (frame {})", FRAMES_SEEN.load(std::sync::atomic::Ordering::Relaxed)));
+            }
             if let Some(pase) = tirones.as_mut().and_then(|t| t.take_gap_average()) {
                 log(&format!("[nvhost] bloque 233: pase entre cuadros {pase}"));
             }
