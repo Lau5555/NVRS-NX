@@ -2580,3 +2580,26 @@ communication». Aplicado en `switch-b174` (`d60374aa4`): `--memory=13g --memory
 agente de GitHub conserve memoria. A comprobar desde la b237: las builds b233 a b236 arrancaron antes.
 
 El «PÁNICO» del arranque en todos los registros es la prueba de desenrollado de la etapa 1, a propósito.
+
+## Cola de obstáculos, `fmod` y el comprobador (23/12, b237, sin medir)
+
+**Perfil de la b230 en la ruta de celdas (`claude-b230-personajes-1658`).** El tirón al aparecer un personaje salió dos veces (243 y 211 ms,
+el principal esperando 188 y 160 en `0086e650`). `init_animation` **no** es la causa: corre en el hilo de clonado de fondo (el 21), no en los
+de IA. Tampoco lo es `tes_running_cell_tests` (es de un comando de depuración). La causa sigue sin saberse: `perfil-tiron.sh` toma muestras de
+los hilos 31 y 32 sólo en ventanas de menos de 17 FPS.
+
+Dos costos seguidos en `sequence_2` (hilo 31):
+- **`fill_obstacle_from_node`, ~1,3 ms por cuadro.** `006c45e0` revisa entera su cola en cada vuelta y deja adentro lo que todavía no sirve
+  como obstáculo, así que vuelve a recorrer su árbol cada vez. b237 (`obstacle_wait.rs`) lo saltea 1, 2, 4 y 8 vueltas; lo nuevo se mira
+  siempre. Diferencia con el original: un objeto rechazado que pase a servir se agrega hasta 8 vueltas después. `NVSW_COLA_OBSTACULOS=0` lo
+  apaga; con `NVSW_TIRONES` sale `[obstaculos]` con cuántos hay en la cola (también apagado, para comparar).
+- **`ci_fmod`, ~0,24 ms.** Armaba una lista en memoria por llamada. Con operandos y resto normales va directo (`NVSW_FMOD_DIRECTO=0`).
+
+Son techos en ese hilo; el principal no siempre lo espera.
+
+**Comprobador de plantillas.** Primera corrida en la consola (b235, casino, 40.000 dibujos): matrices iguales en 120.507; 121 filas distintas,
+sin texturas ni modelos entre las 60 mayores. Mezclaba valores que el dibujo no usa. b237 deja afuera la mezcla y la prueba de alfa apagadas en
+los dos, y marca `(no puesto)` lo que el dibujo normal no escribió. A mirar: `AmbientColor` 0,16 contra 15,16 en `0x248`/`0x24a`,
+`EmittanceColor` en `0x0c9` y el orden de las luces.
+
+**CI:** la primera build con el límite de memoria terminó en 28 min. b234 y b236 se cayeron por el runner sin él y se relanzaron.

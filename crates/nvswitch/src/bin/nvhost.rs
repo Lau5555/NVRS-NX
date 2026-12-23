@@ -239,7 +239,7 @@ fn soltar_reserva() {
 /// El bloque de `scripts/patch.py` con el que se compiló: `log.txt` dice cuál corre, para no
 /// mirar la corrida de un build viejo creyendo que es la última.
 #[cfg(target_os = "horizon")]
-const PARCHE: u32 = 236;
+const PARCHE: u32 = 237;
 
 /// Bloque 73: la memoria de transferencia de nvdrv (`__nx_nv_transfermem_size`, weak en libnx con
 /// 8 MiB). nvservices guarda ahí lo de cada handle de nvmap, y deko3d hace un `DkMemBlock` por
@@ -2058,6 +2058,11 @@ fn main() {
         engine_core::x87::set_batched(false);
         log("[nvhost] bloque 233: atajos apagados");
     }
+    // b237: las referencias que todavía no pueden ser obstáculo se revisan cada vez menos seguido, y el
+    // resto de una división va directo. `=0` apaga cada una; con `NVSW_TIRONES` se cuenta la cola.
+    let prendido = |v: &str| !std::env::var(v).is_ok_and(|x| x.trim() == "0");
+    let contar = std::env::var("NVSW_TIRONES").is_ok_and(|v| v.trim() != "0");
+    host::atajos_237(prendido("NVSW_COLA_OBSTACULOS"), prendido("NVSW_FMOD_DIRECTO"), contar.then_some(log as fn(&str)));
     if std::env::var("NVSW_MATRICES_COMPROBAR").is_ok_and(|v| v.trim() == "1") {
         match engine_core::x87::x87_transform_product_check(60_000) {
             Ok((hechas, dejadas)) => log(&format!(

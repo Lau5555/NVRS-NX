@@ -2009,6 +2009,13 @@ fn take_pads(
     system_pads_wanted(repeatable).then(|| open(engine))
 }
 
+/// Switch (b237): los atajos de la cola de obstáculos (`cola`; `log`, su línea de cuentas) y del resto de
+/// una división (`fmod`), que están en `engine-typed` y nvhost prende al arrancar.
+pub fn atajos_237(cola: bool, fmod: bool, log: Option<fn(&str)>) {
+    engine::engine_typed::pathing::obstacle_wait::set(cola, log);
+    engine::engine_typed::crt::math::set_fmod_in_place(fmod);
+}
+
 #[cfg(test)]
 mod tests {
     /// The system's pads (review of #781): a play run puts the opened source behind the game's

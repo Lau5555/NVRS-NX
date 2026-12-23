@@ -114,6 +114,7 @@ pub mod obstacle_lists;
 pub mod obstacle_manager;
 pub mod obstacle_maps;
 pub mod obstacle_ops;
+pub mod obstacle_wait;
 pub mod obstacle_update;
 pub mod path_arrays;
 pub mod path_holders;

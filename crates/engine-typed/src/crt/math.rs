@@ -856,10 +856,37 @@ pub fn finite(_e: &mut Engine, _low: u32, high: u32) -> u32 {
     u32::from(low_half(high >> 16) & 0x7ff0 != 0x7ff0)
 }
 
+/// Switch (b237): whether [`ci_fmod`] takes [`fmod_in_place`]. Off unless the host asks, so the tests
+/// against the original see its own path.
+static FMOD_IN_PLACE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// See [`FMOD_IN_PLACE`].
+pub fn set_fmod_in_place(on: bool) {
+    FMOD_IN_PLACE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The remainder of two normal numbers when it is normal too. `FPREM`, repeated until it is done, and
+/// `fmod` are both exact and take the dividend's sign, so they answer the same number; the dispatcher's
+/// register stack and its tail are only needed for the rest (zeros, subnormals, infinities, NaNs).
+fn fmod_in_place(y: f64, x: f64) -> Option<f64> {
+    if !y.is_normal() || !x.is_normal() {
+        return None;
+    }
+    Some(y % x).filter(|r| r.is_normal())
+}
+
 // Typed from 00ec913a
 /// `_CIfmod`, `y` in `ST1` and `x` in `ST0`: `fmod`'s descriptor (`011c18e0`) and a jump to
 /// `__cintrindisp2`.
 pub fn ci_fmod(e: &mut Engine, y: f64, x: f64) -> f64 {
+    if FMOD_IN_PLACE.load(std::sync::atomic::Ordering::Relaxed) {
+        if let Some(remainder) = fmod_in_place(y, x) {
+            // The precision exception masked: the tail reports nothing and loads the same word back.
+            if x87_control_word(e) & 0x20 != 0 {
+                return remainder;
+            }
+        }
+    }
     typed_call!(
         FAMILY,
         0x00ed_6070,

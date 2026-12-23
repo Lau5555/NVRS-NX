@@ -43,6 +43,9 @@ pub(super) struct Registers {
     /// The number of the block's header inputs `header` holds (`Block::header_gen`): a packet
     /// with another number brings its own, and the parts that differ are marked.
     pub(super) header_gen: u64,
+    /// Switch (b237): the float registers set since the last draw, per stage; only while a template
+    /// is being compared with the plain draw (`NVSW_ESCENA_COMPROBAR`).
+    pub(super) escritos: Option<Box<[[bool; 256]; 2]>>,
 }
 
 impl Registers {
@@ -58,6 +61,7 @@ impl Registers {
             header_dirty: [true; 2],
             header: HeaderInputs::default(),
             header_gen: 0,
+            escritos: None,
         }
     }
 
@@ -85,6 +89,9 @@ impl Registers {
                 .min(256usize.saturating_sub(s));
             if n > 0 {
                 regs[16 * s..16 * (s + n)].copy_from_slice(&bytes[..16 * n]);
+                if let Some(escritos) = self.escritos.as_mut() {
+                    escritos[stage][s..s + n].fill(true);
+                }
             }
             self.dirty[stage] = true;
             return;

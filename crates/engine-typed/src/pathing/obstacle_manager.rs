@@ -952,6 +952,8 @@ pub fn handle_queued_refs_to_add(e: &mut Engine, this: Ptr) {
             crate::scripts::operations::tesscriptfunctions_construct_6(e, crate::word_as(handled))
         );
         let queue = manager + QUEUED_REFS_TO_ADD;
+        // Switch (b237): the references turned away before aren't all searched again each time.
+        let mut waits = super::obstacle_wait::Call::begin();
         let mut node = queue;
         while node != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node)) {
             let item = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
@@ -977,7 +979,10 @@ pub fn handle_queued_refs_to_add(e: &mut Engine, this: Ptr) {
                         crate::word_as(reference_slot)
                     )
                 );
-            } else if e.vcall(reference, REFERENCE_NODE_SLOT, &args![]).u32() != 0 {
+            } else if waits.as_mut().is_none_or(|w| w.looks_at(reference))
+                && e.vcall(reference, REFERENCE_NODE_SLOT, &args![]).u32() != 0
+            {
+                let mut taken = false;
                 typed_call!(
                     FAMILY,
                     0x006c_23c0,
@@ -1005,6 +1010,7 @@ pub fn handle_queued_refs_to_add(e: &mut Engine, this: Ptr) {
                                 crate::word_as(reference_slot)
                             )
                         );
+                        taken = true;
                     }
                 }
                 typed_call!(
@@ -1012,8 +1018,14 @@ pub fn handle_queued_refs_to_add(e: &mut Engine, this: Ptr) {
                     0x006c_24d0,
                     super::obstacle_data::obstacle_data_drop(e, Ptr::new(scratch))
                 );
+                if let Some(w) = waits.as_mut() {
+                    w.answer(reference, taken);
+                }
             }
             pointer_release(e, array_slot);
+        }
+        if let Some(w) = waits {
+            w.end();
         }
         let mut index = 0;
         while index < array_size(e, handled) {

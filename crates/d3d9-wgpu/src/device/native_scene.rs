@@ -106,6 +106,7 @@ impl Device {
             }
             SceneOp::CheckNext(scene) => {
                 self.comprobacion.proxima = (scene.len() == 1).then_some(scene);
+                self.regs.escritos = Some(Box::new([[false; 256]; 2]));
             }
         }
     }
@@ -180,6 +181,7 @@ impl Device {
         let Some(scene) = self.comprobacion.proxima.take() else {
             return;
         };
+        let escritos = self.regs.escritos.take();
         let Some(tpl) = self.native_templates.get(&scene.template_ids[0]).cloned() else {
             return;
         };
@@ -209,12 +211,23 @@ impl Device {
         c.vistos += 1;
         let t = &tpl.packet;
         if t.block.key != p.block.key {
-            c.anotar(pasada, "clave del pipeline".into(), [0.0; 4], [1.0; 4]);
+            if t.block.key.states == p.block.key.states {
+                c.anotar(pasada, "clave del pipeline sin contar estados".into(), [0.0; 4], [1.0; 4]);
+            }
             for (k, (a, b)) in (t.block.key.states.iter())
                 .zip(&p.block.key.states)
                 .enumerate()
                 .filter(|(_, (a, b))| a != b)
             {
+                // La mezcla no cuenta con ella apagada en los dos: queda la de otro dibujo.
+                let mezcla = [super::rs::SRCBLEND, super::rs::DESTBLEND, super::rs::BLENDOP]
+                    .contains(&super::PIPELINE_STATES[k]);
+                let apagada = |x: &DrawPacket| {
+                    x.block.key.states[super::key_state(super::rs::ALPHABLENDENABLE)] == 0
+                };
+                if mezcla && apagada(t) && apagada(p) {
+                    continue;
+                }
                 let v = |x: u32| [x as f32, 0.0, 0.0, 0.0];
                 c.anotar(
                     pasada,
@@ -256,7 +269,17 @@ impl Device {
                             };
                             let (a, b) = (lee(plantilla), lee(real));
                             if a.map(f32::to_bits) != b.map(f32::to_bits) {
-                                c.anotar(pasada, nombre(), a, b);
+                                // Un registro que el dibujo normal no puso trae lo de otro dibujo: o el
+                                // sombreador no lo usa, o el juego sabe que ya estaba bien.
+                                let puesto = escritos
+                                    .as_ref()
+                                    .is_none_or(|x| x[usize::from(etapa == "ps")][en]);
+                                let que = if puesto {
+                                    nombre()
+                                } else {
+                                    format!("(no puesto) {}", nombre())
+                                };
+                                c.anotar(pasada, que, a, b);
                             }
                         }
                         1 if en < 16 && enteros.0[en] != enteros.1[en] => c.anotar(
@@ -320,8 +343,9 @@ impl Device {
             ),
             (
                 "prueba de alfa",
-                (t.header.alpha_test, t.header.alpha_func, t.header.alpha_ref)
-                    != (p.header.alpha_test, p.header.alpha_func, p.header.alpha_ref),
+                (t.header.alpha_test || p.header.alpha_test)
+                    && (t.header.alpha_test, t.header.alpha_func, t.header.alpha_ref)
+                        != (p.header.alpha_test, p.header.alpha_func, p.header.alpha_ref),
             ),
         ];
         for (nombre, distinto) in sueltos {
