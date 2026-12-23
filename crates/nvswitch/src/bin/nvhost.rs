@@ -239,7 +239,7 @@ fn soltar_reserva() {
 /// El bloque de `scripts/patch.py` con el que se compiló: `log.txt` dice cuál corre, para no
 /// mirar la corrida de un build viejo creyendo que es la última.
 #[cfg(target_os = "horizon")]
-const PARCHE: u32 = 237;
+const PARCHE: u32 = 238;
 
 /// Bloque 73: la memoria de transferencia de nvdrv (`__nx_nv_transfermem_size`, weak en libnx con
 /// 8 MiB). nvservices guarda ahí lo de cada handle de nvmap, y deko3d hace un `DkMemBlock` por
@@ -2063,6 +2063,9 @@ fn main() {
     let prendido = |v: &str| !std::env::var(v).is_ok_and(|x| x.trim() == "0");
     let contar = std::env::var("NVSW_TIRONES").is_ok_and(|v| v.trim() != "0");
     host::atajos_237(prendido("NVSW_COLA_OBSTACULOS"), prendido("NVSW_FMOD_DIRECTO"), contar.then_some(log as fn(&str)));
+    // b238: `NVSW_CAMINO_FONDO=1` pide de fondo el camino de un personaje que se acerca (el tirón de ~200 ms).
+    let de_fondo = std::env::var("NVSW_CAMINO_FONDO").is_ok_and(|v| v.trim() == "1");
+    host::caminos_238(de_fondo, contar.then_some(log as fn(&str)));
     if std::env::var("NVSW_MATRICES_COMPROBAR").is_ok_and(|v| v.trim() == "1") {
         match engine_core::x87::x87_transform_product_check(60_000) {
             Ok((hechas, dejadas)) => log(&format!(

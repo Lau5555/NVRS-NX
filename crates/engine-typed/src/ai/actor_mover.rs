@@ -2014,6 +2014,9 @@ fn rebuild_detailed_handler(e: &mut Engine, this: Ptr, actor: u32) {
         typed_call!(FAMILY, 0x009d_d1c0, finish_moving(e, this, true));
         return;
     }
+    if path_again_in_background(e, this, actor) {
+        return;
+    }
     request_set_actor(e, request(e, m), actor);
     let verdict = check_path_from(e, request(e, m), path(e, m), next_index);
     if verdict == -1 || verdict == 0 {
@@ -2050,6 +2053,64 @@ fn rebuild_detailed_handler(e: &mut Engine, this: Ptr, actor: u32) {
         typed_call!(FAMILY, 0x009d_c5e0, handle_result(e, this, result));
         typed_call!(FAMILY, 0x009d_d1c0, finish_moving(e, this, true));
     }
+}
+
+/// Switch (b238): whether [`rebuild_detailed_handler`] asks the path manager for the path again instead
+/// of smoothing the old one on the spot. Off unless the host asks.
+static PATH_IN_BACKGROUND: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+static LOG: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
+
+/// See [`PATH_IN_BACKGROUND`]; with `log`, a line for every path asked for or taken on the spot.
+pub fn set_path_in_background(on: bool, log: Option<fn(&str)>) {
+    PATH_IN_BACKGROUND.store(on, std::sync::atomic::Ordering::Relaxed);
+    if let Some(log) = log {
+        let _ = LOG.set(log);
+    }
+}
+
+/// Switch (b238): an actor that comes near has the path it was following checked and smoothed again
+/// from where it is (`006d5420`), about 180 ms here on the AI thread main waits for. Instead the old
+/// handler goes and the same request, its origin the actor's place now, starts pathing as any new goal
+/// does (`009db090`): the path manager's thread builds and smooths it and the mover takes it when it
+/// comes, the actor standing meanwhile. Only the plain request (type 0), and not while the player
+/// sleeps, when `009db090` builds the path at once. Whether it did.
+fn path_again_in_background(e: &mut Engine, this: Ptr, actor: u32) -> bool {
+    let on = PATH_IN_BACKGROUND.load(std::sync::atomic::Ordering::Relaxed);
+    if !on && LOG.get().is_none() {
+        return false;
+    }
+    let m = this.addr();
+    let kind = e.vcall(request(e, m), 0x10, &[]).u32();
+    let taken = on && kind == 0 && !player_sleeping(e);
+    if let Some(log) = LOG.get() {
+        let how = if taken { "de fondo" } else { "en el momento" };
+        log(&format!("[camino] personaje {actor:08x}, pedido tipo {kind}: {how}"));
+    }
+    if !taken {
+        return false;
+    }
+    delete_handler(e, handler(e, m));
+    set_field(e, m, HANDLER, 0);
+    e.with_stack(4, |e, held| {
+        // `start_pathing` drops the mover's request before it copies the one it is given.
+        let held = held.addr();
+        e.mem.set_u32(held, 0);
+        let request = request(e, m);
+        set_pointer(e, held, request);
+        typed_call!(
+            pathing::FAMILY,
+            0x006e_29f0,
+            pathing::requests::fill_from_actor(e, Ptr::new(request), actor)
+        );
+        typed_call!(
+            FAMILY,
+            0x009d_b090,
+            start_pathing(e, this, Ptr::new(request))
+        );
+        set_pointer(e, held, 0);
+    });
+    true
 }
 
 /// `iPreviousNode` and `iNextNode` from the path's first and last loaded node indexes.

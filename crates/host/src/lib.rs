@@ -2016,6 +2016,11 @@ pub fn atajos_237(cola: bool, fmod: bool, log: Option<fn(&str)>) {
     engine::engine_typed::crt::math::set_fmod_in_place(fmod);
 }
 
+/// Switch (b238): el camino de un personaje que se acerca, pedido de fondo (`actor_mover.rs`).
+pub fn caminos_238(de_fondo: bool, log: Option<fn(&str)>) {
+    engine::engine_typed::ai::actor_mover::set_path_in_background(de_fondo, log);
+}
+
 #[cfg(test)]
 mod tests {
     /// The system's pads (review of #781): a play run puts the opened source behind the game's

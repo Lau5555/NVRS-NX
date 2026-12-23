@@ -2618,3 +2618,8 @@ suavizador (`smoother_pov`). De las 145 muestras de `rebuild_handler` en toda la
 Salidas a estudiar, sin elegir: pedirla por la cola de fondo como un camino nuevo, o abaratar el suavizador (`connect_range`,
 `triple_check_segment`). En esa ruta quedan otros tirones con otra causa: 372 ms durmiendo, 276 ms por el candado de `004538e0`.
 
+**b238 (`NVSW_CAMINO_FONDO=1`, apagado, sin medir):** en `rebuild_detailed_handler`, en vez de comprobar y suavizar el camino viejo en el
+momento, se borra el manejador, se pone el origen del pedido donde está el personaje (`006e29f0`) y se arranca como cualquier destino nuevo
+(`009db090`), que lo encola en el hilo del `PathManager`. El personaje queda quieto hasta que llega. Sólo pedidos de tipo 0 y con el jugador
+despierto. Con `NVSW_TIRONES` sale una línea `[camino]` por personaje, también apagado. A mirar: que `take_path` no vuelva a suavizar (pasa si
+el camino llega sin su segunda lista), que nadie quede parado y que `PathManager` no se atrase. `perfil-tiron.sh` sirve para comparar.
