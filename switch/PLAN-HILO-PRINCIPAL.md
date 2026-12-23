@@ -2512,3 +2512,22 @@ explicar: diez segundos lentos (85–98 s) en la segunda pasada.
 Otros ports: de renut sólo sirve su compilador de shaders (ya usado), el resto es de la Xbox 360. Su PGO con LTO
 bajó el hilo principal de Katamari de 9,81 a 5,18 ms. F3NX deja el hilo principal solo en el núcleo 0, el dibujo en
 el 1 y Havok, carga y audio en el 2.
+
+## Reflejos del casino (23/12, b234, sin medir)
+
+Con `NV_NATIVE_RENDERER_STATS=2` (b229, cruce), entre 24 y 35 capturas por cuadro salían de «propiedad», sin
+límite de repetición y a unos 93 µs cada una (estimado). Dos causas en el código, las dos en `0x244`–`0x24b`:
+
+- La plantilla se comparaba con la distancia exacta a la cámara (+0x34), que cambia a cada paso. El dibujo sólo
+  usa el desvanecido que sale de ella (`00b66c40`), 1 hasta la distancia cercana y 0 desde la lejana. Ahora se
+  compara ese valor.
+- Cualquier cambio de una luz puntual cercana descartaba la plantilla. `0x248` no manda ninguna constante de las
+  luces: sólo `c8`, `c14`, `c15`, `c16` de vértices y `c1`, `c27` de píxeles. Si la captura mandó sólo constantes de
+  esa lista, las luces puntuales no cuentan. Quedan afuera las propiedades que usan la luminancia de la primera luz.
+
+En el informe, `c1` (donde entra el desvanecido) cambió en 338 de 3.094 envíos de `0x248`. Cota estimada, si las
+capturas por «propiedad» son casi todas de estas pasadas: 2 a 3 ms de los 60. **Es una deducción**: qué campo
+cambia lo dicen las estadísticas desde la b231. `NVSW_REFLEJOS_PLANTILLA=0` vuelve a lo anterior;
+`NVSW_ESCENA_COMPROBAR=N` compara la imagen.
+
+Queda por ver: `Lighting30` (`vt=010bb230`), unos 30 dibujos por cuadro sin plantilla posible, 1,4 ms.

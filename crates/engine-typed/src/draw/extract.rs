@@ -69,6 +69,16 @@ const ADDR_L30_EYE: u32 = 0x0120_1360;
 const ADDR_L30_FOG: u32 = 0x0120_1bc0;
 const ADDR_NL_FOG: u32 = 0x0120_2148;
 const ADDR_SKY_EYE: u32 = 0x011f_f8c8;
+/// Switch (b234): the constants that hold nothing of a point light: the object's cube matrix, the fog,
+/// the eye, the ambient row and the tint. A pass that sends only these doesn't show one.
+const ADDR_LIGHTLESS: [u32; 6] = [
+    0x011f_ecc8,
+    FOG_PARAMETERS,
+    FOG_COLOUR,
+    ADDR_EYE_VECTOR,
+    ADDR_AMBIENT_ROW,
+    0x011f_a2d0,
+];
 const HDR_FLAG: u32 = 0x011f_941e;
 const NO_EXTRA_LIGHT_SCALE: u32 = 0x011f_9427;
 const PASS_230_FADE_RUNNING: u32 = 0x011f_94aa;
@@ -212,6 +222,9 @@ struct CachedDraw {
     colour_sig: u64,
     colour_reg: u16,
     colour_rows: u8,
+    /// Switch (b234): no constant of the draw came from its point lights, whose signature is then all in
+    /// `colour_sig` and doesn't count ([`PointLights::Apart`]).
+    unlit: bool,
     base_sun_diffuse: [f32; 3],
     base_sun_ambient: [f32; 3],
     has_dynamic_ambient: bool,
@@ -274,6 +287,8 @@ struct ExtractState {
     captured_dyn: DynamicBindings,
     /// The rows of light colours the capture under way sent to the pixel program, and whether a colour also went elsewhere.
     captured_colours: (u8, bool),
+    /// Whether the capture under way sent a constant not in [`ADDR_LIGHTLESS`].
+    captured_lit: bool,
     next_template_id: u32,
     last_destroy_gen: u64,
     cache: FastMap<DrawKey, CachedDraw>,
@@ -316,6 +331,7 @@ impl Default for ExtractState {
             eligible_vtables: FastMap::default(),
             captured_dyn: DynamicBindings::default(),
             captured_colours: (0, false),
+            captured_lit: false,
             next_template_id: 1,
             last_destroy_gen: 0,
             cache: FastMap::default(),
@@ -451,8 +467,10 @@ pub(crate) fn note_constant_upload(program_type: u32, register: u32, data: u32, 
         let ExtractState {
             captured_dyn: out,
             captured_colours: colours,
+            captured_lit: lit,
             ..
         } = &mut *st;
+        *lit |= !ADDR_LIGHTLESS.contains(&data);
         if (ADDR_LIGHT_COLOURS..ADDR_LIGHT_COLOURS + 0x80).contains(&data)
             && !(is_pixel && data == ADDR_LIGHT_COLOURS)
         {
@@ -874,6 +892,7 @@ where
             is_fc_fd: bool,
             sort_flag: u32,
             decal_state: u8,
+            points: PointLights,
         },
     }
 
@@ -1041,6 +1060,14 @@ where
                 (0, 0, 0, 0, 0, 0, 0)
             };
 
+        // Switch (b234): what a shine takes from its distance is the fade it gives, the same over most of the room.
+        let prop_dist_34 = if (0x244..=0x24b).contains(&pass_type) && shader_prop != 0 {
+            shine_fade(e, shader_prop, prop_flags, prop_flags2, prop_dist_34)
+        } else {
+            prop_dist_34
+        };
+        let points = point_lights(pass_type, prop_flags, prop_flags2);
+
         let extra_sig = if pass_type == 0x230 {
             let mut h = 0xcbf2_9ce4_8422_2325u64;
             h = mix(h, e.global::<u32>(PASS_230_TO_X));
@@ -1064,7 +1091,7 @@ where
             light_count,
             light_list,
             is_fc_fd,
-            colours_apart(pass_type),
+            points,
             globals.hdr_on,
             globals.no_extra,
             globals.extra_light_scale,
@@ -1118,7 +1145,7 @@ where
             None => Some(0usize),
             Some(c) if c.hdr_bits != hdr_bits => Some(2),
             Some(c) if c.light_sig != light_sig => Some(3),
-            Some(c) if c.colour_sig != colour_sig && c.colour_rows == 0 => Some(3),
+            Some(c) if c.colour_sig != colour_sig && c.colour_rows == 0 && !c.unlit => Some(3),
             Some(c)
                 if has_dir_sun
                     && ((!c.has_dynamic_diffuse
@@ -1166,7 +1193,7 @@ where
                         c.colour_rows,
                     )
                 };
-                st.colours_followed += u64::from(colours.len != 0);
+                st.colours_followed += u64::from(c.colour_sig != colour_sig);
                 if check_every() != 0 {
                     st.check_count += 1;
                     if st.check_count % check_every() == 0 {
@@ -1272,6 +1299,7 @@ where
             is_fc_fd,
             sort_flag,
             decal_state,
+            points,
         }
     });
 
@@ -1404,6 +1432,7 @@ where
             is_fc_fd,
             sort_flag,
             decal_state,
+            points,
         } => {
             // Cold draw: flush pending SoA batch to keep strict draw order, arm CaptureNext,
             // run reference path once, then attach discovered DynamicBindings.
@@ -1431,6 +1460,7 @@ where
                 let mut st = s.borrow_mut();
                 st.captured_dyn = initial_dyn;
                 st.captured_colours = (0, false);
+                st.captured_lit = false;
             });
             submit_op(
                 e,
@@ -1463,13 +1493,13 @@ where
             drop(_capture_guard);
             let emitted_draws = native_renderer::draws(e).wrapping_sub(draws_before);
 
-            let (discovered, (rows, elsewhere)) = STATE.with(|s| {
+            let (discovered, (rows, elsewhere), lit) = STATE.with(|s| {
                 let st = s.borrow();
                 let mut d = st.captured_dyn;
                 if d.wvp_vs_reg == NONE_REG {
                     d.wvp_vs_reg = 0;
                 }
-                (d, st.captured_colours)
+                (d, st.captured_colours, st.captured_lit)
             });
             submit_op(
                 e,
@@ -1529,7 +1559,13 @@ where
                 light_sig,
                 colour_sig,
                 colour_reg: discovered.light0_col_ps_reg,
-                colour_rows: if elsewhere { 0 } else { rows },
+                // (With the lights' places in the same signature, the rows alone don't say what changed.)
+                colour_rows: if elsewhere || points == PointLights::Apart {
+                    0
+                } else {
+                    rows
+                },
+                unlit: points == PointLights::Apart && !lit,
                 base_sun_diffuse: cur_sun_diff,
                 base_sun_ambient: cur_sun_amb,
                 has_dynamic_ambient: discovered.ambient_ps_reg != NONE_REG,
@@ -2052,11 +2088,48 @@ fn follows_lights() -> bool {
     *ON.get_or_init(|| !std::env::var("NVSW_LUCES_PLANTILLA").is_ok_and(|v| v.trim() == "0"))
 }
 
-/// The passes whose only use of a point light's colour is its row: not the ones that also take a
-/// luminance or the first light from it (0x244 to 0x24b), nor those that fade it by the property
-/// (0x154 to 0x177).
-fn colours_apart(pass_type: u32) -> bool {
-    follows_lights() && !matches!(pass_type, 0x0fc | 0x0fd | 0x154..=0x177 | 0x230 | 0x244..=0x24b)
+/// Switch (b234), `NVSW_REFLEJOS_PLANTILLA=0`: the shines (passes 0x244 to 0x24b) are captured again with every
+/// step of the camera and every change of a light near them, as before.
+fn follows_shines() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("NVSW_REFLEJOS_PLANTILLA").is_ok_and(|v| v.trim() == "0"))
+}
+
+/// Where a pass's point lights go in its signatures ([`hash_pass_lights`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PointLights {
+    /// With the rest: any change captures again.
+    Whole,
+    /// Their colours apart: the pass uses them only in their rows, which go with the draw.
+    Colours,
+    /// All of them apart: the pass may use nothing of them ([`CachedDraw::unlit`]).
+    Apart,
+}
+
+/// How a pass of `pass_type`, with its property's two flag words, uses its point lights. Whole: the ones
+/// that fade a light by the property (0x154 to 0x177), and the shines (0x244 to 0x24b) that take a
+/// luminance and the first light (`shader::geometry::ambient_emittance`: second flags 0x8000, first
+/// without 0x20000).
+fn point_lights(pass_type: u32, flags: u32, flags2: u32) -> PointLights {
+    match pass_type {
+        0x244..=0x24b if follows_shines() && (flags2 & 0x8000 == 0 || flags & 0x2_0000 != 0) => {
+            PointLights::Apart
+        }
+        0x0fc | 0x0fd | 0x154..=0x177 | 0x230 | 0x244..=0x24b => PointLights::Whole,
+        _ if follows_lights() => PointLights::Colours,
+        _ => PointLights::Whole,
+    }
+}
+
+/// The word a shine's template is checked against for its `distance` from the camera: the fade it gives,
+/// or the distance itself for a property with another fade of its own.
+fn shine_fade(e: &Engine, property: u32, flags: u32, flags2: u32, distance: u32) -> u32 {
+    use super::group_c::{fade_at, DISTANCE_FADE, SLOT_DISTANCE_FADE};
+    if follows_shines() && crate::slot_target(e, property, SLOT_DISTANCE_FADE) == DISTANCE_FADE {
+        fade_at(e, flags, flags2, f32::from_bits(distance)).to_bits()
+    } else {
+        distance
+    }
 }
 
 /// The colour rows of a pass's point lights, from `register` on and `rows` at most, as
@@ -2114,15 +2187,20 @@ fn hash_pass_lights(
     count: u32,
     list: u32,
     is_fc_fd: bool,
-    colours_apart: bool,
+    points: PointLights,
     hdr_on: bool,
     no_extra: bool,
     extra_light_scale: f32,
     active_sun_ptr: u32,
     cached_sun: Option<SunInfo>,
 ) -> (u64, u64, Option<SunInfo>) {
-    let mut h = 0xcbf2_9ce4_8422_2325u64 ^ u64::from(count);
-    let mut colours = 0xcbf2_9ce4_8422_2325u64;
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    let mut colours = h;
+    if points == PointLights::Apart {
+        colours ^= u64::from(count);
+    } else {
+        h ^= u64::from(count);
+    }
     let mut sun_info = None;
     let sun_or_read = |light: u32| -> SunInfo {
         if let Some(sun) = cached_sun {
@@ -2167,8 +2245,8 @@ fn hash_pass_lights(
         } else {
             e.mem.u32(list.wrapping_add(i * 4))
         };
-        h = mix(h, ssl);
         if ssl == 0 {
+            h = mix(h, ssl);
             continue;
         }
         let (w_d0, w_f4, light) = if let Some(ssp) = e.mem.span(ssl) {
@@ -2181,12 +2259,22 @@ fn hash_pass_lights(
             )
         };
         let is_point = (w_f4 & 0xff) != 0;
+        if is_point && points == PointLights::Apart {
+            for word in [ssl, w_f4, light, w_d0, e.mem.u32(ssl.wrapping_add(0xd4))] {
+                colours = mix(colours, word);
+            }
+            if light != 0 {
+                colours = hash_point_light(e, colours, light);
+            }
+            continue;
+        }
+        h = mix(h, ssl);
         h = mix(h, w_f4);
         h = mix(h, light);
         if light == 0 {
             continue;
         }
-        if is_point && colours_apart {
+        if is_point && points == PointLights::Colours {
             let words = |off: u32| e.mem.u32(light.wrapping_add(off));
             for off in POINT_LIGHT_PLACE_OFFS {
                 h = mix(h, words(off));
@@ -2314,7 +2402,8 @@ mod extract_tests {
         e.mem.set_f32(light + LIGHT_DIMMER_OFF, 2.0);
         e.mem.set_f32(light + LIGHT_DIFFUSE_R_OFF, 0.8);
         let sigs = |e: &Engine| {
-            let (h, c, _) = hash_pass_lights(e, 1, list, false, true, true, false, 1.0, 0, None);
+            let points = PointLights::Colours;
+            let (h, c, _) = hash_pass_lights(e, 1, list, false, points, true, false, 1.0, 0, None);
             (h, c)
         };
         let before = sigs(&e);
@@ -2331,6 +2420,28 @@ mod extract_tests {
         assert_ne!(before.1, dimmer.1);
         e.mem.set_f32(light + LIGHT_POS_X_OFF, 4.0);
         assert_ne!(sigs(&e).0, before.0);
+        // A shine keeps all of it out of the draw's signature, the number of lights too.
+        let apart = |e: &Engine, n: u32| {
+            let points = PointLights::Apart;
+            let (h, c, _) = hash_pass_lights(e, n, list, false, points, true, false, 1.0, 0, None);
+            (h, c)
+        };
+        let (near, none) = (apart(&e, 1), apart(&e, 0));
+        assert_eq!(near.0, none.0);
+        assert_ne!(near.1, none.1);
+        e.mem.set_f32(light + LIGHT_POS_X_OFF, 5.0);
+        assert_eq!(apart(&e, 1).0, near.0);
+        assert_ne!(apart(&e, 1).1, near.1);
+    }
+
+    /// The shines that take the first light's luminance keep their lights in the signature.
+    #[test]
+    fn a_shine_with_a_luminance_keeps_its_lights() {
+        assert_eq!(point_lights(0x248, 0, 0), PointLights::Apart);
+        assert_eq!(point_lights(0x248, 0, 0x8000), PointLights::Whole);
+        assert_eq!(point_lights(0x248, 0x2_0000, 0x8000), PointLights::Apart);
+        assert_eq!(point_lights(0x160, 0, 0), PointLights::Whole);
+        assert_eq!(point_lights(0x116, 0, 0), PointLights::Colours);
     }
 
     /// `read_sun_info` applies `extra_light_scale` only to diffuse (when HDR is on and

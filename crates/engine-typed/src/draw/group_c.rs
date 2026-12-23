@@ -464,6 +464,20 @@ fn distance_fade_between(distance: f32, near: f32, far: f32) -> f32 {
     1.0 - ratio
 }
 
+/// Switch (b234): what [`distance_fade`] answers for a property with these two flag words at `distance`, read only.
+pub(crate) fn fade_at(e: &Engine, flags: u32, flags2: u32, distance: f32) -> f32 {
+    let word = |at: u32| f32::from_bits(e.global::<u32>(at));
+    let unlocked = flags2 & 0x0080_0000 == 0;
+    let (near, far) = if flags & 0x0002_0000 != 0 && unlocked && word(FIRST_FADE_FAR) > 0.0 {
+        (FIRST_FADE_NEAR, FIRST_FADE_FAR)
+    } else if flags & 0x80 != 0 && unlocked && word(SECOND_FADE_FAR) > 0.0 {
+        (SECOND_FADE_NEAR, SECOND_FADE_FAR)
+    } else {
+        return 1.0;
+    };
+    distance_fade_between(distance, word(near), word(far))
+}
+
 // Typed from 00b66c40
 /// A lighting property's distance fade (its vtable's slot 0x110, unnamed in the engine map), `thiscall(property)`,
 /// a float in `ST0`. With bit 0x800000 of its second flags (+0x24) clear: when its flags (+0x20) have bit 0x20000
