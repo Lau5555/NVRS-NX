@@ -2530,4 +2530,21 @@ capturas por «propiedad» son casi todas de estas pasadas: 2 a 3 ms de los 60. 
 cambia lo dicen las estadísticas desde la b231. `NVSW_REFLEJOS_PLANTILLA=0` vuelve a lo anterior;
 `NVSW_ESCENA_COMPROBAR=N` compara la imagen.
 
-Queda por ver: `Lighting30` (`vt=010bb230`), unos 30 dibujos por cuadro sin plantilla posible, 1,4 ms.
+El otro grupo sin plantilla (`vt=010bb230`, unos 30 dibujos por cuadro, 1,4 ms) está en la sección siguiente.
+
+## Carteles, neones y pantallas (23/12, b235, sin medir)
+
+`010bb230` es `BSShaderNoLighting`, no `Lighting30` (`010ba0f8`), como decía acá antes. Iba siempre por el camino
+común porque la extracción sólo aceptaba las funciones de `ShadowLightShader`. Con la b235 usa plantillas en las
+pasadas `0x42`–`0x51`. Lo que hizo falta:
+
+- Tres constantes que cambian con la cámara y el hilo de dibujo no rehacía: `c8` (mundo menos el origen de la
+  cámara), `c36` (mundo por vista, sólo `0x4a`–`0x51`) y `c41` (dirección de la cámara). La vista y la dirección
+  viajan con cada cuadro.
+- Una firma propia. Esta propiedad mide 0x80 bytes, y la firma común lee texturas en +0xa8, fuera de ella. Entran
+  el color y la escala del material, HDR, textura, bordes, `falloff` y la niebla.
+- La niebla ya no se rehace en este shader: sus filas no coinciden con las comunes. Si cambia, se captura de nuevo.
+
+Siguen por el camino común: partículas (`0x52`–`0x57`), `0x2dc`–`0x2ef`, piel, controladores, texturas que se
+desplazan y plantilla de recorte (*stencil*). Un color que cambia en cada cuadro termina en «luz inestable», como
+antes. Cota: de 1,4 ms a unos 0,1. `NVSW_CARTELES_PLANTILLA=0` lo apaga; `NVSW_ESCENA_COMPROBAR=N` compara cada constante.

@@ -85,6 +85,11 @@ pub struct DynamicBindings {
     pub light0_col_ps_reg: u16,
     /// Pixel float register for ambient/emittance color (`AMBIENT_COLOUR`, `0x011fa0c0`).
     pub ambient_ps_reg: u16,
+    /// Switch (b235): vertex float registers of the unlit shader's own matrices (`NONE_REG` if unused): the
+    /// world's (4 rows), the world's in the camera (4) and the camera's direction (1).
+    pub world_vs_reg: u16,
+    pub world_view_vs_reg: u16,
+    pub view_dir_vs_reg: u16,
     /// Non-zero when the pass uses the `0x244..=0x24b` eye-position/direction formula.
     pub flags: u16,
 }
@@ -108,6 +113,9 @@ impl Default for DynamicBindings {
             light0_dir_ps_reg: NONE_REG,
             light0_col_ps_reg: NONE_REG,
             ambient_ps_reg: NONE_REG,
+            world_vs_reg: NONE_REG,
+            world_view_vs_reg: NONE_REG,
+            view_dir_vs_reg: NONE_REG,
             flags: 0,
         }
     }
@@ -118,6 +126,10 @@ impl Default for DynamicBindings {
 pub struct FrameSceneData {
     /// Row-major `NiDX9Renderer::m_kView` (world-to-clip view-projection relative to `camera_origin`).
     pub view_proj: [f32; 16],
+    /// Switch (b235): row-major `NiDX9Renderer::m_kViewMatrix`, and the third row of its inverse (the
+    /// camera's direction).
+    pub view: [f32; 16],
+    pub view_dir: [f32; 4],
     /// World origin subtracted in `make_matrix` (`011f474c`).
     pub camera_origin: [f32; 3],
     /// Camera eye world position (`011fa2a0`).
@@ -321,8 +333,8 @@ impl SceneOp {
     /// Encodes a borrowed [`ExtractedScene`] directly into `out` without taking or boxing it.
     pub fn encode_batch_into(scene: &ExtractedScene, out: &mut Vec<u8>) {
         out.clear();
-        // Frame header (~260 B) + per-draw SoA payload (83 B/draw).
-        out.reserve(300 + scene.len() * 84 + scene.pixel_constants.len() * 22);
+        // Frame header (~340 B) + per-draw SoA payload (83 B/draw).
+        out.reserve(380 + scene.len() * 84 + scene.pixel_constants.len() * 22);
         put_u32(out, SCENE_MAGIC);
         Self::encode_batch_body(OP_DRAW_BATCH, scene, out);
     }
@@ -331,6 +343,8 @@ impl SceneOp {
         out.push(op);
         let f = &scene.frame;
         put_f32_slice(out, &f.view_proj);
+        put_f32_slice(out, &f.view);
+        put_f32_slice(out, &f.view_dir);
         put_f32_slice(out, &f.camera_origin);
         put_f32_slice(out, &f.camera_eye);
         for plane in &f.frustum_planes {
@@ -437,6 +451,8 @@ impl SceneOp {
             OP_DRAW_BATCH | OP_CHECK_NEXT => {
                 let mut frame = FrameSceneData::default();
                 r.f32_slice(&mut frame.view_proj)?;
+                r.f32_slice(&mut frame.view)?;
+                r.f32_slice(&mut frame.view_dir)?;
                 r.f32_slice(&mut frame.camera_origin)?;
                 r.f32_slice(&mut frame.camera_eye)?;
                 for plane in &mut frame.frustum_planes {
@@ -543,6 +559,9 @@ fn put_dynamic(out: &mut Vec<u8>, dynamic: &DynamicBindings) {
     put_u16(out, dynamic.light0_dir_ps_reg);
     put_u16(out, dynamic.light0_col_ps_reg);
     put_u16(out, dynamic.ambient_ps_reg);
+    put_u16(out, dynamic.world_vs_reg);
+    put_u16(out, dynamic.world_view_vs_reg);
+    put_u16(out, dynamic.view_dir_vs_reg);
     put_u16(out, dynamic.flags);
 }
 
@@ -564,6 +583,9 @@ fn read_dynamic(r: &mut Cursor<'_>) -> Result<DynamicBindings, SceneDecodeError>
         light0_dir_ps_reg: r.u16()?,
         light0_col_ps_reg: r.u16()?,
         ambient_ps_reg: r.u16()?,
+        world_vs_reg: r.u16()?,
+        world_view_vs_reg: r.u16()?,
+        view_dir_vs_reg: r.u16()?,
         flags: r.u16()?,
     })
 }
@@ -668,6 +690,8 @@ mod tests {
                 eye_vs_reg: 9,
                 eye_ps_reg: 5,
                 fog_vs_reg: 14,
+                world_vs_reg: 8,
+                view_dir_vs_reg: 0x29,
                 ..Default::default()
             },
             base_sun_diffuse: [1.0, 0.9, 0.8],
@@ -683,6 +707,8 @@ mod tests {
 
         let mut scene = ExtractedScene::with_capacity(2);
         scene.frame.view_proj[0] = 1.5;
+        scene.frame.view[15] = 2.5;
+        scene.frame.view_dir = [0.0, 1.0, 0.0, 0.5];
         scene.frame.camera_origin = [10.0, 20.0, 30.0];
         scene.frame.camera_eye = [10.0, 20.0, 31.0];
         scene.frame.hdr_scale = 1.25;

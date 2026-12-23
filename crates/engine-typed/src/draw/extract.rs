@@ -67,7 +67,6 @@ const DIMMED_LIGHT: u32 = 0x011f_4998;
 const ADDR_L30_AMBIENT: u32 = 0x0120_1b30;
 const ADDR_L30_EYE: u32 = 0x0120_1360;
 const ADDR_L30_FOG: u32 = 0x0120_1bc0;
-const ADDR_NL_FOG: u32 = 0x0120_2148;
 const ADDR_SKY_EYE: u32 = 0x011f_f8c8;
 /// Switch (b234): the constants that hold nothing of a point light: the object's cube matrix, the fog,
 /// the eye, the ambient row and the tint. A pass that sends only these doesn't show one.
@@ -101,6 +100,27 @@ const SHADOW_LIGHT_GEOM_DONE: u32 = 0x00b7_c320;
 const STANDARD_PREPARE_STREAMS: u32 = 0x00e8_12f0;
 const TRI_SHAPE_RENDER_IMMEDIATE: u32 = 0x00a7_4600;
 const TRI_STRIPS_RENDER_IMMEDIATE: u32 = 0x00a7_1d70;
+
+/// Switch (b235): the no-lighting shader (`BSShaderNoLighting`: signs, neons, screens, glows), its slots as
+/// the exe's, its property's vtable (`BSShaderNoLightingProperty`, 0x80 bytes) and the registers its vertex
+/// map gives the world, the world in the camera and the camera's direction
+/// (`shader::unlit_shader::create_constant_maps`).
+const UNLIT_SHADER: u32 = 0x010b_b230;
+const UNLIT_BEGIN_PASS: u32 = 0x00bc_6970;
+const UNLIT_SLOTS: [(u32, u32); 6] = [
+    (SLOT_GEOMETRY_A, 0x00bc_8d40),
+    (SLOT_GEOMETRY_B, 0x00bc_9a50),
+    (0x80, 0x00bc_8ed0),
+    (SLOT_GEOMETRY_DONE, 0x00bc_8d90),
+    (SLOT_BEGIN_PASS, UNLIT_BEGIN_PASS),
+    (SLOT_DRAW, STANDARD_PREPARE_STREAMS),
+];
+const UNLIT_PROPERTY: u32 = 0x010a_e670;
+const UNLIT_WORLD_REG: u16 = 8;
+const UNLIT_WORLD_VIEW_REG: u16 = 0x24;
+const UNLIT_VIEW_DIR_REG: u16 = 0x29;
+/// The renderer's inverse view matrix (`draw::defined`).
+const INVERSE_VIEW: u32 = 0xa40;
 
 /// Maximum cached templates before clearing to bound host memory on long sessions.
 const MAX_CACHED_TEMPLATES: usize = if cfg!(target_os = "horizon") {
@@ -250,9 +270,11 @@ struct FrameGlobals {
     hdr_light_scale_bits: u32,
     hdr_extra_mix_bits: u32,
     pass_230_steady: bool,
+    /// Switch (b235): the fog as the unlit shader takes it ([`unlit_fog`]).
+    unlit_fog: u64,
 }
 
-fn snapshot_globals(e: &Engine) -> FrameGlobals {
+fn snapshot_globals(e: &mut Engine) -> FrameGlobals {
     let hdr_on = e.global::<u8>(HDR_FLAG) != 0;
     let no_extra = e.global::<u8>(NO_EXTRA_LIGHT_SCALE) != 0;
     let extra_bits = e.global::<u32>(EXTRA_LIGHT_SCALE);
@@ -271,6 +293,7 @@ fn snapshot_globals(e: &Engine) -> FrameGlobals {
         hdr_light_scale_bits: hdr_bits,
         hdr_extra_mix_bits: hdr_bits.wrapping_mul(31).wrapping_add(extra_bits),
         pass_230_steady,
+        unlit_fog: unlit_fog(e),
     }
 }
 
@@ -493,8 +516,8 @@ pub(crate) fn note_constant_upload(program_type: u32, register: u32, data: u32, 
             // `ADDR_LAND_FOG_*` (`011fd924`/`011fd934`, zeroed when `land_values` is disabled)
             // to `frame.fog_color` / `frame.fog_params`: overwriting zeroed registers brightens
             // interior walls.
-            (FOG_PARAMETERS | ADDR_L30_FOG | ADDR_NL_FOG, false) => out.fog_vs_reg = reg,
-            (FOG_PARAMETERS | ADDR_L30_FOG | ADDR_NL_FOG, true) => out.fog_ps_reg = reg,
+            (FOG_PARAMETERS | ADDR_L30_FOG, false) => out.fog_vs_reg = reg,
+            (FOG_PARAMETERS | ADDR_L30_FOG, true) => out.fog_ps_reg = reg,
             (FOG_COLOUR, false) => out.fog_col_vs_reg = reg,
             (FOG_COLOUR, true) => out.fog_col_ps_reg = reg,
             (GAME_TIMES, false) => out.time_vs_reg = reg,
@@ -911,6 +934,11 @@ where
             return Probe::Ineligible("pasada 230");
         }
 
+        let unlit_shader = vtable == UNLIT_SHADER;
+        if unlit_shader && !(follows_signs() && (0x42..=0x51).contains(&pass_type)) {
+            return Probe::Ineligible("sin luz: pasada");
+        }
+
         // Single page-table lookup for the whole NiGeometry object (vtable, controllers, bound,
         // world transform, property state, model data, skin instance).
         let geom_span = e.mem.span(geom_addr);
@@ -1039,7 +1067,12 @@ where
                         sp.u32(0x2c),
                         sp.u32(0x30),
                         if need_dist { sp.u32(0x34) } else { 0 },
-                        hash_property_textures_span(e, sp),
+                        // (The unlit property ends before those; its texture is in its own signature.)
+                        if unlit_shader {
+                            0
+                        } else {
+                            hash_property_textures_span(e, sp)
+                        },
                     )
                 } else {
                     (
@@ -1053,7 +1086,11 @@ where
                         } else {
                             0
                         },
-                        hash_property_textures_slow(e, shader_prop),
+                        if unlit_shader {
+                            0
+                        } else {
+                            hash_property_textures_slow(e, shader_prop)
+                        },
                     )
                 }
             } else {
@@ -1086,30 +1123,35 @@ where
 
         let is_fc_fd = pass_type == 0x0fc || pass_type == 0x0fd;
         let globals = st.globals;
-        let (light_sig, colour_sig, sun_info) = hash_pass_lights(
-            e,
-            light_count,
-            light_list,
-            is_fc_fd,
-            points,
-            globals.hdr_on,
-            globals.no_extra,
-            globals.extra_light_scale,
-            st.sun_light_ptr,
-            st.cached_sun,
-        );
-        let light_sig = hash_darkness_and_material(
-            e,
-            light_sig,
-            geom_addr.wrapping_add(NiGeometry::m_PropertyState.off),
-            shader_prop,
-            globals.hdr_on,
-        );
+        let state = geom_addr.wrapping_add(NiGeometry::m_PropertyState.off);
+        let (light_sig, colour_sig, sun_info) = if unlit_shader {
+            let Some(sig) = unlit_signature(e, state, shader_prop, globals.hdr_on) else {
+                return Probe::Ineligible("sin luz: estado propio");
+            };
+            (sig ^ globals.unlit_fog, 0, None)
+        } else {
+            let (light_sig, colour_sig, sun_info) = hash_pass_lights(
+                e,
+                light_count,
+                light_list,
+                is_fc_fd,
+                points,
+                globals.hdr_on,
+                globals.no_extra,
+                globals.extra_light_scale,
+                st.sun_light_ptr,
+                st.cached_sun,
+            );
+            let light_sig =
+                hash_darkness_and_material(e, light_sig, state, shader_prop, globals.hdr_on);
+            (light_sig, colour_sig, sun_info)
+        };
         let has_dir_sun = sun_info.is_some();
-        let uses_hdr_light_scale = !is_fc_fd && (prop_flags & 0x400 != 0) && globals.hdr_on;
+        let uses_hdr_light_scale =
+            !is_fc_fd && !unlit_shader && (prop_flags & 0x400 != 0) && globals.hdr_on;
         let hdr_bits = if uses_hdr_light_scale {
             globals.hdr_light_scale_bits
-        } else if is_fc_fd || has_dir_sun {
+        } else if is_fc_fd || has_dir_sun || unlit_shader {
             0
         } else {
             globals.hdr_extra_mix_bits
@@ -1456,6 +1498,14 @@ where
                 initial_dyn.fog_col_vs_reg = 0xf;
                 initial_dyn.light0_col_ps_reg = 0x3;
             }
+            if vtable == UNLIT_SHADER {
+                initial_dyn.world_vs_reg = UNLIT_WORLD_REG;
+                initial_dyn.view_dir_vs_reg = UNLIT_VIEW_DIR_REG;
+                // (`setup_fog` switches its entry on for these alone.)
+                if (0x4a..=0x51).contains(&pass_type) {
+                    initial_dyn.world_view_vs_reg = UNLIT_WORLD_VIEW_REG;
+                }
+            }
             STATE.with(|s| {
                 let mut st = s.borrow_mut();
                 st.captured_dyn = initial_dyn;
@@ -1657,6 +1707,12 @@ fn check_vtable_pair(e: &Engine, geometry: Ptr<NiGeometry>, shader: u32) -> bool
     ) {
         return false;
     }
+    if e.global::<u32>(shader) == UNLIT_SHADER {
+        return e.wraps_at(UNLIT_BEGIN_PASS).is_empty()
+            && UNLIT_SLOTS
+                .iter()
+                .all(|&(slot, target)| crate::slot_target(e, shader, slot) == target);
+    }
     crate::slot_target(e, shader, SLOT_BEGIN_PASS) == SHADOW_LIGHT_BEGIN_PASS
         && e.wraps_at(SHADOW_LIGHT_BEGIN_PASS).is_empty()
         && crate::slot_target(e, shader, SLOT_GEOMETRY_A) == SHADOW_LIGHT_GEOM_A
@@ -1787,6 +1843,14 @@ fn snapshot_frame(e: &mut Engine) -> FrameSceneData {
         let view_base = renderer.wrapping_add(NiDX9Renderer::m_kView.off);
         for (i, dst) in (0u32..).zip(frame.view_proj.iter_mut()) {
             *dst = e.global::<f32>(view_base.wrapping_add(i * 4));
+        }
+        let view = renderer.wrapping_add(NiDX9Renderer::m_kViewMatrix.off);
+        for (i, dst) in (0u32..).zip(frame.view.iter_mut()) {
+            *dst = e.global::<f32>(view.wrapping_add(i * 4));
+        }
+        let direction = renderer.wrapping_add(INVERSE_VIEW + 0x20);
+        for (i, dst) in (0u32..).zip(frame.view_dir.iter_mut()) {
+            *dst = e.global::<f32>(direction.wrapping_add(i * 4));
         }
     }
     for (i, dst) in (0u32..).zip(frame.camera_origin.iter_mut()) {
@@ -2093,6 +2157,68 @@ fn follows_lights() -> bool {
 fn follows_shines() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| !std::env::var("NVSW_REFLEJOS_PLANTILLA").is_ok_and(|v| v.trim() == "0"))
+}
+
+/// Switch (b235), `NVSW_CARTELES_PLANTILLA=0`: the unlit draws (signs, neons, screens) go the plain way, as
+/// before.
+fn follows_signs() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("NVSW_CARTELES_PLANTILLA").is_ok_and(|v| v.trim() == "0"))
+}
+
+/// The fog as `no_lighting::setup_fog` stages it: the fog property's distances, power and colour, and what
+/// it takes instead where both distances are 0.
+fn unlit_fog(e: &mut Engine) -> u64 {
+    let index = u32::from(super::packet::fog_index(e));
+    let fog: u32 = typed_call!(
+        super::FAMILY,
+        0x00b5_5520,
+        super::passes::fog_property(e, index)
+    );
+    if fog == 0 {
+        return 0;
+    }
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for at in [0x2c, 0x30, 0x60, 0x20, 0x24, 0x28] {
+        h = mix(h, super::packet::fog_field(e, fog, at));
+    }
+    h = mix(h, e.global::<u32>(FOG_FAR_DEFAULT));
+    (0..4).fold(h, |h, k| mix(h, super::packet::fog_colour_word(e, k)))
+}
+
+/// What an unlit draw's constants and stage come from beside its flags, alpha, transform and fog
+/// (`no_lighting::material_constants`, `setup_textures`, the falloff): the material's colour and scale, the
+/// HDR switch, and the property's texture, clamp and falloff (+0x60 to +0x7c). `state` is the geometry's
+/// properties. `None` for a draw with more than that: a texture that moves, a stencil, no material, or a
+/// property of another class.
+fn unlit_signature(e: &Engine, state: u32, property: u32, hdr_on: bool) -> Option<u64> {
+    let word = |at: u32| e.global::<u32>(at);
+    if property == 0 || word(property) != UNLIT_PROPERTY {
+        return None;
+    }
+    let (material, stencil, texturing) = (word(state + 8), word(state + 0x10), word(state + 0x14));
+    if material == 0 || (stencil != 0 && super::packet::ni_property_flags(e, stencil) & 1 != 0) {
+        return None;
+    }
+    if texturing != 0 && word(texturing.wrapping_add(0x20)) != 0 {
+        let map = super::packet::first_texture_map(e, texturing);
+        if map != 0 && super::packet::map_transform(e, map) != 0 {
+            return None;
+        }
+    }
+    let mut source = super::packet::material_colour(e, material);
+    if source == 0 {
+        source = material.wrapping_add(0x28);
+    }
+    let mut h = mix(0xcbf2_9ce4_8422_2325, u32::from(hdr_on));
+    for k in 0..3 {
+        h = mix(h, super::packet::colour_word(e, source, k));
+    }
+    h = mix(h, super::packet::material_scale(e, material));
+    for k in 0..8 {
+        h = mix(h, word(property + 0x60 + 4 * k));
+    }
+    Some(h)
 }
 
 /// Where a pass's point lights go in its signatures ([`hash_pass_lights`]).
@@ -2432,6 +2558,35 @@ mod extract_tests {
         e.mem.set_f32(light + LIGHT_POS_X_OFF, 5.0);
         assert_eq!(apart(&e, 1).0, near.0);
         assert_ne!(apart(&e, 1).1, near.1);
+    }
+
+    /// An unlit draw's signature follows its material and texture; one whose texture moves has none.
+    #[test]
+    fn an_unlit_draw_follows_its_colour_and_texture() {
+        let mut e = Engine::new();
+        let state = e.mem.alloc(0x18);
+        let property = e.mem.alloc(0x80);
+        let material = e.mem.alloc(0x50);
+        let texturing = e.mem.alloc(0x40);
+        let maps = e.mem.alloc(0x10);
+        let map = e.mem.alloc(0x10);
+        let sig = |e: &Engine| unlit_signature(e, state, property, true);
+        assert_eq!(sig(&e), None);
+        e.mem.set_u32(property, UNLIT_PROPERTY);
+        assert_eq!(sig(&e), None);
+        e.mem.set_u32(state + 8, material);
+        let first = sig(&e).unwrap();
+        e.mem.set_u32(material + 0x28, 0x3f00_0000);
+        let red = sig(&e).unwrap();
+        assert_ne!(first, red);
+        e.mem.set_u32(property + 0x60, 0x1234);
+        assert_ne!(sig(&e).unwrap(), red);
+        e.mem.set_u32(state + 0x14, texturing);
+        e.mem.set_u32(texturing + 0x20, maps);
+        e.mem.set_u32(maps, map);
+        assert!(sig(&e).is_some());
+        e.mem.set_u32(map + 0xc, 0x5678);
+        assert_eq!(sig(&e), None);
     }
 
     /// The shines that take the first light's luminance keep their lights in the signature.

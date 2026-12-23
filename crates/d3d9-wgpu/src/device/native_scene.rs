@@ -562,6 +562,19 @@ pub(crate) fn apply_dynamic_constants(
         dirty[0] = true;
     }
 
+    if has_xform && (dyn_bind.world_vs_reg != NONE_REG || dyn_bind.world_view_vs_reg != NONE_REG) {
+        let world = make_world_matrix(rot, pos_scale, &frame.camera_origin);
+        let rows = std::array::from_fn(|k| world[4 * (k % 4) + k / 4]);
+        write_reg_mat4(vsf, vsf_limit, dyn_bind.world_vs_reg, &rows);
+        let rows = mat4_mul_transpose(&world, &frame.view);
+        write_reg_mat4(vsf, vsf_limit, dyn_bind.world_view_vs_reg, &rows);
+        dirty[0] = true;
+    }
+    if dyn_bind.view_dir_vs_reg != NONE_REG {
+        write_reg_vec4(vsf, vsf_limit, dyn_bind.view_dir_vs_reg, &frame.view_dir);
+        dirty[0] = true;
+    }
+
     let need_inv = has_xform
         && ((dyn_bind.eye_vs_reg != NONE_REG || dyn_bind.eye_ps_reg != NONE_REG)
             && !((flags & DRAW_PASS_244 != 0) || (dyn_bind.flags & 1 != 0))
@@ -975,6 +988,66 @@ mod tests {
         }
         println!("words the order before b223 made otherwise: {old_order_differs} of 32000");
         assert!(old_order_differs > 0);
+    }
+
+    /// The unlit shader's matrices: the world less the origin by columns, the same seen from the camera, and
+    /// the camera's direction as it comes; a shader that reads fewer registers takes none of them.
+    #[test]
+    fn apply_dynamic_constants_writes_the_unlit_matrices() {
+        let mut view = [0.0; 16];
+        for k in 0..4 {
+            view[5 * k] = 1.0;
+        }
+        view[12] = 100.0;
+        let frame = FrameSceneData {
+            camera_origin: [1.0, 2.0, 3.0],
+            view,
+            view_dir: [0.0, 0.6, 0.8, 0.0],
+            ..Default::default()
+        };
+        let dyn_bind = DynamicBindings {
+            world_vs_reg: 8,
+            world_view_vs_reg: 0x24,
+            view_dir_vs_reg: 0x29,
+            ..Default::default()
+        };
+        let rot = [0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+        let run = |limit: usize| {
+            let (mut vsf, mut psf) = ([0u8; 4096], [0u8; 4096]);
+            apply_dynamic_constants(
+                &frame,
+                &dyn_bind,
+                &[0.0; 3],
+                &[0.0; 3],
+                DRAW_HAS_TRANSFORM,
+                &rot,
+                &[3.0, 5.0, 7.0, 2.0],
+                limit,
+                0,
+                &mut vsf,
+                &mut psf,
+                &mut [false; 2],
+            );
+            let row = |r: usize| -> [f32; 4] {
+                std::array::from_fn(|i| {
+                    let at = 16 * r + 4 * i;
+                    f32::from_le_bytes(vsf[at..at + 4].try_into().unwrap())
+                })
+            };
+            [8, 9, 10, 11, 0x24, 0x29].map(row)
+        };
+        assert_eq!(
+            run(4096),
+            [
+                [0.0, -2.0, 0.0, 2.0],
+                [2.0, 0.0, 0.0, 3.0],
+                [0.0, 0.0, 2.0, 4.0],
+                [0.0, 0.0, 0.0, 1.0],
+                [0.0, -2.0, 0.0, 102.0],
+                [0.0, 0.6, 0.8, 0.0],
+            ]
+        );
+        assert_eq!(run(8 * 16), [[0.0; 4]; 6]);
     }
 
     #[test]
