@@ -1,81 +1,79 @@
-# nv-rs on Nintendo Switch (deko3d) — work in progress
+# Fallout: New Vegas on Nintendo Switch
 
-> 📁 Everything for the Switch port is in [`switch/`](../switch). nv-rs's own README is [`README.md`](../README.md).
+**Playable, but still slow.** This is a port of [nv-rs](https://github.com/slaterain/nv-rs) (Fallout: New Vegas
+rebuilt in Rust) to the Nintendo Switch, for consoles with Atmosphère. It draws directly with deko3d.
 
-A port of [nv-rs](https://github.com/slaterain/nv-rs) (Fallout: New Vegas rewritten in Rust) to the
-Nintendo Switch 1 (Atmosphère, homebrew NRO), drawing with **deko3d**. It boots as an application,
-shows the main menu, loads saves and plays: Goodsprings, the Pip-Boy, V.A.T.S. — but slowly.
+The goal: a stable **30 FPS without overclocking**.
 
-## Screenshots (Switch, 2026-12-08)
-
-| Main menu | Goodsprings at night | Pip-Boy |
+| Goodsprings | Vikki and Vance casino | Pip-Boy |
 |---|---|---|
-| ![Main menu](../switch/capturas/menu-principal.jpg) | ![Goodsprings](../switch/capturas/goodsprings.jpg) | ![Pip-Boy](../switch/capturas/pipboy.jpg) |
+| ![Goodsprings at night](../switch/capturas/goodsprings.jpg) | ![The casino in Primm, with residents](../switch/capturas/casino.jpg) | ![The Pip-Boy](../switch/capturas/pipboy.jpg) |
 
-## Status
+**[Download the latest public build](https://github.com/Lau5555/NVRS-NX/releases)** (b170, 2026-12-18). No game files
+are included: you need your own copy of the game.
 
-| | |
-|---|---|
-| Base | nv-rs `main@fe101090` (2026-12-07) |
-| Boot, menu, saves, sound, controller | ✅ |
-| World (fixed scene, Goodsprings) | **~12 FPS** at stock clocks (1020 MHz CPU) |
-| Pip-Boy open | **~6.5 FPS** (one blur draw costs ~60 ms of GPU) |
-| Goal | 30 FPS outside, stock clocks |
+## What works
 
-Two renderers, same results:
+- Main menu, saves, sound, radio and the controller.
+- The open world, combat, V.A.T.S., dialogue and the Pip-Boy.
+- `.esp` / `.esm` mods should work. `.dll` plugins don't load.
 
-- **A** (commit "versión A"): nv-rs's `d3d9-wgpu` over `wgpu-core` + `wgpu-hal` + a C bridge
-  (`third_party/wgpu_deko3d`) to deko3d.
-- **B** (commit "versión B", the tip of this branch): the same `d3d9-wgpu` over **`crates/wgpu-dk`**,
-  a custom wgpu backend written directly on deko3d (no wgpu-core, no wgpu-hal).
+## How fast it is
 
-**The bottleneck is the game's main thread, not the GPU**: ~82–88 ms of CPU per frame in the world,
-~24 ms of GPU. Things measured that did *not* help: nv-rs's draw thread (`NV_DRAW_THREAD`, 7.8–9.1
-FPS, the main thread waits for the whole frame at `00b63a90`), `bMTRendering`, `NV_PAR_*`,
-`NV_DRAW_ITEMS`, PGO, LTO. Everything is in the log ([`AGENTS.md`](../switch/AGENTS.md), Spanish), block by block.
+Measured on one console at stock clocks. The places differ, so the rows don't compare with each other.
 
-## Help wanted
+| Where | Build | FPS |
+|---|---|---|
+| Walking around Goodsprings | b170, public | 16–17 |
+| Flying fast over open terrain (test route) | b229, in testing | 20–24 |
+| Walking through the casino | b230, in testing | about 16 |
+| Walking through the casino | b235–b237, in testing | about 20 * |
 
-1. **Render one frame behind** (game logic of frame N+1 while frame N draws), the NVForever model.
-   Estimated ceiling ~18–20 FPS. The draw thread as it exists blocks on the main thread.
-2. **More native (typed) code on the main thread hot path**: the profile per function is in
-   `AGENTS.md` (block 19).
-3. **Pip-Boy blur shader `fs255346e1`**: 60.7 ms of GPU in a single draw.
-4. Rebase on newer nv-rs `main`.
+\* Provisional: these builds light some moving objects wrongly. The fix (b239) hasn't been measured yet.
 
-## What's in this branch
+## Recent progress (December 2026)
 
-- The repository root is nv-rs `fe101090` **with the port applied**: `crates/nvswitch` (the Horizon
-  host, binary `nvhost`), `crates/wgpu-dk`, `crates/d3d9-deko3d`, the changes in `engine-*`, `host`
-  and `d3d9-wgpu`, `third_party/libc` (newlib/libnx for `std`), `aarch64-nintendo-horizon.json`
-  (target, `panic-strategy: unwind`) and `.cargo/config.toml`.
-- `switch/` (this folder): the development log `AGENTS.md`, the scripts used on the PC and the
-  console (`scripts/`, written for the author's setup: read before running), the `.ini` files,
-  icons, the deko3d header and its build info.
+Everything here is in the test builds, not in the public download yet.
 
-## Building
+- **Faster drawing:** the scene is drawn from saved templates instead of being prepared again every frame.
+- **Fewer hitches:** the log no longer stops the game while it writes to the SD card (pauses of about 300 ms).
+- **Quicker file lookup:** in one test, finding files on the SD card took 0.2 s in total instead of 15 s.
+- **Quick menu:** image and performance options can be changed inside the game.
 
-Needs a container with devkitA64, libnx and Rust nightly with `rust-src` (the author used the
-`bevy-horizon-toolchain` image from bevy-horizon (a copy with its scripts and patches is in [NVForever-NX](https://github.com/Lau5555/NVForever-NX/tree/switch-deko3d/switch/bevy-horizon))),
-plus deko3d and UAM built as in `switch/deko3d/BUILD_INFO`
-(`libdeko3d_bh.a` and `libuam.a` in a folder passed as `BEVY_HORIZON_UAM_LIB`).
+**In progress:** correct lighting in the new drawing path, and the hitch when a character comes near.
 
-```bash
-RUSTUP_TOOLCHAIN=nightly cargo build --release -j 1 \
-  -Z build-std=core,alloc,std,panic_unwind -Z json-target-spec \
-  --target aarch64-nintendo-horizon.json -p nvswitch --bin nvhost
-```
+## Known problems
 
-Before that, point `libc` at `third_party/libc` in both lock files (`cargo update -p libc --precise 0.2.190`,
-and the same with `--manifest-path` on std's `library/Cargo.toml`): see `switch/scripts/build.sh`.
-Then `nacptool` + `elf2nro` to make the NRO. With ~7 GB of RAM use `-j 1`; the first build takes ~30–40 min.
+- Below 30 FPS almost everywhere, and slower with many characters around.
+- Hitches when entering new areas, and occasional crashes.
+- The sky is brighter than it should be.
 
-## Running
+## How to try it
 
-1. Copy the NRO (from the Releases page) to `sdmc:/switch/nv-rs-switch/nvswitch.nro`.
-2. Put **your own** Fallout: New Vegas files (`Data/`, `FalloutNV.exe` from your copy) in
-   `sdmc:/switch/fnv-game-link/`. No game files are included here, and none should be posted.
-3. The `.ini` files from `switch/config/` go next to the NRO.
-4. Launch it **as an application** (a forwarder, or hold R on a game), not from the album.
+1. Copy `nvswitch-b.nro` from the [Releases page](https://github.com/Lau5555/NVRS-NX/releases) to
+   `sdmc:/switch/nv-rs-switch/nvswitch.nro`.
+2. Copy the `.ini` files from [`switch/config/`](https://github.com/Lau5555/NVRS-NX/tree/switch-b170/switch/config)
+   next to it.
+3. Put your own `FalloutNV.exe` and `Data/` folder in `sdmc:/switch/fnv-game-link/`.
+4. Start it as an application (a forwarder, or hold R while opening a game), not from the album.
 
-License: as nv-rs. The port's own code follows the same terms.
+## For developers
+
+- [Current code](https://github.com/Lau5555/NVRS-NX/tree/local/switch-phase-b222), and its
+  [work log and measurements](https://github.com/Lau5555/NVRS-NX/blob/local/switch-phase-b222/switch/PLAN-HILO-PRINCIPAL.md)
+  (in Spanish).
+- [Technical notes and how to build](https://github.com/Lau5555/NVRS-NX/blob/local/switch-phase-b222/switch/README.md).
+- The main limit is the CPU: most of each frame goes to one game thread.
+
+## En español
+
+Es Fallout: New Vegas en la Switch, para consolas con Atmosphère. **Se puede jugar, pero todavía va lento:** la versión
+pública (b170) da 16–17 FPS caminando por Goodsprings. Las versiones de prueba dan 20–24 FPS en terreno abierto y
+unos 20 en el casino de Primm (dato provisorio). La meta es 30 FPS estables sin overclock. No incluye archivos del juego: hace falta tu
+propia copia.
+
+## Credits and license
+
+Built on [slaterain's nv-rs](https://github.com/slaterain/nv-rs) and [phaseone's fork](https://github.com/phase-1ne/nv-rs);
+nv-rs's own page is [`README.md`](../README.md). Like nv-rs, it is made largely with AI coding agents. GPL v3 or later.
+Not affiliated with Bethesda, Obsidian or Microsoft; see [LEGAL.md](../LEGAL.md).
