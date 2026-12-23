@@ -1030,6 +1030,39 @@ pub fn rigid_body_ctor(e: &mut Engine, this: Ptr, cinfo: Ptr) -> Ptr {
     this
 }
 
+/// The motion's inertia into `out` (its virtual `+0x14`), as the exe asks it. Switch (b229), not
+/// 1:1: while another thread destroys the motion or changes its type its vtable is the abstract
+/// `hkpMotion`'s, whose slot is `_purecall`, and the game stops there (a model cloned on a loading
+/// thread: 16/12, 22/12, 23/12). Then it is waited for, 20 ms at most, and past that `out` keeps
+/// the construction info's own inertia. Each case is printed: a motion that comes back was having
+/// its type changed, one that does not was being destroyed.
+pub(crate) fn motion_inertia(e: &mut Engine, motion: u32, out: u32) {
+    const SLOT: u32 = 0x14;
+    const PURE_CALL: u32 = 0x00ec_60fa;
+    let pure = |e: &Engine| {
+        let vtable = e.mem.u32(motion);
+        e.mem.u32(vtable.wrapping_add(SLOT)) == PURE_CALL
+    };
+    if pure(e) {
+        let mut waited = 0;
+        while waited < 20 && pure(e) {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            waited += 1;
+        }
+        let back = !pure(e);
+        eprintln!(
+            "[havok] bloque 229: clone de un cuerpo con el motion {motion:08x} a medio cambiar: {} tras {waited} ms (tipo {}, cuentas {:08x})",
+            if back { "listo" } else { "no volvió, inercia por defecto" },
+            e.mem.u8(motion.wrapping_add(8)),
+            e.mem.u32(motion.wrapping_add(4)),
+        );
+        if !back {
+            return;
+        }
+    }
+    e.vcall(motion, SLOT, &args![out]);
+}
+
 // Typed from 00ca8f50
 pub fn rigid_body_get_cinfo(e: &mut Engine, this: Ptr, cinfo: Ptr) {
     let t = this.addr();
@@ -1056,7 +1089,7 @@ pub fn rigid_body_get_cinfo(e: &mut Engine, this: Ptr, cinfo: Ptr) {
     copy_bytes(e, t.wrapping_add(0x1c0), c.wrapping_add(0x40), 0x10);
     let mass = engine_core::typed_call!(crate::havok::FAMILY, 0x00c8_6430, crate::havok::mopp_compilation::hkpmotion_sdk::hkp_motion_get_mass(e,crate::word_as(t.wrapping_add(0xe0))); registers t.wrapping_add(0xe0)).f32();
     e.mem.set_f32(c.wrapping_add(0x90), x87_quiet(mass));
-    e.vcall(t.wrapping_add(0xe0), 0x14, &args![c.wrapping_add(0x50)]);
+    motion_inertia(e, t.wrapping_add(0xe0), c.wrapping_add(0x50));
     let byte = e.mem.u8(t.wrapping_add(0xe8));
     e.mem.set_u8(c.wrapping_add(0xb4), byte);
     let byte = e.mem.u8(t.wrapping_add(0x19e));

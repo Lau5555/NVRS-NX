@@ -2384,3 +2384,14 @@ guardar y cargar: después. Traer este segundo lo decide el usuario.
 imagen es la misma que sin extracción (20,2/16,2/14,2 y 15,3/11,7/9,4; con b222 23,2/18,6/16,2 y 16,5/13,0/11,0). Las dos fallas eran la
 misma causa: el orden de la suma de la matriz de posición, que daba otra profundidad que la del camino común. No hizo falta el
 comprobador (`NVSW_ESCENA_COMPROBAR`). Falta mirar otros lugares antes de encenderla por defecto.
+
+**Las dos ideas que faltaban (b222, `claude-b222-resto-1007`, una corrida cada una).** `NVSW_PREVIA_Z=2`: 27,4 dibujos adelantados por
+tanda, GPU 43,6 ms por envío contra 47,2 (−3,6 ms); 16,31 FPS en la base y 17,74 en el salón. `NVSW_COLA_KB=1024`: 16,25 y 17,54, GPU
+47,3. Contra 16,04–16,14 y 17,33–17,54 de referencia, los FPS están dentro del ruido: en el salón manda el hilo principal (57 ms). La
+pasada previa queda como candidata para cuando mande la GPU, sin fotos todavía; la cola no aporta.
+
+**Cierre `_purecall` al clonar un cuerpo (b229).** Volvió a los 82 s de la tercera corrida, la de referencia. `00ec60fa` es `_purecall`; en
+`00c8f5a0` sólo la inercia del motion se pide por virtual (`+0x14`, en `00ca8f50` y `00c8cfd0`), y la tabla abstracta `010c59f4` queda
+puesta mientras otro hilo destruye el motion o le cambia el tipo. El candado de clonado (`0126813c`) no cubre a ese otro hilo. b229 espera
+hasta 20 ms y, si no vuelve, deja la inercia por defecto; la línea «bloque 229» dice cuál de los dos casos fue. Es una hipótesis hasta ver
+esa línea en la consola.

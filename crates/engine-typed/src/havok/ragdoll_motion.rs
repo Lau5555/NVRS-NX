@@ -5261,7 +5261,7 @@ pub fn copy_cinfo(e: &mut Engine, this: Ptr<BhkRigidBody>, cinfo: Ptr<BhkRigidBo
             copy_vec(e, motion + 0x90, info + 0xa0);
             copy_float(e, info + 0xb4, motion + 0xb4);
             copy_float(e, info + 0xb8, motion + 0xb8);
-            e.vcall(motion, 0x14, &args![info + 0x70]);
+            super::rigid_body::motion_inertia(e, motion, info + 0x70);
             copy_vec(e, motion + 0x90, info + 0xa0);
         }
     }
