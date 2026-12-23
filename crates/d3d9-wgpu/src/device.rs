@@ -13912,11 +13912,12 @@ type VKey = (
 /// whether at fixed locations, from storage.
 type PKey = (u64, Vec<wgsl::Semantic>, bool, wgsl::Clip, bool, bool, bool);
 
-/// Whether draws without the alpha test take the pixel shader without it (`NVSW_OPACOS=0`: every
-/// draw the shader with the test, as before b222).
+/// Whether draws without the alpha test take the pixel shader without it (`NVSW_OPACOS=1`). Off since
+/// b228: 1.3 ms less of the GPU in the saloon and no more frames, for 200 more pipelines, each made on
+/// its first draw (the modules made ahead are the common ones).
 fn opaque_variants() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("NVSW_OPACOS").map_or(true, |v| v.trim() != "0"))
+    *ON.get_or_init(|| std::env::var("NVSW_OPACOS").is_ok_and(|v| v.trim() == "1"))
 }
 
 /// The varyings a vertex shader writes for a pixel shader with fixed varying locations

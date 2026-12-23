@@ -2365,3 +2365,11 @@ el mapa de modelos (hasta 0,6 s; en el peor caso quien lo tenía estaba en `GetF
 suelto antes de leerlo del BSA: 3.894 preguntas a la SD en esa sesión. El índice lista cada carpeta una vez y contesta el resto de memoria;
 la línea «bloque 106» dice cuántas contestó y los ms que tardó la SD, encendido o no. Achicar el candado en sí (que el mapa tenga uno
 propio) queda para después: `find_model` también descarta datos que la cabeza en armado puede estar usando.
+
+**Medido (b222, extracción encendida, tope 512, `claude-b222-series-0855`, una corrida cada uno):** sin `NVSW_OPACOS` 16,14 FPS en la base y
+17,54 en el salón, GPU 48,5 ms; con ella 16,04 y 17,33, GPU 47,2 ms. No rinde y suma unos 200 pipelines: apagada por defecto desde b228.
+
+**Pasada previa de profundidad (b222): `NVSW_PREVIA_Z=1` no adelantó ningún dibujo** («600 tandas de 1.0 pasadas y 0.0 dibujos», 40 veces),
+así que sus 17,63 FPS en el salón no la miden: es el ruido entre corridas. El `=1` pide que el pipeline escriba el alfa, y
+`state::write_mask` lo quita cuando el destino no tiene; es la causa probable, sin comprobar. `=2` (sólo RGB) y `NVSW_COLA_KB=1024`
+quedaron sin medir: se cortó la red de la consola.
