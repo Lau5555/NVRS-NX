@@ -2576,7 +2576,7 @@ unos 13.400 bloques del juego. Se repite en el mismo punto de la ruta de celdas.
 `guiones-claude/perfil-personajes.sh BUILD` (hilos 5, 20, 21, 30 y 31).
 
 **CI.** `engine-typed` llega a 32 GB entre RAM y swap en una máquina de 16; 11 de 14 fallas revisadas son «lost
-communication». Propuesto, sin aplicar: `--memory=13g --memory-swap=40g` en el `docker run` que compila, para que el
-agente de GitHub conserve memoria.
+communication». Aplicado en `switch-b174` (`d60374aa4`): `--memory=13g --memory-swap=40g` en el `docker run`, para que el
+agente de GitHub conserve memoria. A comprobar desde la b237: las builds b233 a b236 arrancaron antes.
 
 El «PÁNICO» del arranque en todos los registros es la prueba de desenrollado de la etapa 1, a propósito.
