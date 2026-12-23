@@ -201,6 +201,9 @@ impl Device {
             &mut psf,
             &mut [false; 2],
         );
+        for c in &scene.pixel_constants {
+            write_reg_vec4(&mut psf, tpl.psf.len(), c.register, &c.value);
+        }
         let pasada = scene.pass_types[0];
         let c = &mut self.comprobacion;
         c.vistos += 1;
@@ -386,6 +389,7 @@ impl Device {
         // (faster than re-sorting on 1080p and 4K 8x MSAA), materialize dynamic constants into
         // self.regs, and submit each resolved template DrawPacket directly to execute_draw.
         let mut last_tpl_id = u32::MAX;
+        let mut constants = scene.pixel_constants.iter().peekable();
         let mut current_tpl: Option<Arc<NativeTemplate>> = None;
         for idx in 0..count {
             let tpl_id = scene.template_ids[idx];
@@ -449,6 +453,14 @@ impl Device {
                 &mut self.regs.psf,
                 &mut self.regs.dirty,
             );
+            while let Some(c) = constants.next_if(|c| c.draw as usize <= idx) {
+                if c.draw as usize == idx {
+                    write_reg_vec4(&mut self.regs.psf, plen, c.register, &c.value);
+                    self.regs.dirty[1] = true;
+                    // The next draw takes its template's registers whole.
+                    last_tpl_id = u32::MAX;
+                }
+            }
             self.execute_draw(&tpl.packet, None);
         }
 

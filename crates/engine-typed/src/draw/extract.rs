@@ -16,9 +16,9 @@
 
 use crate::shader::layout::{NiDX9Renderer, NiGeometry, NiGeometryData, NiProperty, RenderPass};
 use d3d9_stream::scene::{
-    DynamicBindings, ExtractedScene, FrameSceneData, SceneOp, DRAW_ALPHA, DRAW_DIR_LIGHT0,
-    DRAW_HAS_TRANSFORM, DRAW_PASS_244, DRAW_PASS_FC, DRAW_STATIC_OPAQUE, NONE_REG, SUN_COLOR_VALID,
-    SUN_DIR_VALID,
+    DynamicBindings, ExtractedScene, FrameSceneData, PixelConstant, SceneOp, DRAW_ALPHA,
+    DRAW_DIR_LIGHT0, DRAW_HAS_TRANSFORM, DRAW_PASS_244, DRAW_PASS_FC, DRAW_STATIC_OPAQUE, NONE_REG,
+    SUN_COLOR_VALID, SUN_DIR_VALID,
 };
 use engine_core::native_renderer::{self, BailoutReason};
 use engine_core::ptr::Ptr;
@@ -62,6 +62,8 @@ const ADDR_SHADOW_PROJECTION: u32 = 0x011f_d968;
 const ADDR_LIGHT_VECTORS: u32 = 0x011f_d9a8;
 const ADDR_AMBIENT_ROW: u32 = 0x011f_a0c0;
 const ADDR_LIGHT_COLOURS: u32 = 0x011f_a0d0;
+/// The colour a point light gets when its property is darkened (`lighting::light_setup`).
+const DIMMED_LIGHT: u32 = 0x011f_4998;
 const ADDR_L30_AMBIENT: u32 = 0x0120_1b30;
 const ADDR_L30_EYE: u32 = 0x0120_1360;
 const ADDR_L30_FOG: u32 = 0x0120_1bc0;
@@ -205,6 +207,11 @@ struct CachedDraw {
     alpha_test_ref: u8,
     hdr_bits: u32,
     light_sig: u64,
+    /// Switch (b232): the point lights' colours at the capture, and the first pixel register and the
+    /// rows they went to (0 rows: they went elsewhere, and a change captures again).
+    colour_sig: u64,
+    colour_reg: u16,
+    colour_rows: u8,
     base_sun_diffuse: [f32; 3],
     base_sun_ambient: [f32; 3],
     has_dynamic_ambient: bool,
@@ -265,6 +272,8 @@ struct ExtractState {
     /// dynamically installed hooks are always respected without 6 `slot_target` calls per draw).
     eligible_vtables: FastMap<(u32, u32), bool>,
     captured_dyn: DynamicBindings,
+    /// The rows of light colours the capture under way sent to the pixel program, and whether a colour also went elsewhere.
+    captured_colours: (u8, bool),
     next_template_id: u32,
     last_destroy_gen: u64,
     cache: FastMap<DrawKey, CachedDraw>,
@@ -291,6 +300,8 @@ struct ExtractState {
     miss_reasons: [u64; 6], // 0=first, 1=destroy_gen, 2=hdr, 3=light, 4=prop, 5=data/buf
     /// Switch (b231): which of [`PROPERTY_FIELDS`] differed in the captures counted as `prop`.
     property_changes: [u64; PROPERTY_FIELDS.len()],
+    /// Switch (b232): draws that took their lights' new colours without a capture.
+    colours_followed: u64,
 }
 
 impl Default for ExtractState {
@@ -304,6 +315,7 @@ impl Default for ExtractState {
             globals: FrameGlobals::default(),
             eligible_vtables: FastMap::default(),
             captured_dyn: DynamicBindings::default(),
+            captured_colours: (0, false),
             next_template_id: 1,
             last_destroy_gen: 0,
             cache: FastMap::default(),
@@ -322,6 +334,7 @@ impl Default for ExtractState {
             bail_by_pair: FastMap::default(),
             miss_reasons: [0; 6],
             property_changes: [0; PROPERTY_FIELDS.len()],
+            colours_followed: 0,
         }
     }
 }
@@ -434,7 +447,17 @@ pub(crate) fn note_constant_upload(program_type: u32, register: u32, data: u32, 
     }
     let is_pixel = program_type == 2;
     STATE.with(|s| {
-        let out = &mut s.borrow_mut().captured_dyn;
+        let mut st = s.borrow_mut();
+        let ExtractState {
+            captured_dyn: out,
+            captured_colours: colours,
+            ..
+        } = &mut *st;
+        if (ADDR_LIGHT_COLOURS..ADDR_LIGHT_COLOURS + 0x80).contains(&data)
+            && !(is_pixel && data == ADDR_LIGHT_COLOURS)
+        {
+            colours.1 = true;
+        }
         match (data, is_pixel) {
             (ADDR_EYE_VECTOR | ADDR_L30_EYE | ADDR_SKY_EYE, false) => out.eye_vs_reg = reg,
             (ADDR_EYE_VECTOR | ADDR_L30_EYE | ADDR_SKY_EYE, true) => out.eye_ps_reg = reg,
@@ -443,7 +466,10 @@ pub(crate) fn note_constant_upload(program_type: u32, register: u32, data: u32, 
             (ADDR_SHADOW_PROJECTION, false) if count >= 4 => out.shadow_proj_vs_reg = reg,
             (ADDR_LIGHT_VECTORS, false) => out.light0_dir_vs_reg = reg,
             (ADDR_LIGHT_VECTORS, true) => out.light0_dir_ps_reg = reg,
-            (ADDR_LIGHT_COLOURS, true) => out.light0_col_ps_reg = reg,
+            (ADDR_LIGHT_COLOURS, true) => {
+                out.light0_col_ps_reg = reg;
+                colours.0 = u8::try_from(count).unwrap_or(u8::MAX);
+            }
             (ADDR_AMBIENT_ROW | ADDR_L30_AMBIENT, true) => out.ambient_ps_reg = reg,
             // Do not map `ADDR_FOG_COLOURS` (`011fd9b8`, copied from `011a9bd0`) or
             // `ADDR_LAND_FOG_*` (`011fd924`/`011fd934`, zeroed when `land_values` is disabled)
@@ -623,6 +649,7 @@ pub fn end_world(e: &mut Engine) {
             pairs.truncate(16);
             let miss = st.miss_reasons;
             let changes = st.property_changes;
+            let followed = std::mem::take(&mut st.colours_followed);
             st.property_changes = [0; PROPERTY_FIELDS.len()];
             st.stats_by_vtable.clear();
             st.bail_by_pair.clear();
@@ -635,7 +662,7 @@ pub fn end_world(e: &mut Engine) {
                 rows,
                 pairs,
                 miss,
-                changes,
+                (changes, followed),
                 counts,
             ))
         } else {
@@ -644,7 +671,7 @@ pub fn end_world(e: &mut Engine) {
         (items, report)
     });
     let _ = frame_items;
-    if let Some((frames, cached, rows, pairs, miss, changes, counts)) = report {
+    if let Some((frames, cached, rows, pairs, miss, (changes, followed), counts)) = report {
         use std::fmt::Write;
         let [batches, sent, forgotten, missing] = counts;
         let per = |n: u64| n as f64 / 300.0;
@@ -652,6 +679,7 @@ pub fn end_world(e: &mut Engine) {
             "[escena] cuadro {frames}: {:.1} dibujos por plantilla en {:.1} tandas por cuadro; plantillas {cached}; olvidadas {forgotten}, faltantes {missing}; capturas por: nuevo {} hdr {} luz {} propiedad {} malla {}",
             per(sent), per(batches), miss[0], miss[2], miss[3], miss[4], miss[5]
         );
+        let _ = write!(t, "\n  luces seguidas: {:.1} por cuadro", per(followed));
         for (field, count) in PROPERTY_FIELDS.iter().zip(changes).filter(|(_, n)| *n > 0) {
             let _ = write!(t, "\n  propiedad {field}: {:.1} por cuadro", per(count));
         }
@@ -820,6 +848,7 @@ where
             rot: [f32; 9],
             pos_scale: [f32; 4],
             bound: [f32; 4],
+            colours: LightColours,
         },
         Cold {
             key: DrawKey,
@@ -837,6 +866,7 @@ where
             alpha_prop_flags: u16,
             alpha_test_ref: u8,
             light_sig: u64,
+            colour_sig: u64,
             hdr_bits: u32,
             cur_sun_diff: [f32; 3],
             cur_sun_amb: [f32; 3],
@@ -1029,11 +1059,12 @@ where
 
         let is_fc_fd = pass_type == 0x0fc || pass_type == 0x0fd;
         let globals = st.globals;
-        let (light_sig, sun_info) = hash_pass_lights(
+        let (light_sig, colour_sig, sun_info) = hash_pass_lights(
             e,
             light_count,
             light_list,
             is_fc_fd,
+            colours_apart(pass_type),
             globals.hdr_on,
             globals.no_extra,
             globals.extra_light_scale,
@@ -1087,6 +1118,7 @@ where
             None => Some(0usize),
             Some(c) if c.hdr_bits != hdr_bits => Some(2),
             Some(c) if c.light_sig != light_sig => Some(3),
+            Some(c) if c.colour_sig != colour_sig && c.colour_rows == 0 => Some(3),
             Some(c)
                 if has_dir_sun
                     && ((!c.has_dynamic_diffuse
@@ -1122,6 +1154,19 @@ where
                 let draw_flags = c.draw_flags;
                 let (rot, pos_scale) = read_world_transform(e, geom_addr, geom_span);
                 let bound = read_world_bound(e, bound_ptr);
+                let colours = if c.colour_sig == colour_sig {
+                    LightColours::default()
+                } else {
+                    point_light_colours(
+                        e,
+                        (light_count, light_list),
+                        shader_prop,
+                        globals.hdr_on,
+                        c.colour_reg,
+                        c.colour_rows,
+                    )
+                };
+                st.colours_followed += u64::from(colours.len != 0);
                 if check_every() != 0 {
                     st.check_count += 1;
                     if st.check_count % check_every() == 0 {
@@ -1136,6 +1181,7 @@ where
                             pos_scale,
                             bound,
                         );
+                        colours.put(&mut one);
                         return Probe::Check(Box::new(one));
                     }
                 }
@@ -1149,6 +1195,7 @@ where
                         pos_scale,
                         bound,
                     );
+                    colours.put(&mut st.batch);
                     return Probe::Pushed;
                 }
                 return Probe::NeedEndPass {
@@ -1158,6 +1205,7 @@ where
                     rot,
                     pos_scale,
                     bound,
+                    colours,
                 };
             }
         };
@@ -1216,6 +1264,7 @@ where
             alpha_prop_flags,
             alpha_test_ref,
             light_sig,
+            colour_sig,
             hdr_bits,
             cur_sun_diff,
             cur_sun_amb,
@@ -1299,6 +1348,7 @@ where
             rot,
             pos_scale,
             bound,
+            colours,
         } => {
             // Ensure any open reference shader pass ends cleanly before queuing a native SoA span.
             typed_call!(
@@ -1307,7 +1357,8 @@ where
                 crate::shader::batch::end_pass(e)
             );
             STATE.with(|s| {
-                s.borrow_mut().batch.push_draw(
+                let mut st = s.borrow_mut();
+                st.batch.push_draw(
                     template_id,
                     sort_bucket_key,
                     u16::try_from(pass_type).unwrap_or(0),
@@ -1316,6 +1367,7 @@ where
                     pos_scale,
                     bound,
                 );
+                colours.put(&mut st.batch);
             });
             if let Some(start) = t0 {
                 record_stat(
@@ -1344,6 +1396,7 @@ where
             alpha_prop_flags,
             alpha_test_ref,
             light_sig,
+            colour_sig,
             hdr_bits,
             cur_sun_diff,
             cur_sun_amb,
@@ -1375,7 +1428,9 @@ where
                 initial_dyn.light0_col_ps_reg = 0x3;
             }
             STATE.with(|s| {
-                s.borrow_mut().captured_dyn = initial_dyn;
+                let mut st = s.borrow_mut();
+                st.captured_dyn = initial_dyn;
+                st.captured_colours = (0, false);
             });
             submit_op(
                 e,
@@ -1408,12 +1463,13 @@ where
             drop(_capture_guard);
             let emitted_draws = native_renderer::draws(e).wrapping_sub(draws_before);
 
-            let discovered = STATE.with(|s| {
-                let mut d = s.borrow().captured_dyn;
+            let (discovered, (rows, elsewhere)) = STATE.with(|s| {
+                let st = s.borrow();
+                let mut d = st.captured_dyn;
                 if d.wvp_vs_reg == NONE_REG {
                     d.wvp_vs_reg = 0;
                 }
-                d
+                (d, st.captured_colours)
             });
             submit_op(
                 e,
@@ -1471,6 +1527,9 @@ where
                 alpha_test_ref,
                 hdr_bits,
                 light_sig,
+                colour_sig,
+                colour_reg: discovered.light0_col_ps_reg,
+                colour_rows: if elsewhere { 0 } else { rows },
                 base_sun_diffuse: cur_sun_diff,
                 base_sun_ambient: cur_sun_amb,
                 has_dynamic_ambient: discovered.ambient_ps_reg != NONE_REG,
@@ -1908,6 +1967,21 @@ const DIR_LIGHT_HASH_OFFS: [u32; 10] = [
     LIGHT_DIR_Z_OFF,
 ];
 
+/// [`POINT_LIGHT_HASH_OFFS`] in two: where the light is and how far it reaches, and its colour (its
+/// ambient colour is read for no point light).
+const POINT_LIGHT_PLACE_OFFS: [u32; 4] = [
+    LIGHT_POS_X_OFF,
+    LIGHT_POS_Y_OFF,
+    LIGHT_POS_Z_OFF,
+    LIGHT_RADIUS_OFF,
+];
+const POINT_LIGHT_COLOUR_OFFS: [u32; 4] = [
+    LIGHT_DIMMER_OFF,
+    LIGHT_DIFFUSE_R_OFF,
+    LIGHT_DIFFUSE_G_OFF,
+    LIGHT_DIFFUSE_B_OFF,
+];
+
 const POINT_LIGHT_HASH_OFFS: [u32; 11] = [
     LIGHT_POS_X_OFF,
     LIGHT_POS_Y_OFF,
@@ -1950,6 +2024,87 @@ fn hash_point_light(e: &Engine, mut h: u64, light: u32) -> u64 {
     h
 }
 
+/// Switch (b232): what the colours of a pass's point lights are made of ([`point_light_colours`]).
+#[derive(Clone, Copy, Default)]
+struct LightColours {
+    rows: [(u16, [f32; 4]); 8],
+    len: usize,
+}
+
+impl LightColours {
+    /// Gives them to the batch's last draw.
+    fn put(&self, batch: &mut ExtractedScene) {
+        let draw = u32::try_from(batch.len().saturating_sub(1)).unwrap_or(0);
+        for &(register, value) in &self.rows[..self.len] {
+            batch.pixel_constants.push(PixelConstant {
+                draw,
+                register,
+                value,
+            });
+        }
+    }
+}
+
+/// Switch (b232), `NVSW_LUCES_PLANTILLA=0`: a point light's colour makes its draws be captured again,
+/// as before.
+fn follows_lights() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("NVSW_LUCES_PLANTILLA").is_ok_and(|v| v.trim() == "0"))
+}
+
+/// The passes whose only use of a point light's colour is its row: not the ones that also take a
+/// luminance or the first light from it (0x244 to 0x24b), nor those that fade it by the property
+/// (0x154 to 0x177).
+fn colours_apart(pass_type: u32) -> bool {
+    follows_lights() && !matches!(pass_type, 0x0fc | 0x0fd | 0x154..=0x177 | 0x230 | 0x244..=0x24b)
+}
+
+/// The colour rows of a pass's point lights, from `register` on and `rows` at most, as
+/// `lighting::light_setup` makes them.
+fn point_light_colours(
+    e: &Engine,
+    (count, list): (u32, u32),
+    shader_prop: u32,
+    hdr_on: bool,
+    register: u16,
+    rows: u8,
+) -> LightColours {
+    let mut out = LightColours::default();
+    let scale = e.global::<f32>(shader_prop.wrapping_add(0x6c));
+    for i in 0..count.min(u32::from(rows)).min(8) {
+        let pass_light = e.mem.u32(list.wrapping_add(4 * i));
+        if pass_light == 0 || e.mem.u32(pass_light.wrapping_add(0xf4)) & 0xff == 0 {
+            continue;
+        }
+        let light = e.mem.u32(pass_light.wrapping_add(0xf8));
+        if light == 0 {
+            continue;
+        }
+        let [weight, alpha] = [0xd0u32, 0xd4].map(|at| e.mem.f32(pass_light.wrapping_add(at)));
+        let mut strength = e.mem.f32(light.wrapping_add(LIGHT_DIMMER_OFF));
+        if !hdr_on && strength > 1.0 {
+            strength = 1.0;
+        }
+        let colour = [
+            LIGHT_DIFFUSE_R_OFF,
+            LIGHT_DIFFUSE_G_OFF,
+            LIGHT_DIFFUSE_B_OFF,
+        ]
+        .map(|at| e.mem.f32(light.wrapping_add(at)) * strength * scale * weight);
+        let [r, g, b] = if scale < 1.0 {
+            [0u32, 4, 8].map(|at| e.global::<f32>(DIMMED_LIGHT.wrapping_add(at)))
+        } else {
+            colour
+        };
+        out.rows[out.len] = (
+            register.wrapping_add(u16::try_from(i).unwrap_or(0)),
+            [r, g, b, alpha],
+        );
+        out.len += 1;
+    }
+    out
+}
+
 /// Hashes the pass's active lights so light additions, point-light movement, or secondary light
 /// changes invalidate the template, while directional light 0's world direction and smoothly
 /// drifting time-of-day diffuse/ambient colors are extracted into `FrameSceneData` for `Prepare`.
@@ -1959,13 +2114,15 @@ fn hash_pass_lights(
     count: u32,
     list: u32,
     is_fc_fd: bool,
+    colours_apart: bool,
     hdr_on: bool,
     no_extra: bool,
     extra_light_scale: f32,
     active_sun_ptr: u32,
     cached_sun: Option<SunInfo>,
-) -> (u64, Option<SunInfo>) {
+) -> (u64, u64, Option<SunInfo>) {
     let mut h = 0xcbf2_9ce4_8422_2325u64 ^ u64::from(count);
+    let mut colours = 0xcbf2_9ce4_8422_2325u64;
     let mut sun_info = None;
     let sun_or_read = |light: u32| -> SunInfo {
         if let Some(sun) = cached_sun {
@@ -1997,10 +2154,10 @@ fn hash_pass_lights(
                 }
             }
         }
-        return (h, sun_info);
+        return (h, colours, sun_info);
     }
     if count == 0 || list == 0 {
-        return (h, None);
+        return (h, colours, None);
     }
     let n = count.min(16);
     let list_span = e.mem.span(list);
@@ -2029,6 +2186,18 @@ fn hash_pass_lights(
         if light == 0 {
             continue;
         }
+        if is_point && colours_apart {
+            let words = |off: u32| e.mem.u32(light.wrapping_add(off));
+            for off in POINT_LIGHT_PLACE_OFFS {
+                h = mix(h, words(off));
+            }
+            colours = mix(colours, w_d0);
+            colours = mix(colours, e.mem.u32(ssl.wrapping_add(0xd4)));
+            for off in POINT_LIGHT_COLOUR_OFFS {
+                colours = mix(colours, words(off));
+            }
+            continue;
+        }
         h = mix(h, w_d0);
         if is_point {
             h = hash_point_light(e, h, light);
@@ -2040,7 +2209,7 @@ fn hash_pass_lights(
             h = hash_dir_light(e, h, light);
         }
     }
-    (h, sun_info)
+    (h, colours, sun_info)
 }
 
 /// Switch (b226): what the lights' and the ambient's constants also come from and the template did
@@ -2125,6 +2294,43 @@ mod extract_tests {
         e.mem
             .set_u32(s_vt + SLOT_BEGIN_PASS, SHADOW_LIGHT_BEGIN_PASS + 0x10);
         assert!(!check_vtable_pair(&e, Ptr::new(geom), shader));
+    }
+
+    /// A flickering point light changes the colours' signature and not the draw's; its row is the
+    /// colour times the strength, the property's darkness and the pass light's weight.
+    #[test]
+    fn a_point_lights_colour_is_apart_from_its_place() {
+        let mut e = Engine::new();
+        let light = e.mem.alloc(0x100);
+        let pass_light = e.mem.alloc(0x100);
+        let list = e.mem.alloc(0x10);
+        let property = e.mem.alloc(0x80);
+        e.mem.set_u32(list, pass_light);
+        e.mem.set_u32(pass_light + 0xf4, 1);
+        e.mem.set_u32(pass_light + 0xf8, light);
+        e.mem.set_f32(pass_light + 0xd0, 0.5);
+        e.mem.set_f32(pass_light + 0xd4, 0.75);
+        e.mem.set_f32(property + 0x6c, 1.0);
+        e.mem.set_f32(light + LIGHT_DIMMER_OFF, 2.0);
+        e.mem.set_f32(light + LIGHT_DIFFUSE_R_OFF, 0.8);
+        let sigs = |e: &Engine| {
+            let (h, c, _) = hash_pass_lights(e, 1, list, false, true, true, false, 1.0, 0, None);
+            (h, c)
+        };
+        let before = sigs(&e);
+        let row = point_light_colours(&e, (1, list), property, true, 3, 2);
+        assert_eq!(
+            (row.len, row.rows[0]),
+            (1, (3, [0.8 * 2.0 * 0.5, 0.0, 0.0, 0.75]))
+        );
+        let row = point_light_colours(&e, (1, list), property, false, 3, 2);
+        assert_eq!(row.rows[0].1[0], 0.8 * 0.5);
+        e.mem.set_f32(light + LIGHT_DIMMER_OFF, 1.0);
+        let dimmer = sigs(&e);
+        assert_eq!(before.0, dimmer.0);
+        assert_ne!(before.1, dimmer.1);
+        e.mem.set_f32(light + LIGHT_POS_X_OFF, 4.0);
+        assert_ne!(sigs(&e).0, before.0);
     }
 
     /// `read_sun_info` applies `extra_light_scale` only to diffuse (when HDR is on and

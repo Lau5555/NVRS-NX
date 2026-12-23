@@ -144,6 +144,16 @@ pub struct FrameSceneData {
     pub frustum_valid: u8,
 }
 
+/// Switch (b232): a pixel constant one draw of a batch has instead of its template's (a flickering
+/// light's colour).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PixelConstant {
+    /// The draw's place in the batch; the list is in draw order.
+    pub draw: u32,
+    pub register: u16,
+    pub value: [f32; 4],
+}
+
 /// Structure-of-Arrays batch of extracted world draws ready for render-thread `Prepare -> Queue -> Render`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ExtractedScene {
@@ -158,6 +168,7 @@ pub struct ExtractedScene {
     pub world_pos_scale: Vec<[f32; 4]>,
     /// World bounding sphere `[cx, cy, cz, radius]` per draw.
     pub world_bound: Vec<[f32; 4]>,
+    pub pixel_constants: Vec<PixelConstant>,
 }
 
 impl ExtractedScene {
@@ -171,6 +182,7 @@ impl ExtractedScene {
             world_rot: Vec::with_capacity(cap),
             world_pos_scale: Vec::with_capacity(cap),
             world_bound: Vec::with_capacity(cap),
+            pixel_constants: Vec::new(),
         }
     }
 
@@ -182,6 +194,7 @@ impl ExtractedScene {
         self.world_rot.clear();
         self.world_pos_scale.clear();
         self.world_bound.clear();
+        self.pixel_constants.clear();
     }
 
     #[inline]
@@ -309,7 +322,7 @@ impl SceneOp {
     pub fn encode_batch_into(scene: &ExtractedScene, out: &mut Vec<u8>) {
         out.clear();
         // Frame header (~260 B) + per-draw SoA payload (83 B/draw).
-        out.reserve(300 + scene.len() * 84);
+        out.reserve(300 + scene.len() * 84 + scene.pixel_constants.len() * 22);
         put_u32(out, SCENE_MAGIC);
         Self::encode_batch_body(OP_DRAW_BATCH, scene, out);
     }
@@ -353,6 +366,12 @@ impl SceneOp {
         }
         for b in &scene.world_bound {
             put_f32_slice(out, b);
+        }
+        put_u32(out, scene.pixel_constants.len() as u32);
+        for c in &scene.pixel_constants {
+            put_u32(out, c.draw);
+            put_u16(out, c.register);
+            put_f32_slice(out, &c.value);
         }
     }
 
@@ -464,6 +483,25 @@ impl SceneOp {
                     let mut b = [0.0f32; 4];
                     r.f32_slice(&mut b)?;
                     scene.world_bound.push(b);
+                }
+                let constants = r.u32()? as usize;
+                if constants.saturating_mul(22) > r.remaining() {
+                    return Err(SceneDecodeError("constant count exceeds payload size"));
+                }
+                for _ in 0..constants {
+                    let draw = r.u32()?;
+                    let register = r.u16()?;
+                    let mut value = [0.0f32; 4];
+                    r.f32_slice(&mut value)?;
+                    let last = scene.pixel_constants.last().map_or(0, |c| c.draw);
+                    if draw as usize >= n || draw < last {
+                        return Err(SceneDecodeError("constant of no draw or out of order"));
+                    }
+                    scene.pixel_constants.push(PixelConstant {
+                        draw,
+                        register,
+                        value,
+                    });
                 }
                 if !r.at_end() {
                     return Err(SceneDecodeError("trailing bytes in DrawBatch"));
@@ -658,6 +696,14 @@ mod tests {
             [1.0, 2.0, 3.0, 1.0],
             [1.0, 2.0, 3.0, 5.0],
         );
+        scene.pixel_constants.push(PixelConstant {
+            draw: 0,
+            register: 3,
+            value: [0.5, 0.25, 0.125, 1.0],
+        });
+        let mut wrong = scene.clone();
+        wrong.pixel_constants[0].draw = 1;
+        assert!(SceneOp::decode(&SceneOp::DrawBatch(Box::new(wrong)).encode()).is_err());
         let check = SceneOp::CheckNext(Box::new(scene.clone()));
         assert_eq!(SceneOp::decode(&check.encode()), Ok(check));
         let batch = SceneOp::DrawBatch(Box::new(scene));
