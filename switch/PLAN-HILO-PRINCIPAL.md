@@ -2443,3 +2443,16 @@ rápido funciona. Quedan pocos tirones en exteriores. Lo lento ahora es el hilo 
 Captura del casino: un núcleo al 99 %, GPU al 70 %. Falta el perfil del hilo principal ahí. En el casino hay además tirones de 200 a 580 ms
 con el hilo de render ocupado 190–680 ms, y sólo 2–3 pipelines nuevas de ~10 ms cada una: el resto no tiene causa en el registro. En
 exteriores, dos pipelines nuevas costaron 1.834 y 475 ms.
+
+### El casino Vikki and Vance y el registro en la SD · 23/12, b229
+
+Ruta `rutas/casino-cruce.txt` (tope 512, extracción, índice, tres imágenes), `claude-b229-casino-cruce-1354`, una pasada normal y una con
+`NVSW_PERFIL_HOST`: 14,9 y 14,5 FPS cruzando el casino, 15 y 18 cuadros de más de 100 ms, el peor de 1.619 y 1.418 ms en el mismo lugar.
+Quieto, `ruta casino.txt`: 16,6 FPS donde guardó el usuario (1.284 dibujos) y de 21 a 27,7 en las otras cuatro vistas (182 a 536).
+
+**Causa de los tirones.** En las ventanas lentas el hilo de render pasa el 59 % en `d3d9_wgpu::say`: cada línea abría, escribía y cerraba
+`log.txt` y `aviso.txt` (7 MB, una copia). En el cuadro de 1.619 ms hubo 17 pipelines nuevas, 511 ms en total, y 17 líneas: ~60 ms por línea
+la diferencia. **b230** las encola y las escribe un hilo aparte. `NVSW_LOG_DIRECTO=1` vuelve a lo de antes, para comparar.
+
+**Hilo principal cruzando el casino** (inclusivo, escalado a 60 ms por cuadro): dibujar el mundo 27; scripts y tareas después de la IA 9,4;
+animación 6,7; jugador 6,3; audio 4,7; esperas 5,1. Los renglones se solapan. Ninguna función propia pasa de 1,1 ms: está repartido.
