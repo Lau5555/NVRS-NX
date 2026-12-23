@@ -2308,3 +2308,16 @@ pared con una pasada por la extracción y otra por el camino común (`Lighting30
 b223 usa el mismo orden y lo fija con un test. **Falta confirmarlo en la consola**, y descartar que `NVSW_OPACOS` tenga parte.
 
 b222, una sola corrida con shaders sin compilar (no comparable en FPS): GPU 47,3–48,2 ms en el salón contra 48,8 de b217.
+
+### Decisiones de Lauty · 23/12 · b218 y opciones de INI
+
+- **El arreglo de b219 entra en la b218**: las opciones del menú del juego (brillo, sonido, HUD, controles) dejan de perderse en cada
+  arranque. Viene con las opciones de imagen del launcher en el menú rápido. Sus dos tests pasan (corridos sueltos); falta ver en la
+  consola que sobrevivan a un reinicio.
+- **Volver a probar opciones de INI para el hilo principal.** Las pruebas viejas son del bloque 17 al 66: escena fija, 10–17 FPS y otro
+  código. En b224, `NVSW_INI=Sección:clave:valor;…` en `entorno.txt` las cambia sólo en las copias que lee el juego; las `-switch.ini`
+  no se tocan.
+
+Ya probadas sin efecto entonces: `bUseThreadedAI`, partículas, sangre y caras en hilos, `bMTRendering`, refracción y sombras de actores.
+`bMultiThreadAudio=1` dio algo menos. `uGridsToLoad=3` quedó dentro del ruido y no se repite con partidas del usuario: bajar la grilla puede
+dañar una partida.

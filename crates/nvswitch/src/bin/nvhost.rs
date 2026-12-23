@@ -238,7 +238,7 @@ fn soltar_reserva() {
 /// El bloque de `scripts/patch.py` con el que se compiló: `log.txt` dice cuál corre, para no
 /// mirar la corrida de un build viejo creyendo que es la última.
 #[cfg(target_os = "horizon")]
-const PARCHE: u32 = 223;
+const PARCHE: u32 = 224;
 
 /// Bloque 73: la memoria de transferencia de nvdrv (`__nx_nv_transfermem_size`, weak en libnx con
 /// 8 MiB). nvservices guarda ahí lo de cada handle de nvmap, y deko3d hace un `DkMemBlock` por
@@ -1118,6 +1118,7 @@ fn poner_fallout_ini_de_la_switch() {
             return;
         }
     };
+    let texto = con_ini_de_prueba(texto, "Fallout.ini");
     let hilos = texto
         .lines()
         .filter_map(|l| l.split_once('='))
@@ -1141,6 +1142,7 @@ fn poner_preferencias_de_la_switch() {
     // el `FalloutPrefs.ini` del juego.
     const PDE: &str = "sdmc:/switch/nv-rs-switch/FalloutPrefs-switch.ini";
     const PA: &str = "sdmc:/switch/nv-rs-switch/own/game/Documents/My Games/FalloutNV/FalloutPrefs.ini";
+    conservar_opciones_del_juego(PDE, &format!("{PA}.nvrs-old"));
     match std::fs::read_to_string(PDE) {
         Ok(texto) => {
             // Bloque 163: `NVSW_RES=960x540` (en `entorno.txt`; medición, apagado por defecto) dibuja
@@ -1181,6 +1183,7 @@ fn poner_preferencias_de_la_switch() {
                 }
                 None => texto,
             };
+            let texto = con_ini_de_prueba(texto, "FalloutPrefs.ini");
             let tam = |k: &str| texto.lines().filter_map(|l| l.split_once('=')).find(|(a, _)| a.trim() == k)
                 .map_or("-".to_string(), |(_, v)| v.trim().to_string());
             match std::fs::write(PA, texto.as_bytes()) {
@@ -1193,6 +1196,169 @@ fn poner_preferencias_de_la_switch() {
         }
         Err(e) => log(&format!("[nvhost] bloque 148: no se pudo leer FalloutPrefs-switch.ini: {e}")),
     }
+}
+
+/// Bloque 219: lo que el menú de opciones del juego guarda (brillo, volúmenes, subtítulos, HUD,
+/// controles, juego) va al `FalloutPrefs.ini` del juego, y cada arranque lo pisaba con
+/// `FalloutPrefs-switch.ini`: se perdía al reiniciar. Antes de copiar, las claves de esas secciones
+/// que el juego dejó en la sesión anterior (`viejo`, la copia que el bloque 60 apartó) pasan a
+/// `FalloutPrefs-switch.ini`. Las gráficas (las del menú rápido) no se tocan.
+#[cfg(target_os = "horizon")]
+fn conservar_opciones_del_juego(propio: &str, viejo: &str) {
+    let (Ok(texto), Ok(juego)) = (std::fs::read_to_string(propio), std::fs::read_to_string(viejo)) else {
+        return;
+    };
+    let (nuevo, cambios) = mezclar_opciones_del_juego(&texto, &juego);
+    if cambios == 0 {
+        return;
+    }
+    match std::fs::write(propio, nuevo.as_bytes()) {
+        Ok(()) => log(&format!(
+            "[nvhost] bloque 219: {cambios} opciones del menú del juego pasadas a FalloutPrefs-switch.ini"
+        )),
+        Err(e) => log(&format!("[nvhost] bloque 219: no se pudo guardar FalloutPrefs-switch.ini: {e}")),
+    }
+}
+
+/// Las secciones enteras que maneja el menú de opciones del juego, y las claves sueltas de otras.
+#[cfg_attr(not(target_os = "horizon"), allow(dead_code))]
+const OPCIONES_DEL_JUEGO: [&str; 4] = ["Audio", "Controls", "Interface", "GamePlay"];
+#[cfg_attr(not(target_os = "horizon"), allow(dead_code))]
+const OPCIONES_SUELTAS: [(&str, &str); 1] = [("Display", "fGamma")];
+
+/// `propio` con las claves del menú del juego que `juego` tiene con otro valor (o que `propio` no
+/// tiene), y cuántas cambiaron. Conserva el fin de línea de `propio`.
+#[cfg_attr(not(target_os = "horizon"), allow(dead_code))]
+fn mezclar_opciones_del_juego(propio: &str, juego: &str) -> (String, usize) {
+    let quiere = |seccion: &str, clave: &str| {
+        OPCIONES_DEL_JUEGO.iter().any(|s| s.eq_ignore_ascii_case(seccion))
+            || OPCIONES_SUELTAS
+                .iter()
+                .any(|(s, k)| s.eq_ignore_ascii_case(seccion) && k.eq_ignore_ascii_case(clave))
+    };
+    let mut texto = propio.to_string();
+    let mut cambios = 0;
+    let mut seccion = String::new();
+    for linea in juego.lines() {
+        let l = linea.trim();
+        if let Some(nombre) = l.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
+            seccion = nombre.trim().to_string();
+            continue;
+        }
+        let Some((clave, valor)) = l.split_once('=') else { continue };
+        let (clave, valor) = (clave.trim(), valor.trim());
+        if clave.is_empty() || l.starts_with(';') || !quiere(&seccion, clave) {
+            continue;
+        }
+        if valor_ini(&texto, &seccion, clave).as_deref() == Some(valor) {
+            continue;
+        }
+        texto = poner_ini(&texto, &seccion, clave, valor);
+        cambios += 1;
+    }
+    (texto, cambios)
+}
+
+/// El valor de `clave` en `[seccion]` de `texto`.
+#[cfg_attr(not(target_os = "horizon"), allow(dead_code))]
+fn valor_ini(texto: &str, seccion: &str, clave: &str) -> Option<String> {
+    let mut dentro = false;
+    for linea in texto.lines() {
+        let l = linea.trim();
+        if let Some(nombre) = l.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
+            dentro = nombre.trim().eq_ignore_ascii_case(seccion);
+            continue;
+        }
+        if dentro {
+            if let Some((k, v)) = l.split_once('=') {
+                if k.trim().eq_ignore_ascii_case(clave) {
+                    return Some(v.trim().to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Bloque 224: `NVSW_INI=LOD:fLODFadeOutMultObjects:1.5;General:bUseThreadedAI:1` (en `entorno.txt`;
+/// medición) cambia esas claves sólo en las copias que lee el juego, sin tocar las `-switch.ini`. Van
+/// a las dos copias: cada clave la lee el motor de una y la otra la ignora.
+#[cfg(target_os = "horizon")]
+fn con_ini_de_prueba(texto: String, archivo: &str) -> String {
+    let Ok(pedido) = std::env::var("NVSW_INI") else {
+        return texto;
+    };
+    let (nuevo, hechas) = aplicar_ini_de_prueba(&texto, &pedido);
+    log(&format!("[nvhost] bloque 224: NVSW_INI, {hechas} claves de prueba en la copia de {archivo}: {pedido}"));
+    nuevo
+}
+
+/// Las claves `Sección:clave:valor` de `pedido`, separadas por `;`, puestas en `texto`, y cuántas.
+#[cfg(any(target_os = "horizon", test))]
+fn aplicar_ini_de_prueba(texto: &str, pedido: &str) -> (String, usize) {
+    let mut nuevo = texto.to_string();
+    let mut hechas = 0;
+    for parte in pedido.split(';') {
+        let mut campos = parte.trim().splitn(3, ':').map(str::trim);
+        if let (Some(seccion), Some(clave), Some(valor)) = (campos.next(), campos.next(), campos.next()) {
+            if !seccion.is_empty() && !clave.is_empty() {
+                nuevo = poner_ini(&nuevo, seccion, clave, valor);
+                hechas += 1;
+            }
+        }
+    }
+    (nuevo, hechas)
+}
+
+/// `texto` con `clave=valor` en `[seccion]`: reemplaza la línea si está, la agrega al final de la
+/// sección si no, y agrega la sección al final si falta.
+#[cfg_attr(not(target_os = "horizon"), allow(dead_code))]
+fn poner_ini(texto: &str, seccion: &str, clave: &str, valor: &str) -> String {
+    let fin = if texto.contains("\r\n") { "\r\n" } else { "\n" };
+    let lineas: Vec<&str> = texto.lines().collect();
+    let mut salida: Vec<String> = Vec::with_capacity(lineas.len() + 2);
+    let mut dentro = false;
+    let mut puesto = false;
+    let mut ultima_de_la_seccion: Option<usize> = None;
+    for linea in &lineas {
+        let l = linea.trim();
+        if let Some(nombre) = l.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
+            dentro = nombre.trim().eq_ignore_ascii_case(seccion);
+            salida.push(linea.to_string());
+            if dentro {
+                ultima_de_la_seccion = Some(salida.len());
+            }
+            continue;
+        }
+        if dentro && !puesto {
+            if let Some((k, _)) = l.split_once('=') {
+                if k.trim().eq_ignore_ascii_case(clave) {
+                    salida.push(format!("{clave}={valor}"));
+                    puesto = true;
+                    continue;
+                }
+            }
+        }
+        salida.push(linea.to_string());
+        if dentro && !l.is_empty() {
+            ultima_de_la_seccion = Some(salida.len());
+        }
+    }
+    if !puesto {
+        match ultima_de_la_seccion {
+            Some(i) => salida.insert(i, format!("{clave}={valor}")),
+            None => {
+                if salida.last().is_some_and(|l| !l.trim().is_empty()) {
+                    salida.push(String::new());
+                }
+                salida.push(format!("[{seccion}]"));
+                salida.push(format!("{clave}={valor}"));
+            }
+        }
+    }
+    let mut unido = salida.join(fin);
+    unido.push_str(fin);
+    unido
 }
 
 #[cfg(target_os = "horizon")]
@@ -2000,3 +2166,43 @@ fn boost_en_menus() -> bool {
     static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *V.get_or_init(|| std::env::var("NVSW_BOOST_MENUS").is_ok_and(|v| v.trim() == "1"))
 }
+
+#[cfg(test)]
+mod pruebas_opciones_del_juego {
+    use super::*;
+
+    /// Brillo y volumen del menú del juego pasan; la resolución y las secciones gráficas, no.
+    #[test]
+    fn pasan_las_opciones_del_menu_y_no_las_graficas() {
+        let propio = "[Display]\r\niSize W=1280\r\nfGamma=1.0000\r\n\r\n[Water]\r\nbUseWaterReflections=0\r\n";
+        let juego = "[Display]\niSize W=640\nfGamma=1.2500\n[Audio]\nfDefaultMusicVolume=0.3000\n[Water]\nbUseWaterReflections=1\n";
+        let (nuevo, cambios) = mezclar_opciones_del_juego(propio, juego);
+        assert_eq!(cambios, 2);
+        assert_eq!(valor_ini(&nuevo, "Display", "fGamma").as_deref(), Some("1.2500"));
+        assert_eq!(valor_ini(&nuevo, "Display", "iSize W").as_deref(), Some("1280"));
+        assert_eq!(valor_ini(&nuevo, "Water", "bUseWaterReflections").as_deref(), Some("0"));
+        assert_eq!(valor_ini(&nuevo, "Audio", "fDefaultMusicVolume").as_deref(), Some("0.3000"));
+        assert!(!nuevo.contains("\r\n\n") && nuevo.ends_with("\r\n"));
+    }
+
+    /// Lo que ya coincide no cuenta como cambio.
+    /// Bloque 224: cambia la clave que está, agrega la que falta y deja el resto igual.
+    #[test]
+    fn las_claves_de_prueba_van_en_su_seccion() {
+        let ini = "[LOD]\nfA=5\nfB=2\n[General]\nfA=9\n";
+        let (n, hechas) = super::aplicar_ini_de_prueba(ini, "LOD:fA:1.5; General:bHilos:1;mal;");
+        assert_eq!(hechas, 2);
+        assert_eq!(super::valor_ini(&n, "LOD", "fA").as_deref(), Some("1.5"));
+        assert_eq!(super::valor_ini(&n, "LOD", "fB").as_deref(), Some("2"));
+        assert_eq!(super::valor_ini(&n, "General", "fA").as_deref(), Some("9"));
+        assert_eq!(super::valor_ini(&n, "General", "bHilos").as_deref(), Some("1"));
+        assert_eq!(super::aplicar_ini_de_prueba(ini, "").0, ini);
+    }
+
+    #[test]
+    fn sin_diferencias_no_hay_cambios() {
+        let propio = "[Audio]\nfDefaultMusicVolume=0.3000\n";
+        assert_eq!(mezclar_opciones_del_juego(propio, propio).1, 0);
+    }
+}
+

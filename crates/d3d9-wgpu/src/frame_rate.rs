@@ -926,9 +926,24 @@ pub mod panel {
         Distances,
         GameThreads,
         DrawingThread,
+        /// Bloque 219: las opciones de imagen del launcher original (`FalloutPrefs.ini`). «Screen
+        /// Effects»: ninguno, Bloom (`[BlurShader] bUseBlurShader`) o HDR (`[BlurShaderHDR]
+        /// bDoHighDynamicRange`). Sin la clave, `Fallout_default.ini` deja el Bloom puesto.
+        ScreenEffects,
+        DepthOfField,
+        RadialBlur,
+        Decals,
+        WaterRefractions,
+        WaterDisplacement,
+        TransparencyMultisample,
     }
 
-    const ROWS: [Row; 14] = [
+    /// Cuántas filas tiene la pestaña de gráficos.
+    const ROW_COUNT: usize = 21;
+    /// Cuántas filas se ven a la vez: la lista se corre con el cursor.
+    const VISIBLE_ROWS: usize = 13;
+
+    const ROWS: [Row; ROW_COUNT] = [
         Row::Profile,
         Row::Preset,
         Row::Resolution,
@@ -943,6 +958,13 @@ pub mod panel {
         Row::Distances,
         Row::GameThreads,
         Row::DrawingThread,
+        Row::ScreenEffects,
+        Row::DepthOfField,
+        Row::RadialBlur,
+        Row::Decals,
+        Row::WaterRefractions,
+        Row::WaterDisplacement,
+        Row::TransparencyMultisample,
     ];
 
     /// Los valores de cada fila, como se ven. Sin acentos: la fuente del overlay es ASCII.
@@ -966,6 +988,11 @@ pub mod panel {
     /// `bRenderThread=1`).
     const GAME_THREADS: [&str; 2] = ["En paralelo", "De a uno (lento)"];
     const DRAWING_THREAD: [&str; 2] = ["Propio", "Hilo principal"];
+    const SCREEN_EFFECTS: [&str; 3] = ["Ninguno", "Bloom", "HDR"];
+    const RADIAL_BLUR: [&str; 3] = ["OFF", "Bajo", "Alto"];
+    /// `iMaxDecalsPerFrame`: el de la Switch (2) y los del launcher.
+    const DECALS: [&str; 4] = ["0", "2", "10", "50"];
+    const DECAL_VALUES: [u32; 4] = [0, 2, 10, 50];
 
     /// La resolución de cada valor, en píxeles.
     const LOD_ACTORS: [&str; 4] = ["6.0", "9.0", "15.0", "2.5"];
@@ -990,6 +1017,13 @@ pub mod panel {
             Row::Distances => &DISTANCES,
             Row::GameThreads => &GAME_THREADS,
             Row::DrawingThread => &DRAWING_THREAD,
+            Row::ScreenEffects => &SCREEN_EFFECTS,
+            Row::RadialBlur => &RADIAL_BLUR,
+            Row::Decals => &DECALS,
+            Row::DepthOfField
+            | Row::WaterRefractions
+            | Row::WaterDisplacement
+            | Row::TransparencyMultisample => &ONOFF,
         }
     }
 
@@ -1009,6 +1043,13 @@ pub mod panel {
             Row::GameThreads => "Hilos del juego",
             Row::DrawingThread => "Hilo de dibujo",
             Row::Distances => "Distancias de vision",
+            Row::ScreenEffects => "Efectos de pantalla",
+            Row::DepthOfField => "Profundidad de campo",
+            Row::RadialBlur => "Desenfoque radial",
+            Row::Decals => "Calcomanias por cuadro",
+            Row::WaterRefractions => "Refraccion del agua",
+            Row::WaterDisplacement => "Ondas del agua",
+            Row::TransparencyMultisample => "AA de transparencias",
         }
     }
 
@@ -1028,17 +1069,24 @@ pub mod panel {
                 | Row::Distances
                 | Row::GameThreads
                 | Row::DrawingThread
+                | Row::ScreenEffects
+                | Row::DepthOfField
+                | Row::RadialBlur
+                | Row::Decals
+                | Row::WaterRefractions
+                | Row::WaterDisplacement
+                | Row::TransparencyMultisample
         )
     }
 
     /// Lo que el panel tiene elegido (el índice de cada fila) y en qué fila está el cursor.
     struct Chosen {
-        values: [usize; 14],
+        values: [usize; ROW_COUNT],
         row: usize,
         /// Bloque 28: hay cambios sin guardar (se guardan solos al cerrar o al cambiar de pestaña).
-        dirty: [bool; 14],
+        dirty: [bool; ROW_COUNT],
         // Valores sin entrada en el selector, conservados hasta editar esa fila.
-        custom: [Option<String>; 14],
+        custom: [Option<String>; ROW_COUNT],
         limit: u32,
     }
 
@@ -1855,6 +1903,15 @@ Matar enemigos cercanos | killall
             (Row::Distances, "LOD", "fLODFadeOutMultObjects", LOD_OBJECTS[v[11]].to_string()),
             (Row::Distances, "LOD", "fLODFadeOutMultItems", LOD_ITEMS[v[11]].to_string()),
             (Row::Distances, "Grass", "fGrassStartFadeDistance", GRASS_FADE[v[11]].to_string()),
+            // Bloque 219: las opciones de imagen del launcher original.
+            (Row::ScreenEffects, "BlurShader", "bUseBlurShader", u8::from(v[14] == 1).to_string()),
+            (Row::ScreenEffects, "BlurShaderHDR", "bDoHighDynamicRange", u8::from(v[14] == 2).to_string()),
+            (Row::DepthOfField, "Imagespace", "bDoDepthOfField", v[15].to_string()),
+            (Row::RadialBlur, "Imagespace", "iRadialBlurLevel", v[16].to_string()),
+            (Row::Decals, "Display", "iMaxDecalsPerFrame", DECAL_VALUES[v[17]].to_string()),
+            (Row::WaterRefractions, "Water", "bUseWaterRefractions", v[18].to_string()),
+            (Row::WaterDisplacement, "Water", "bUseWaterDisplacements", v[19].to_string()),
+            (Row::TransparencyMultisample, "Display", "bTransparencyMultisampling", v[20].to_string()),
         ];
         for (row, section, key, value) in &graphical {
             if !chosen.dirty[*row as usize] {
@@ -1901,8 +1958,8 @@ Matar enemigos cercanos | killall
             };
             if get(first, section, key).is_some() { first.as_str() } else { second.as_str() }
         };
-        let mut values = [0; 14];
-        let mut custom: [Option<String>; 14] = std::array::from_fn(|_| None);
+        let mut values = [0; ROW_COUNT];
+        let mut custom: [Option<String>; ROW_COUNT] = std::array::from_fn(|_| None);
         values[1] = pick("nv-rs General", "sPreset", &PRESET, from("nv-rs General", "sPreset"));
         values[0] = pick("nv-rs General", "sProfile", &PROFILE, from("nv-rs General", "sProfile"));
         let limit = get(from("nv-rs Display", "iFrameLimit"), "nv-rs Display", "iFrameLimit")
@@ -1997,10 +2054,37 @@ Matar enemigos cercanos | killall
         values[13] = usize::from(
             get(from("nv-rs Threads", "bRenderThread"), "nv-rs Threads", "bRenderThread").as_deref() == Some("0"),
         );
+        // Bloque 219. Sin `bUseBlurShader` en el INI vale el de `Fallout_default.ini` (1, Bloom).
+        values[14] = if get(&prefs, "BlurShaderHDR", "bDoHighDynamicRange").as_deref() == Some("1") {
+            2
+        } else if get(&prefs, "BlurShader", "bUseBlurShader").as_deref() == Some("0") {
+            0
+        } else {
+            1
+        };
+        if get(&prefs, "BlurShader", "bUseBlurShader").is_none()
+            && get(&prefs, "BlurShaderHDR", "bDoHighDynamicRange").as_deref() != Some("1")
+        {
+            custom[14] = Some("Bloom (de fabrica)".into());
+        }
+        for (index, section, key, options) in [
+            (15, "Imagespace", "bDoDepthOfField", &[0u32, 1][..]),
+            (16, "Imagespace", "iRadialBlurLevel", &[0, 1, 2][..]),
+            (17, "Display", "iMaxDecalsPerFrame", &DECAL_VALUES[..]),
+            (18, "Water", "bUseWaterRefractions", &[0, 1][..]),
+            (19, "Water", "bUseWaterDisplacements", &[0, 1][..]),
+            (20, "Display", "bTransparencyMultisampling", &[0, 1][..]),
+        ] {
+            values[index] = num(section, key, options, &prefs);
+            let raw = get(&prefs, section, key);
+            if raw.as_ref().and_then(|s| s.parse::<u32>().ok()) != Some(options[values[index]]) {
+                custom[index] = Some(raw.map_or_else(|| "Sin definir".into(), |v| format!("INI {v}")));
+            }
+        }
         Chosen {
             values,
             row: 0,
-            dirty: [false; 14],
+            dirty: [false; ROW_COUNT],
             custom,
             limit: std::env::var("NV_FRAME_LIMIT").ok()
                 .and_then(|s| s.trim().parse::<u32>().ok()).or(limit).unwrap_or(0),
@@ -2219,9 +2303,19 @@ Matar enemigos cercanos | killall
         out.push_str(TAB_LINE);
         out.push_str(" Arriba/Abajo elegir   Izq/Der cambiar   A guardar (y al cerrar)   B cerrar\n");
         out.push_str(" * reiniciar para aplicar todo    ! definido en entorno.txt al arrancar\n");
+        // Bloque 219: con 22 filas la lista no entra; se ve una ventana que sigue al cursor.
+        let first = chosen.row.saturating_sub(VISIBLE_ROWS / 2).min(ROW_COUNT - VISIBLE_ROWS);
+        let shown = first..first + VISIBLE_ROWS;
+        out.push_str(if first > 0 { " ...\n" } else { "\n" });
         for (i, &row) in ROWS.iter().enumerate() {
+            if !shown.contains(&i) {
+                continue;
+            }
             if i == 0 {
                 out.push_str(" LANZADOR\n");
+            }
+            if row == Row::ScreenEffects {
+                out.push_str(" IMAGEN (LANZADOR ORIGINAL)\n");
             }
             if row == Row::FrameLimit {
                 out.push_str(" GRAFICOS Y RENDIMIENTO\n");
@@ -2238,6 +2332,7 @@ Matar enemigos cercanos | killall
                 chosen.custom[i].as_deref().unwrap_or(values(row)[chosen.values[i]])
             ));
         }
+        out.push_str(if shown.end < ROW_COUNT { " ...\n" } else { "\n" });
         let said = SAID.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(line) = said.as_ref() {
             out.push_str(&format!(" {line}\n"));
