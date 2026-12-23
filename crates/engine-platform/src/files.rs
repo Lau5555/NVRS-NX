@@ -985,9 +985,24 @@ fn host_attributes(path: &[u8]) -> Option<u32> {
             contar_106(false, true);
             return guardada;
         }
-        let respuesta = std::fs::metadata(real_path(path)).ok().map(|meta| {
-            if meta.is_dir() { FILE_ATTRIBUTE_DIRECTORY } else { FILE_ATTRIBUTE_ARCHIVE }
-        });
+        // b227: lo que cuelga de `Data`, del índice de carpetas.
+        let respuesta = match indice_sd(path) {
+            Some(crate::indice::Hay::Nada) => None,
+            Some(crate::indice::Hay::Carpeta) => Some(FILE_ATTRIBUTE_DIRECTORY),
+            Some(crate::indice::Hay::Archivo) => Some(FILE_ATTRIBUTE_ARCHIVE),
+            None => {
+                let inicio = std::time::Instant::now();
+                let meta = std::fs::metadata(real_path(path)).ok();
+                sumar_disco(inicio);
+                meta.map(|meta| {
+                    if meta.is_dir() {
+                        FILE_ATTRIBUTE_DIRECTORY
+                    } else {
+                        FILE_ATTRIBUTE_ARCHIVE
+                    }
+                })
+            }
+        };
         recordar_atributo(&k, respuesta);
         contar_106(false, false);
         return respuesta;
@@ -1411,6 +1426,9 @@ fn parent_of(path: &[u8]) -> Option<&[u8]> {
 
 /// Whether the host has a folder at the full path `parent`.
 fn host_folder(parent: &[u8]) -> bool {
+    if let Some(hay) = indice_sd(parent) {
+        return hay == crate::indice::Hay::Carpeta;
+    }
     std::fs::metadata(real_path(parent)).is_ok_and(|m| m.is_dir())
 }
 
@@ -1430,6 +1448,12 @@ enum HostOpen {
 /// answers). Reaches no platform state and no game memory: [`open_or_make`] asks it with the
 /// kernel lock given back.
 fn ask_host(name: &[u8], folder: bool) -> HostOpen {
+    // b227: lo que no está suelto en `Data` se contesta sin ir a la SD.
+    if indice_sd(name).is_some_and(|hay| hay != crate::indice::Hay::Archivo) {
+        return HostOpen::NotAFile {
+            folder: folder.then(|| parent_of(name).is_some_and(host_folder)),
+        };
+    }
     let real = real_path(name);
     if std::fs::metadata(&real).is_ok_and(|m| m.is_file()) {
         // The host file is opened now, as Windows opens it at this call: one the player may
@@ -2390,6 +2414,52 @@ fn recordar_ausente(k: &[u8], cambios: u64, code: u32) {
     }
 }
 
+/// b227 (`NVSW_INDICE_SD=1`): qué hay en `path` según el índice de carpetas de `Data`
+/// ([`crate::indice`]); `None`: lo dice el disco.
+#[cfg(not(windows))]
+fn indice_sd(path: &[u8]) -> Option<crate::indice::Hay> {
+    static ENCENDIDO: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static INDICE: crate::indice::Indice = crate::indice::Indice::nuevo();
+    if !*ENCENDIDO
+        .get_or_init(|| std::env::var("NVSW_INDICE_SD").is_ok_and(|v| v.trim() == "1"))
+    {
+        return None;
+    }
+    let hay = INDICE.buscar(&key(path), &|carpeta| {
+        let inicio = std::time::Instant::now();
+        let mut nombres = Vec::new();
+        for real in real_folders(carpeta) {
+            for entrada in std::fs::read_dir(real).ok()? {
+                let entrada = entrada.ok()?;
+                let tipo = entrada.file_type().ok()?;
+                // Un enlace (no hay en la SD): que lo mire el disco.
+                if tipo.is_symlink() {
+                    return None;
+                }
+                nombres.push((host_name_bytes(&entrada.file_name()), tipo.is_dir()));
+            }
+        }
+        sumar_disco(inicio);
+        Some(nombres)
+    })?;
+    INDICE_N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    Some(hay)
+}
+
+#[cfg(windows)]
+fn indice_sd(_: &[u8]) -> Option<crate::indice::Hay> {
+    None
+}
+
+/// Las preguntas que contestó el índice, y lo que tardaron en el disco las otras y los listados.
+static INDICE_N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static DISCO_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn sumar_disco(inicio: std::time::Instant) {
+    let us = u64::try_from(inicio.elapsed().as_micros()).unwrap_or(u64::MAX);
+    DISCO_US.fetch_add(us, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Bloque 106: lo que contestó el disco del jugador por ruta normalizada (`None`: no está).
 static ATRIBUTOS: std::sync::Mutex<Option<std::collections::HashMap<Vec<u8>, Option<u32>>>> =
     std::sync::Mutex::new(None);
@@ -2460,8 +2530,9 @@ fn contar_106(perfil: bool, de_cache: bool) {
     #[cfg(target_os = "horizon")]
     if total % 2000 == 0 {
         let linea = format!(
-            "[engine-platform] bloque 106: lecturas de .ini {} ({} desde la caché), atributos del disco {} ({} desde la caché)\n",
-            PERFIL_N.load(Relaxed), PERFIL_CACHE.load(Relaxed), ATRIB_N.load(Relaxed), ATRIB_CACHE.load(Relaxed)
+            "[engine-platform] bloque 106: lecturas de .ini {} ({} desde la caché), atributos del disco {} ({} desde la caché); el índice contestó {}, la SD tardó {} ms\n",
+            PERFIL_N.load(Relaxed), PERFIL_CACHE.load(Relaxed), ATRIB_N.load(Relaxed), ATRIB_CACHE.load(Relaxed),
+            INDICE_N.load(Relaxed), DISCO_US.load(Relaxed) / 1000
         );
         if let Ok(mut f) = std::fs::OpenOptions::new()
             .create(true)

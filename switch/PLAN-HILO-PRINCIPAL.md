@@ -2358,3 +2358,10 @@ b226 trae, todo apagado salvo lo dicho:
 **Phase y los otros forks (23/12).** `main` en `a1d13428d`: nada de rendimiento desde ayer. Ramas `cell-hitch-*` de bipboop/slaterain:
 `NV_GRID_STEPS` (las celdas del borde de a dos por cuadro) ya está en el árbol, apagada y sin medir en la consola; `NV_BORDER_HAVOK` (lo
 de Havok del borde, al paso de física) y `NV_CELL_AHEAD_PRIORITY` no están.
+
+**b227: índice de los archivos sueltos de `Data` (`NVSW_INDICE_SD=1`, apagado, sin medir).** El candado `011d5a9c` de los tirones de carga
+es el de las caras: `QueuedHead::Run` (`0043ecb0`) lo tiene mientras arma una cabeza entera, con sus lecturas, y el principal lo espera en
+el mapa de modelos (hasta 0,6 s; en el peor caso quien lo tenía estaba en `GetFileAttributesA`). El juego pregunta si cada archivo está
+suelto antes de leerlo del BSA: 3.894 preguntas a la SD en esa sesión. El índice lista cada carpeta una vez y contesta el resto de memoria;
+la línea «bloque 106» dice cuántas contestó y los ms que tardó la SD, encendido o no. Achicar el candado en sí (que el mapa tenga uno
+propio) queda para después: `find_model` también descarta datos que la cabeza en armado puede estar usando.
