@@ -90,9 +90,14 @@ pub struct DynamicBindings {
     pub world_vs_reg: u16,
     pub world_view_vs_reg: u16,
     pub view_dir_vs_reg: u16,
-    /// Non-zero when the pass uses the `0x244..=0x24b` eye-position/direction formula.
+    /// Switch (b239): vertex float register of the bound's centre less the camera (`BoundWorldCenter`, 1 row).
+    pub bound_vs_reg: u16,
+    /// Bit 0: the pass uses the `0x244..=0x24b` eye-position/direction formula. [`DYN_WORLD_3_ROWS`].
     pub flags: u16,
 }
+
+/// Switch (b239), in [`DynamicBindings::flags`]: `world_vs_reg` takes three rows and not four.
+pub const DYN_WORLD_3_ROWS: u16 = 1 << 1;
 
 impl Default for DynamicBindings {
     fn default() -> Self {
@@ -116,6 +121,7 @@ impl Default for DynamicBindings {
             world_vs_reg: NONE_REG,
             world_view_vs_reg: NONE_REG,
             view_dir_vs_reg: NONE_REG,
+            bound_vs_reg: NONE_REG,
             flags: 0,
         }
     }
@@ -157,7 +163,8 @@ pub struct FrameSceneData {
 }
 
 /// Switch (b232): a pixel constant one draw of a batch has instead of its template's (a flickering
-/// light's colour).
+/// light's colour). Switch (b239): or a vertex one, with [`VERTEX_REGISTER`] in `register` (where a light is
+/// from an object that moved).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PixelConstant {
     /// The draw's place in the batch; the list is in draw order.
@@ -165,6 +172,9 @@ pub struct PixelConstant {
     pub register: u16,
     pub value: [f32; 4],
 }
+
+/// Set in [`PixelConstant::register`] for a vertex constant (the registers go to 0xff).
+pub const VERTEX_REGISTER: u16 = 0x100;
 
 /// Structure-of-Arrays batch of extracted world draws ready for render-thread `Prepare -> Queue -> Render`.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -562,6 +572,7 @@ fn put_dynamic(out: &mut Vec<u8>, dynamic: &DynamicBindings) {
     put_u16(out, dynamic.world_vs_reg);
     put_u16(out, dynamic.world_view_vs_reg);
     put_u16(out, dynamic.view_dir_vs_reg);
+    put_u16(out, dynamic.bound_vs_reg);
     put_u16(out, dynamic.flags);
 }
 
@@ -586,6 +597,7 @@ fn read_dynamic(r: &mut Cursor<'_>) -> Result<DynamicBindings, SceneDecodeError>
         world_vs_reg: r.u16()?,
         world_view_vs_reg: r.u16()?,
         view_dir_vs_reg: r.u16()?,
+        bound_vs_reg: r.u16()?,
         flags: r.u16()?,
     })
 }
@@ -692,6 +704,8 @@ mod tests {
                 fog_vs_reg: 14,
                 world_vs_reg: 8,
                 view_dir_vs_reg: 0x29,
+                bound_vs_reg: 0x18,
+                flags: DYN_WORLD_3_ROWS,
                 ..Default::default()
             },
             base_sun_diffuse: [1.0, 0.9, 0.8],

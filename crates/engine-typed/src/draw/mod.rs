@@ -91,6 +91,7 @@ pub mod lighting30;
 pub mod lights;
 pub mod lists;
 pub mod movie;
+mod moved;
 pub mod no_lighting;
 pub mod own;
 pub mod packed;

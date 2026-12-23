@@ -8,8 +8,9 @@
 
 use super::{Device, DrawPacket, Handle};
 use d3d9_stream::scene::{
-    DynamicBindings, ExtractedScene, FrameSceneData, SceneOp, DRAW_DIR_LIGHT0, DRAW_HAS_TRANSFORM,
-    DRAW_PASS_244, DRAW_PASS_FC, NONE_REG, SUN_COLOR_VALID, SUN_DIR_VALID,
+    DynamicBindings, ExtractedScene, FrameSceneData, PixelConstant, SceneOp, DRAW_DIR_LIGHT0,
+    DRAW_HAS_TRANSFORM, DRAW_PASS_244, DRAW_PASS_FC, DYN_WORLD_3_ROWS, NONE_REG, SUN_COLOR_VALID,
+    SUN_DIR_VALID, VERTEX_REGISTER,
 };
 use std::sync::Arc;
 
@@ -197,6 +198,7 @@ impl Device {
             scene.flags[0],
             &scene.world_rot[0],
             &scene.world_pos_scale[0],
+            &scene.world_bound[0],
             tpl.vsf.len(),
             tpl.psf.len(),
             &mut vsf,
@@ -204,7 +206,7 @@ impl Device {
             &mut [false; 2],
         );
         for c in &scene.pixel_constants {
-            write_reg_vec4(&mut psf, tpl.psf.len(), c.register, &c.value);
+            write_constant((&mut vsf, tpl.vsf.len()), (&mut psf, tpl.psf.len()), c);
         }
         let pasada = scene.pass_types[0];
         let c = &mut self.comprobacion;
@@ -471,6 +473,7 @@ impl Device {
                 scene.flags[idx],
                 &scene.world_rot[idx],
                 &scene.world_pos_scale[idx],
+                &scene.world_bound[idx],
                 tpl.vsf.len(),
                 tpl.psf.len(),
                 &mut self.regs.vsf,
@@ -479,8 +482,9 @@ impl Device {
             );
             while let Some(c) = constants.next_if(|c| c.draw as usize <= idx) {
                 if c.draw as usize == idx {
-                    write_reg_vec4(&mut self.regs.psf, plen, c.register, &c.value);
-                    self.regs.dirty[1] = true;
+                    let regs = &mut self.regs;
+                    let stage = write_constant((&mut regs.vsf, vlen), (&mut regs.psf, plen), c);
+                    regs.dirty[stage] = true;
                     // The next draw takes its template's registers whole.
                     last_tpl_id = u32::MAX;
                 }
@@ -572,6 +576,7 @@ pub(crate) fn apply_dynamic_constants(
     flags: u8,
     rot: &[f32; 9],
     pos_scale: &[f32; 4],
+    bound: &[f32; 4],
     vsf_limit: usize,
     psf_limit: usize,
     vsf: &mut [u8; 4096],
@@ -589,13 +594,28 @@ pub(crate) fn apply_dynamic_constants(
     if has_xform && (dyn_bind.world_vs_reg != NONE_REG || dyn_bind.world_view_vs_reg != NONE_REG) {
         let world = make_world_matrix(rot, pos_scale, &frame.camera_origin);
         let rows = std::array::from_fn(|k| world[4 * (k % 4) + k / 4]);
-        write_reg_mat4(vsf, vsf_limit, dyn_bind.world_vs_reg, &rows);
+        if dyn_bind.flags & DYN_WORLD_3_ROWS != 0 {
+            for (r, row) in (0u16..3).zip(rows.chunks_exact(4)) {
+                let row = std::array::from_fn(|k| row[k]);
+                write_reg_vec4(vsf, vsf_limit, dyn_bind.world_vs_reg.saturating_add(r), &row);
+            }
+        } else {
+            write_reg_mat4(vsf, vsf_limit, dyn_bind.world_vs_reg, &rows);
+        }
         let rows = mat4_mul_transpose(&world, &frame.view);
         write_reg_mat4(vsf, vsf_limit, dyn_bind.world_view_vs_reg, &rows);
         dirty[0] = true;
     }
     if dyn_bind.view_dir_vs_reg != NONE_REG {
         write_reg_vec4(vsf, vsf_limit, dyn_bind.view_dir_vs_reg, &frame.view_dir);
+        dirty[0] = true;
+    }
+
+    if dyn_bind.bound_vs_reg != NONE_REG {
+        let o = &frame.camera_origin;
+        let w = read_reg_w(vsf, dyn_bind.bound_vs_reg);
+        let centre = [bound[0] - o[0], bound[1] - o[1], bound[2] - o[2], w];
+        write_reg_vec4(vsf, vsf_limit, dyn_bind.bound_vs_reg, &centre);
         dirty[0] = true;
     }
 
@@ -941,6 +961,22 @@ fn write_reg_vec4(bank: &mut [u8; 4096], limit: usize, reg: u16, v: &[f32; 4]) {
     }
 }
 
+/// Writes a draw's own constant in its stage's registers, and says which stage (0 vertex, 1 pixel).
+#[inline]
+fn write_constant(
+    (vsf, vsf_limit): (&mut [u8; 4096], usize),
+    (psf, psf_limit): (&mut [u8; 4096], usize),
+    c: &PixelConstant,
+) -> usize {
+    if c.register & VERTEX_REGISTER != 0 {
+        write_reg_vec4(vsf, vsf_limit, c.register & !VERTEX_REGISTER, &c.value);
+        0
+    } else {
+        write_reg_vec4(psf, psf_limit, c.register, &c.value);
+        1
+    }
+}
+
 #[inline]
 fn write_reg_mat4(bank: &mut [u8; 4096], limit: usize, reg: u16, m: &[f32; 16]) {
     let base = usize::from(reg) * 16;
@@ -1046,6 +1082,7 @@ mod tests {
                 DRAW_HAS_TRANSFORM,
                 &rot,
                 &[3.0, 5.0, 7.0, 2.0],
+                &[0.0; 4],
                 limit,
                 0,
                 &mut vsf,
@@ -1112,6 +1149,7 @@ mod tests {
             DRAW_HAS_TRANSFORM,
             &rot,
             &pos_scale,
+            &[0.0; 4],
             4096,
             4096,
             &mut vsf,
@@ -1130,5 +1168,60 @@ mod tests {
         assert_eq!(read_vec4(&vsf, 14), frame.fog_params);
         assert_eq!(read_vec4(&psf, 15), frame.fog_color);
         assert_eq!(read_vec4(&vsf, 20), frame.game_times);
+    }
+
+    /// A shine's object-to-cube matrix takes three rows of the world's and leaves the next register; the bound's
+    /// centre goes less the camera and keeps its fourth word; a draw's own constant goes to its stage.
+    #[test]
+    fn a_shine_follows_its_object_and_a_constant_its_stage() {
+        let frame = FrameSceneData {
+            camera_origin: [1.0, 2.0, 3.0],
+            ..Default::default()
+        };
+        let dyn_bind = DynamicBindings {
+            world_vs_reg: 8,
+            bound_vs_reg: 24,
+            flags: 1 | DYN_WORLD_3_ROWS,
+            ..Default::default()
+        };
+        let (mut vsf, mut psf) = ([0u8; 4096], [0u8; 4096]);
+        write_reg_vec4(&mut vsf, 4096, 11, &[9.0; 4]);
+        write_reg_vec4(&mut vsf, 4096, 24, &[0.0, 0.0, 0.0, 6.0]);
+        apply_dynamic_constants(
+            &frame,
+            &dyn_bind,
+            &[0.0; 3],
+            &[0.0; 3],
+            DRAW_HAS_TRANSFORM,
+            &[0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+            &[3.0, 5.0, 7.0, 2.0],
+            &[11.0, 12.0, 13.0, 50.0],
+            4096,
+            4096,
+            &mut vsf,
+            &mut psf,
+            &mut [false; 2],
+        );
+        assert_eq!(
+            [8, 9, 10, 11, 24].map(|r| read_vec4(&vsf, r)),
+            [
+                [0.0, -2.0, 0.0, 2.0],
+                [2.0, 0.0, 0.0, 3.0],
+                [0.0, 0.0, 2.0, 4.0],
+                [9.0; 4],
+                [10.0, 10.0, 10.0, 6.0],
+            ]
+        );
+        let mut put = |register: u16| {
+            let c = PixelConstant {
+                draw: 0,
+                register,
+                value: [1.0, 2.0, 3.0, 4.0],
+            };
+            write_constant((&mut vsf, 4096), (&mut psf, 4096), &c)
+        };
+        assert_eq!([put(VERTEX_REGISTER | 26), put(19)], [0, 1]);
+        assert_eq!(read_vec4(&vsf, 26), [1.0, 2.0, 3.0, 4.0]);
+        assert_eq!(read_vec4(&psf, 19), [1.0, 2.0, 3.0, 4.0]);
     }
 }

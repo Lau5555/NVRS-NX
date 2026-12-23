@@ -626,6 +626,20 @@ pub fn property_fade_of(e: &mut Engine, property: u32) -> f32 {
     }
 }
 
+/// Switch (b239): [`property_fade_of`] for a template's draw, read only: `flags` and `flags2` are the property's.
+/// `None` for a class with a fade of its own.
+pub(crate) fn fade_now(e: &Engine, property: u32, flags: u32, flags2: u32) -> Option<f32> {
+    if crate::slot_target(e, property, SLOT_FADE) != FADE {
+        return None;
+    }
+    let far = e.global::<u32>(FADE_FAR);
+    if flags & 1 == 0 || flags2 & 0x0080_0000 != 0 || !(0.0 < f32::from_bits(far)) {
+        return Some(1.0);
+    }
+    let distance = e.global::<u32>(property.wrapping_add(0x34));
+    Some(fade_between(distance, e.global::<u32>(FADE_NEAR), far))
+}
+
 /// The fog upload ([`fog_upload`], `00b7c3a0`) as the type groups' begins call it.
 fn fog_upload_call(e: &mut Engine, shader: u32) {
     typed_call!(FAMILY, 0x00b7_c3a0, fog_upload(e, Ptr::new(shader)));

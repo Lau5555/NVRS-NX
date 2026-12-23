@@ -2623,3 +2623,25 @@ momento, se borra el manejador, se pone el origen del pedido donde está el pers
 (`009db090`), que lo encola en el hilo del `PathManager`. El personaje queda quieto hasta que llega. Sólo pedidos de tipo 0 y con el jugador
 despierto. Con `NVSW_TIRONES` sale una línea `[camino]` por personaje, también apagado. A mirar: que `take_path` no vuelva a suavizar (pasa si
 el camino llega sin su segunda lista), que nadie quede parado y que `PathManager` no se atrase. `perfil-tiron.sh` sirve para comparar.
+
+## Lo que una plantilla no seguía (b239, 23/12)
+
+La primera pasada de la b237 en el casino, con el comprobador que ya no cuenta los registros que el dibujo normal
+no puso (`NVSW_ESCENA_COMPROBAR=20`, 136.000 dibujos), dejó diferencias de verdad en los dibujos por plantilla:
+
+- **Luces de un objeto que se mueve** (`LightData`, `PSLightPosition`): el juego pasa cada luz al espacio del objeto en
+  cada dibujo (`geometry::lights_now`). La plantilla las dejaba como en la captura, así que un sombrero o un arma
+  (sin piel propia) quedaban iluminados desde donde estaban antes de girar.
+- **Matriz de los reflejos** (`ObjToCubeSpace`, pasadas 0x244 a 0x24b): es la del mundo menos la cámara; cambia
+  también con un objeto quieto, al moverse la cámara.
+- **Centro del objeto** (`BoundWorldCenter`): también es menos la cámara.
+- **Desvanecido por distancia**: va en la cuarta palabra de las luces direccionales y, en las pasadas 0x154 a 0x177,
+  en los colores.
+- **`Toggles`**: el verde (hay niebla) y el azul (brillo del material) no estaban en la firma.
+
+No son errores: `EmittanceColor` en 0x0c3 a 0x0d6 y el `AmbientColor` de un reflejo sin luz direccional. El dibujo
+normal tampoco los calcula ahí; sube lo que dejó el dibujo anterior.
+
+La b239 sigue los tres primeros sin volver a capturar (`draw/moved.rs`, `bound_vs_reg`, `DYN_WORLD_3_ROWS`) y suma
+los otros a la firma. `NVSW_PLANTILLA_SIGUE=0` la deja como antes. Falta medirla: hasta entonces los FPS de la b234 y
+la b235 en el casino son provisorios. Con `[escena]`, `objetos movidos` cuenta los dibujos que rehacen sus luces.

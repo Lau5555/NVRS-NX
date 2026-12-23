@@ -14,11 +14,12 @@
 //! ([`d3d9_stream::scene::take_missing`]); and a capture begins its shader's pass again, so that
 //! the constants sent only by a pass's first draw (fog, time) are seen.
 
+use super::moved::LightRows;
 use crate::shader::layout::{NiDX9Renderer, NiGeometry, NiGeometryData, NiProperty, RenderPass};
 use d3d9_stream::scene::{
     DynamicBindings, ExtractedScene, FrameSceneData, PixelConstant, SceneOp, DRAW_ALPHA,
-    DRAW_DIR_LIGHT0, DRAW_HAS_TRANSFORM, DRAW_PASS_244, DRAW_PASS_FC, DRAW_STATIC_OPAQUE, NONE_REG,
-    SUN_COLOR_VALID, SUN_DIR_VALID,
+    DRAW_DIR_LIGHT0, DRAW_HAS_TRANSFORM, DRAW_PASS_244, DRAW_PASS_FC, DRAW_STATIC_OPAQUE,
+    DYN_WORLD_3_ROWS, NONE_REG, SUN_COLOR_VALID, SUN_DIR_VALID,
 };
 use engine_core::native_renderer::{self, BailoutReason};
 use engine_core::ptr::Ptr;
@@ -60,6 +61,11 @@ const ADDR_EYE_VECTOR: u32 = 0x011f_d894;
 const ADDR_EYE_DIRECTION: u32 = 0x011f_d8a4;
 const ADDR_SHADOW_PROJECTION: u32 = 0x011f_d968;
 const ADDR_LIGHT_VECTORS: u32 = 0x011f_d9a8;
+/// Switch (b239): the lights' reaches and directions as they are in the world, the object's cube matrix and its
+/// bound's centre less the camera.
+const ADDR_LIGHT_DIRECTIONS: u32 = 0x011f_a1f0;
+const ADDR_OBJECT_TO_CUBE: u32 = 0x011f_ecc8;
+const ADDR_BOUND_CENTRE: u32 = 0x011f_d8b4;
 const ADDR_AMBIENT_ROW: u32 = 0x011f_a0c0;
 const ADDR_LIGHT_COLOURS: u32 = 0x011f_a0d0;
 /// The colour a point light gets when its property is darkened (`lighting::light_setup`).
@@ -71,7 +77,7 @@ const ADDR_SKY_EYE: u32 = 0x011f_f8c8;
 /// Switch (b234): the constants that hold nothing of a point light: the object's cube matrix, the fog,
 /// the eye, the ambient row and the tint. A pass that sends only these doesn't show one.
 const ADDR_LIGHTLESS: [u32; 6] = [
-    0x011f_ecc8,
+    ADDR_OBJECT_TO_CUBE,
     FOG_PARAMETERS,
     FOG_COLOUR,
     ADDR_EYE_VECTOR,
@@ -245,6 +251,11 @@ struct CachedDraw {
     /// Switch (b234): no constant of the draw came from its point lights, whose signature is then all in
     /// `colour_sig` and doesn't count ([`PointLights::Apart`]).
     unlit: bool,
+    /// Switch (b239): the light rows the draw's constants hold, and what they were made with: the object's
+    /// place and the fade.
+    light_rows: LightRows,
+    place: ([f32; 9], [f32; 4]),
+    fade: f32,
     base_sun_diffuse: [f32; 3],
     base_sun_ambient: [f32; 3],
     has_dynamic_ambient: bool,
@@ -312,6 +323,7 @@ struct ExtractState {
     captured_colours: (u8, bool),
     /// Whether the capture under way sent a constant not in [`ADDR_LIGHTLESS`].
     captured_lit: bool,
+    captured_rows: LightRows,
     next_template_id: u32,
     last_destroy_gen: u64,
     cache: FastMap<DrawKey, CachedDraw>,
@@ -340,6 +352,8 @@ struct ExtractState {
     property_changes: [u64; PROPERTY_FIELDS.len()],
     /// Switch (b232): draws that took their lights' new colours without a capture.
     colours_followed: u64,
+    /// Switch (b239): draws given their light rows again, their object having moved.
+    moves_followed: u64,
 }
 
 impl Default for ExtractState {
@@ -355,6 +369,7 @@ impl Default for ExtractState {
             captured_dyn: DynamicBindings::default(),
             captured_colours: (0, false),
             captured_lit: false,
+            captured_rows: LightRows::default(),
             next_template_id: 1,
             last_destroy_gen: 0,
             cache: FastMap::default(),
@@ -374,6 +389,7 @@ impl Default for ExtractState {
             miss_reasons: [0; 6],
             property_changes: [0; PROPERTY_FIELDS.len()],
             colours_followed: 0,
+            moves_followed: 0,
         }
     }
 }
@@ -491,6 +507,7 @@ pub(crate) fn note_constant_upload(program_type: u32, register: u32, data: u32, 
             captured_dyn: out,
             captured_colours: colours,
             captured_lit: lit,
+            captured_rows: light_rows,
             ..
         } = &mut *st;
         *lit |= !ADDR_LIGHTLESS.contains(&data);
@@ -498,6 +515,25 @@ pub(crate) fn note_constant_upload(program_type: u32, register: u32, data: u32, 
             && !(is_pixel && data == ADDR_LIGHT_COLOURS)
         {
             colours.1 = true;
+        }
+        if follows_moves() {
+            if (ADDR_LIGHT_VECTORS..ADDR_LIGHT_VECTORS + 0xa0).contains(&data) {
+                light_rows.note(is_pixel, reg, (data - ADDR_LIGHT_VECTORS) / 0x10, count);
+            } else if (ADDR_LIGHT_DIRECTIONS..ADDR_LIGHT_DIRECTIONS + 0x80).contains(&data) {
+                light_rows.lost = true;
+            } else if data == ADDR_BOUND_CENTRE && !is_pixel && count == 1 {
+                out.bound_vs_reg = reg;
+            } else if data == ADDR_OBJECT_TO_CUBE && !is_pixel && out.flags & 1 != 0 {
+                // (A shine's is the renderer's world matrix by columns: `geometry::obj_to_cube`.)
+                match count {
+                    3 => {
+                        out.world_vs_reg = reg;
+                        out.flags |= DYN_WORLD_3_ROWS;
+                    }
+                    4 => out.world_vs_reg = reg,
+                    _ => {}
+                }
+            }
         }
         match (data, is_pixel) {
             (ADDR_EYE_VECTOR | ADDR_L30_EYE | ADDR_SKY_EYE, false) => out.eye_vs_reg = reg,
@@ -690,7 +726,10 @@ pub fn end_world(e: &mut Engine) {
             pairs.truncate(16);
             let miss = st.miss_reasons;
             let changes = st.property_changes;
-            let followed = std::mem::take(&mut st.colours_followed);
+            let followed = (
+                std::mem::take(&mut st.colours_followed),
+                std::mem::take(&mut st.moves_followed),
+            );
             st.property_changes = [0; PROPERTY_FIELDS.len()];
             st.stats_by_vtable.clear();
             st.bail_by_pair.clear();
@@ -720,7 +759,12 @@ pub fn end_world(e: &mut Engine) {
             "[escena] cuadro {frames}: {:.1} dibujos por plantilla en {:.1} tandas por cuadro; plantillas {cached}; olvidadas {forgotten}, faltantes {missing}; capturas por: nuevo {} hdr {} luz {} propiedad {} malla {}",
             per(sent), per(batches), miss[0], miss[2], miss[3], miss[4], miss[5]
         );
-        let _ = write!(t, "\n  luces seguidas: {:.1} por cuadro", per(followed));
+        let _ = write!(
+            t,
+            "\n  luces seguidas: {:.1} por cuadro; objetos movidos: {:.1}",
+            per(followed.0),
+            per(followed.1)
+        );
         for (field, count) in PROPERTY_FIELDS.iter().zip(changes).filter(|(_, n)| *n > 0) {
             let _ = write!(t, "\n  propiedad {field}: {:.1} por cuadro", per(count));
         }
@@ -890,6 +934,7 @@ where
             pos_scale: [f32; 4],
             bound: [f32; 4],
             colours: LightColours,
+            moved: MovedRows,
         },
         Cold {
             key: DrawKey,
@@ -916,6 +961,8 @@ where
             sort_flag: u32,
             decal_state: u8,
             points: PointLights,
+            place: ([f32; 9], [f32; 4]),
+            fade: f32,
         },
     }
 
@@ -1146,6 +1193,19 @@ where
                 hash_darkness_and_material(e, light_sig, state, shader_prop, globals.hdr_on);
             (light_sig, colour_sig, sun_info)
         };
+        // Switch (b239): the fade goes in the directional lights' rows; these passes fade the lights' colours
+        // by it too.
+        let fade = if follows_moves() && !unlit_shader && shader_prop != 0 {
+            super::setups::fade_now(e, shader_prop, prop_flags, prop_flags2).unwrap_or(1.0)
+        } else {
+            1.0
+        };
+        let light_sig = if (0x154..=0x177).contains(&pass_type) {
+            mix(light_sig, fade.to_bits())
+        } else {
+            light_sig
+        };
+        let place = read_world_transform(e, geom_addr, geom_span);
         let has_dir_sun = sun_info.is_some();
         let uses_hdr_light_scale =
             !is_fc_fd && !unlit_shader && (prop_flags & 0x400 != 0) && globals.hdr_on;
@@ -1217,11 +1277,17 @@ where
                 Some(4)
             }
             Some(c) if c.model_data != data_addr || c.buffer_data != buffer => Some(5),
+            Some(c) if c.light_rows.lost && (c.place != place || c.fade != fade) => Some(3),
             Some(c) => {
                 let template_id = c.template_id;
                 let sort_bucket_key = c.sort_bucket_key;
                 let draw_flags = c.draw_flags;
-                let (rot, pos_scale) = read_world_transform(e, geom_addr, geom_span);
+                let (rot, pos_scale) = place;
+                let moved = if c.light_rows.any() && (c.place != place || c.fade != fade) {
+                    moved_light_rows(e, (light_count, light_list), &c.light_rows, &place, fade)
+                } else {
+                    None
+                };
                 let bound = read_world_bound(e, bound_ptr);
                 let colours = if c.colour_sig == colour_sig {
                     LightColours::default()
@@ -1236,6 +1302,7 @@ where
                     )
                 };
                 st.colours_followed += u64::from(c.colour_sig != colour_sig);
+                st.moves_followed += u64::from(moved.is_some());
                 if check_every() != 0 {
                     st.check_count += 1;
                     if st.check_count % check_every() == 0 {
@@ -1251,6 +1318,7 @@ where
                             bound,
                         );
                         colours.put(&mut one);
+                        put_moved(moved, &mut one);
                         return Probe::Check(Box::new(one));
                     }
                 }
@@ -1265,6 +1333,7 @@ where
                         bound,
                     );
                     colours.put(&mut st.batch);
+                    put_moved(moved, &mut st.batch);
                     return Probe::Pushed;
                 }
                 return Probe::NeedEndPass {
@@ -1275,6 +1344,7 @@ where
                     pos_scale,
                     bound,
                     colours,
+                    moved,
                 };
             }
         };
@@ -1342,6 +1412,8 @@ where
             sort_flag,
             decal_state,
             points,
+            place,
+            fade,
         }
     });
 
@@ -1419,6 +1491,7 @@ where
             pos_scale,
             bound,
             colours,
+            moved,
         } => {
             // Ensure any open reference shader pass ends cleanly before queuing a native SoA span.
             typed_call!(
@@ -1438,6 +1511,7 @@ where
                     bound,
                 );
                 colours.put(&mut st.batch);
+                put_moved(moved, &mut st.batch);
             });
             if let Some(start) = t0 {
                 record_stat(
@@ -1475,6 +1549,8 @@ where
             sort_flag,
             decal_state,
             points,
+            place,
+            fade,
         } => {
             // Cold draw: flush pending SoA batch to keep strict draw order, arm CaptureNext,
             // run reference path once, then attach discovered DynamicBindings.
@@ -1511,6 +1587,7 @@ where
                 st.captured_dyn = initial_dyn;
                 st.captured_colours = (0, false);
                 st.captured_lit = false;
+                st.captured_rows = LightRows::default();
             });
             submit_op(
                 e,
@@ -1543,13 +1620,17 @@ where
             drop(_capture_guard);
             let emitted_draws = native_renderer::draws(e).wrapping_sub(draws_before);
 
-            let (discovered, (rows, elsewhere), lit) = STATE.with(|s| {
+            let (discovered, (rows, elsewhere), lit, light_rows) = STATE.with(|s| {
                 let st = s.borrow();
                 let mut d = st.captured_dyn;
                 if d.wvp_vs_reg == NONE_REG {
                     d.wvp_vs_reg = 0;
                 }
-                (d, st.captured_colours, st.captured_lit)
+                let mut light_rows = st.captured_rows;
+                // These make their light rows in another way (`geometry::lights_now`).
+                light_rows.lost |=
+                    light_rows.any() && matches!(pass_type, 0x10..=0x13 | 0x231..=0x233);
+                (d, st.captured_colours, st.captured_lit, light_rows)
             });
             submit_op(
                 e,
@@ -1616,6 +1697,9 @@ where
                     rows
                 },
                 unlit: points == PointLights::Apart && !lit,
+                light_rows,
+                place,
+                fade,
                 base_sun_diffuse: cur_sun_diff,
                 base_sun_ambient: cur_sun_amb,
                 has_dynamic_ambient: discovered.ambient_ps_reg != NONE_REG,
@@ -2145,6 +2229,64 @@ impl LightColours {
     }
 }
 
+/// Switch (b239): the light rows of an object that moved or fades since its capture; `None` for one that
+/// didn't, as nearly all.
+type MovedRows = Option<Vec<(u16, [f32; 4])>>;
+
+/// Gives them to the batch's last draw.
+fn put_moved(rows: MovedRows, batch: &mut ExtractedScene) {
+    let draw = u32::try_from(batch.len().saturating_sub(1)).unwrap_or(0);
+    for (register, value) in rows.into_iter().flatten() {
+        batch.pixel_constants.push(PixelConstant {
+            draw,
+            register,
+            value,
+        });
+    }
+}
+
+/// The rows of `rows` as `geometry::lights` makes them for an object at `place` with `fade`.
+fn moved_light_rows(
+    e: &Engine,
+    (count, list): (u32, u32),
+    rows: &LightRows,
+    (rot, pos_scale): &([f32; 9], [f32; 4]),
+    fade: f32,
+) -> MovedRows {
+    let mut out = Vec::with_capacity(8);
+    for (register, i) in rows.registers(count) {
+        let pass_light = e.mem.u32(list.wrapping_add(4 * i));
+        if pass_light == 0 {
+            continue;
+        }
+        let light = e.mem.u32(pass_light.wrapping_add(0xf8));
+        if light == 0 {
+            continue;
+        }
+        let read = |at: u32| e.mem.f32(light.wrapping_add(at));
+        let row = if e.mem.u32(pass_light.wrapping_add(0xf4)) & 0xff != 0 {
+            let place = [LIGHT_POS_X_OFF, LIGHT_POS_Y_OFF, LIGHT_POS_Z_OFF];
+            let place = std::array::from_fn(|k| {
+                let offset = super::packet::scene_camera_position(e, u32::try_from(k).unwrap_or(0));
+                f32::from_bits(offset) + read(place[k])
+            });
+            super::moved::point(rot, pos_scale, place, read(LIGHT_RADIUS_OFF))
+        } else {
+            let direction = [LIGHT_DIR_X_OFF, LIGHT_DIR_Y_OFF, LIGHT_DIR_Z_OFF].map(read);
+            super::moved::directional(rot, pos_scale, direction, fade)
+        };
+        out.push((register, row));
+    }
+    Some(out)
+}
+
+/// Switch (b239), `NVSW_PLANTILLA_SIGUE=0`: a template's lights, cube matrix and bound stay where its object
+/// was, as before.
+fn follows_moves() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("NVSW_PLANTILLA_SIGUE").is_ok_and(|v| v.trim() == "0"))
+}
+
 /// Switch (b232), `NVSW_LUCES_PLANTILLA=0`: a point light's colour makes its draws be captured again,
 /// as before.
 fn follows_lights() -> bool {
@@ -2441,6 +2583,15 @@ fn hash_darkness_and_material(
         h = mix(h, e.global::<u32>(shader_prop.wrapping_add(0x6c)));
     }
     let material = e.global::<u32>(state.wrapping_add(8));
+    // Switch (b239): the toggles' green and blue (`accumulator::set_tint`): whether there is a fog property, and
+    // the material's shine.
+    if follows_moves() {
+        let fog = super::packet::scene_fog_property(e, u32::from(super::packet::fog_index(e)));
+        h = mix(h, u32::from(fog != 0));
+        if material != 0 {
+            h = mix(h, e.global::<u32>(material.wrapping_add(0x38)));
+        }
+    }
     if material == 0 {
         return h;
     }
