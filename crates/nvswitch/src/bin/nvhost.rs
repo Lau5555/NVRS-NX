@@ -239,7 +239,7 @@ fn soltar_reserva() {
 /// El bloque de `scripts/patch.py` con el que se compiló: `log.txt` dice cuál corre, para no
 /// mirar la corrida de un build viejo creyendo que es la última.
 #[cfg(target_os = "horizon")]
-const PARCHE: u32 = 239;
+const PARCHE: u32 = 240;
 
 /// Bloque 73: la memoria de transferencia de nvdrv (`__nx_nv_transfermem_size`, weak en libnx con
 /// 8 MiB). nvservices guarda ahí lo de cada handle de nvmap, y deko3d hace un `DkMemBlock` por
@@ -926,6 +926,75 @@ mod perfil_host {
         log(&format!("[nvhost] bloque 117: perfilador del host encendido (ancla arrancar = 0x{:x})", arrancar as usize));
     }
 
+    /// La pila de un hilo pausado, por su cadena de `fp`, en `marcos` (pc y lr primero). No pide memoria ni escribe: el
+    /// pausado puede tener el candado de malloc.
+    unsafe fn leer_pila(h: u32, ctx: &mut Contexto, marcos: &mut [u64; PROFUNDIDAD]) -> usize {
+        let mut k = 0usize;
+        if unsafe { svcGetThreadContext3(ctx, h) } == 0 {
+            let (fp0, lr, sp, pc) = (ctx.0[29], ctx.0[30], ctx.0[31], ctx.0[32]);
+            marcos[0] = pc;
+            marcos[1] = lr;
+            k = 2;
+            let mut info = [0u64; 5];
+            let mut page = 0u32;
+            // Bloque 14: sólo una región mapeada y legible (tipo != 0, permiso de lectura). Con un `sp`
+            // fuera de toda región, la consulta contesta el hueco sin mapear que empieza en 0 y el
+            // recorrido terminaba leyendo la dirección 0 (Data Abort del perfilador, p14perf2).
+            if unsafe { svcQueryMemory(&mut info, &mut page, sp) } == 0 && (info[2] as u32) != 0 && (info[3] as u32) & 1 != 0 && info[0] != 0 {
+                let (lo, hi) = (info[0], info[0].saturating_add(info[1]));
+                let mut fp = fp0;
+                while k < PROFUNDIDAD && fp != 0 && fp >= lo && fp + 16 <= hi && fp % 8 == 0 {
+                    let sig = unsafe { (fp as *const u64).read_volatile() };
+                    let ret = unsafe { ((fp + 8) as *const u64).read_volatile() };
+                    if ret == 0 {
+                        break;
+                    }
+                    if !(k == 2 && ret == lr) {
+                        marcos[k] = ret;
+                        k += 1;
+                    }
+                    if sig <= fp {
+                        break;
+                    }
+                    fp = sig;
+                }
+            }
+        }
+        k
+    }
+
+    /// b240: dónde está cada hilo, una vez, cuando el juego lleva medio minuto sin presentar un cuadro (2 de 5 arranques
+    /// de la b238 se trabaron antes de abrir deko3d y el registro no decía en qué). Las direcciones se resuelven con
+    /// addr2line contra el ELF del build, restando la diferencia entre `arrancar` de acá y la del ELF.
+    pub fn volcar_pilas(log: fn(&str)) {
+        let mut propio = 0u64;
+        unsafe { svcGetThreadId(&mut propio, 0xFFFF_8000) };
+        let principal = unsafe { envGetMainThreadHandle() };
+        let mut ctx = Contexto([0; 128]);
+        let mut marcos = [0u64; PROFUNDIDAD];
+        log(&format!("[nvhost] bloque 240: pilas de los hilos (ancla arrancar = 0x{:x})", arrancar as usize));
+        let n = crate::compat::HILOS_N.load(std::sync::atomic::Ordering::Relaxed).min(crate::compat::HILOS.len());
+        for idx in 0..=n {
+            let h = if idx == 0 { principal } else { crate::compat::HILOS[idx - 1].load(std::sync::atomic::Ordering::Relaxed) };
+            let mut id = 0u64;
+            // Un hilo que ya terminó deja su handle cerrado: la consulta falla y se saltea.
+            if h == 0 || unsafe { svcGetThreadId(&mut id, h) } != 0 || id == propio {
+                continue;
+            }
+            if unsafe { svcSetThreadActivity(h, 1) } != 0 {
+                continue;
+            }
+            // SAFETY: `h` está pausado y es de este proceso.
+            let k = unsafe { leer_pila(h, &mut ctx, &mut marcos) };
+            unsafe { svcSetThreadActivity(h, 0) };
+            let mut l = format!("[nvhost] bloque 240: hilo {idx} (0x{id:x}):");
+            for m in &marcos[..k] {
+                let _ = write!(l, " {m:x}");
+            }
+            log(&l);
+        }
+    }
+
     fn bucle(log: fn(&str)) {
         let mut propio = 0u64;
         unsafe { svcGetThreadId(&mut propio, 0xFFFF_8000) };
@@ -976,37 +1045,8 @@ mod perfil_host {
                 if unsafe { svcSetThreadActivity(h, 1) } != 0 {
                     continue;
                 }
-                let mut k = 0usize;
-                if unsafe { svcGetThreadContext3(&mut ctx, h) } == 0 {
-                    let (fp0, lr, sp, pc) = (ctx.0[29], ctx.0[30], ctx.0[31], ctx.0[32]);
-                    marcos[0] = pc;
-                    marcos[1] = lr;
-                    k = 2;
-                    let mut info = [0u64; 5];
-                    let mut page = 0u32;
-                    // Bloque 14: sólo una región mapeada y legible (tipo != 0, permiso de lectura). Con un `sp`
-                    // fuera de toda región, la consulta contesta el hueco sin mapear que empieza en 0 y el
-                    // recorrido terminaba leyendo la dirección 0 (Data Abort del perfilador, p14perf2).
-                    if unsafe { svcQueryMemory(&mut info, &mut page, sp) } == 0 && (info[2] as u32) != 0 && (info[3] as u32) & 1 != 0 && info[0] != 0 {
-                        let (lo, hi) = (info[0], info[0].saturating_add(info[1]));
-                        let mut fp = fp0;
-                        while k < PROFUNDIDAD && fp != 0 && fp >= lo && fp + 16 <= hi && fp % 8 == 0 {
-                            let sig = unsafe { (fp as *const u64).read_volatile() };
-                            let ret = unsafe { ((fp + 8) as *const u64).read_volatile() };
-                            if ret == 0 {
-                                break;
-                            }
-                            if !(k == 2 && ret == lr) {
-                                marcos[k] = ret;
-                                k += 1;
-                            }
-                            if sig <= fp {
-                                break;
-                            }
-                            fp = sig;
-                        }
-                    }
-                }
+                // SAFETY: `h` está pausado y es de este proceso.
+                let k = unsafe { leer_pila(h, &mut ctx, &mut marcos) };
                 unsafe { svcSetThreadActivity(h, 0) };
                 // --- reanudado ---
                 if k == 0 {
@@ -1491,6 +1531,8 @@ fn latido() {
     // que en la consola deja de escribirse a los pocos segundos; acá queda en `log.txt`.
     let mut nativo_dicho = false;
     let mut vueltas: u32 = 0;
+    // b240: latidos seguidos sin un cuadro nuevo. Latidos y no segundos: con el juego suspendido en HOME el reloj sigue.
+    let mut quietos = 0u32;
     let mut recorrido_dicho = (0u8, 0u64);
     loop {
         std::thread::sleep(std::time::Duration::from_secs(5));
@@ -1595,7 +1637,13 @@ fn latido() {
                 avisos = 0;
             }
             last = (presentados, now);
+            quietos = 0;
             continue;
+        }
+        quietos += 1;
+        #[cfg(target_os = "horizon")]
+        if quietos == 6 {
+            perfil_host::volcar_pilas(log);
         }
         let parado = now.duration_since(last.1).as_secs();
         if avisos < 240 {
