@@ -1,0 +1,26 @@
+# Tirones al cruzar celdas: línea recta desde la 188, volando y rápido. Mirar tirones.txt y «Peor».
+menu 5
+orden load Save1_Exterior
+mundo 15
+orden tgm
+orden set gamehour to 12
+orden coc 188TradingPost
+mover 6
+mover 0.2 izq 0 -1
+mover 0.6
+mover 0.2 izq 0 -1
+mover 0.6
+mover 0.2 boton b
+mover 1.5
+mover 0.2 boton b
+mundo 8
+orden tcl
+orden player.setav speedmult 300
+orden player.setangle x 0
+orden player.setangle z 0
+mover 3
+medir celdas-norte 40 izq 0 1
+mover 3
+orden player.setangle z 270
+mover 2
+medir celdas-oeste 40 izq 0 1

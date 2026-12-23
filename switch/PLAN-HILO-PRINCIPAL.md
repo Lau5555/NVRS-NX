@@ -2399,3 +2399,9 @@ esa línea en la consola.
 **b220 contra b221 (ABBA, `zonas.txt`, tope 512, `claude-b220-b221-*` del 23/12): b221 gana en los once tramos**, de +3,2 a +8,6 %
 (base 14,19 → 15,02; Novac 16,83 → 17,98; Helios 17,73 → 18,56; 188 20,62 → 22,39; salón 13,80 → 14,31; Goodsprings 15,72 → 16,23).
 Las dos pasadas de cada uno difieren en 0,6 FPS o menos. Entra en la propuesta de b218.
+
+**Menú rápido y shaders en un archivo, en la consola (b228/b229, 23/12).** Las 21 filas se ven y la lista sigue al cursor: «Efectos de
+pantalla» (Bloom de fábrica), profundidad de campo, desenfoque radial, calcomanías, refracción y ondas del agua, AA de transparencias.
+Falta comprobar que un cambio se guarde. Con el paquete de shaders el host está listo a los 44,7 s (b223, sin él, 52,4; la primera vez,
+que lo arma, 59,1), una corrida cada uno. Ruta nueva para los tirones: `switch/scripts/rutas/celdas.txt` (188, volando a velocidad 300,
+40 s al norte y 40 s al oeste); base b229: 21,58 y 19,56 FPS, 6 y 23 cuadros de más de 100 ms.
