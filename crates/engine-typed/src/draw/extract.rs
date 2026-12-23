@@ -97,6 +97,22 @@ const MAX_CACHED_TEMPLATES: usize = if cfg!(target_os = "horizon") {
     32_768
 };
 
+/// Switch (b231): the shader and alpha property fields a template is checked against, as the
+/// statistics name them.
+const PROPERTY_FIELDS: [&str; 11] = [
+    "objeto",
+    "flags +20",
+    "flags +24",
+    "alfa +28",
+    "desvanecido +2c",
+    "+30",
+    "distancia +34",
+    "texturas",
+    "pasada 230",
+    "flags de alfa",
+    "prueba de alfa",
+];
+
 /// Fast FxHash-style word-wise hasher for integer draw keys.
 #[derive(Default)]
 struct FastHash(u64);
@@ -271,8 +287,10 @@ struct ExtractState {
     frame_items: u64,
     check_count: u64,
     stats_by_vtable: FastMap<u32, ShaderStat>,
-    bail_by_pair: FastMap<(u32, u32), u64>,
+    bail_by_pair: FastMap<(u32, u32, &'static str), u64>,
     miss_reasons: [u64; 6], // 0=first, 1=destroy_gen, 2=hdr, 3=light, 4=prop, 5=data/buf
+    /// Switch (b231): which of [`PROPERTY_FIELDS`] differed in the captures counted as `prop`.
+    property_changes: [u64; PROPERTY_FIELDS.len()],
 }
 
 impl Default for ExtractState {
@@ -303,6 +321,7 @@ impl Default for ExtractState {
             stats_by_vtable: FastMap::default(),
             bail_by_pair: FastMap::default(),
             miss_reasons: [0; 6],
+            property_changes: [0; PROPERTY_FIELDS.len()],
         }
     }
 }
@@ -598,24 +617,34 @@ pub fn end_world(e: &mut Engine) {
                 .map(|(&vt, v)| (vt, v.draws, v.hits, v.misses, v.bailouts, v.ns))
                 .collect();
             rows.sort_by_key(|a| std::cmp::Reverse(a.5));
-            let mut pairs: Vec<((u32, u32), u64)> =
+            let mut pairs: Vec<((u32, u32, &'static str), u64)> =
                 st.bail_by_pair.iter().map(|(&k, &v)| (k, v)).collect();
             pairs.sort_by_key(|a| std::cmp::Reverse(a.1));
-            pairs.truncate(10);
+            pairs.truncate(16);
             let miss = st.miss_reasons;
+            let changes = st.property_changes;
+            st.property_changes = [0; PROPERTY_FIELDS.len()];
             st.stats_by_vtable.clear();
             st.bail_by_pair.clear();
             st.miss_reasons = [0; 6];
             let counts = [st.batches, st.sent, st.forgotten, st.missing];
             (st.batches, st.sent, st.forgotten, st.missing) = (0, 0, 0, 0);
-            Some((st.frame_count, st.cache.len(), rows, pairs, miss, counts))
+            Some((
+                st.frame_count,
+                st.cache.len(),
+                rows,
+                pairs,
+                miss,
+                changes,
+                counts,
+            ))
         } else {
             None
         };
         (items, report)
     });
     let _ = frame_items;
-    if let Some((frames, cached, rows, pairs, miss, counts)) = report {
+    if let Some((frames, cached, rows, pairs, miss, changes, counts)) = report {
         use std::fmt::Write;
         let [batches, sent, forgotten, missing] = counts;
         let per = |n: u64| n as f64 / 300.0;
@@ -623,6 +652,9 @@ pub fn end_world(e: &mut Engine) {
             "[escena] cuadro {frames}: {:.1} dibujos por plantilla en {:.1} tandas por cuadro; plantillas {cached}; olvidadas {forgotten}, faltantes {missing}; capturas por: nuevo {} hdr {} luz {} propiedad {} malla {}",
             per(sent), per(batches), miss[0], miss[2], miss[3], miss[4], miss[5]
         );
+        for (field, count) in PROPERTY_FIELDS.iter().zip(changes).filter(|(_, n)| *n > 0) {
+            let _ = write!(t, "\n  propiedad {field}: {:.1} por cuadro", per(count));
+        }
         for (vt, draws, hits, misses, bailouts, ns) in rows {
             let _ = write!(
                 t,
@@ -630,10 +662,10 @@ pub fn end_world(e: &mut Engine) {
                 per(draws), per(hits), per(misses), per(bailouts), ns as f64 / 300.0e6
             );
         }
-        for ((vt, pt), cnt) in pairs {
+        for ((vt, pt, why), cnt) in pairs {
             let _ = write!(
                 t,
-                "\n  de siempre vt={vt:08x} pasada={pt:#05x}: {:.1}",
+                "\n  de siempre vt={vt:08x} pasada={pt:#05x} por {why}: {:.1}",
                 per(cnt)
             );
         }
@@ -776,7 +808,8 @@ where
 
     enum Probe {
         Inactive,
-        Ineligible,
+        /// The plain path, and why (for the statistics).
+        Ineligible(&'static str),
         Unpacked,
         Pushed,
         Check(Box<ExtractedScene>),
@@ -823,10 +856,10 @@ where
             pass_type,
             0x102 | 0xca | 0xd1 | 4 | 5 | 0x250 | 0x251 | 0x2f6
         ) {
-            return Probe::Ineligible;
+            return Probe::Ineligible("tipo de pasada");
         }
         if pass_type == 0x230 && !st.globals.pass_230_steady {
-            return Probe::Ineligible;
+            return Probe::Ineligible("pasada 230");
         }
 
         // Single page-table lookup for the whole NiGeometry object (vtable, controllers, bound,
@@ -855,8 +888,11 @@ where
                     e.get(geometry, NiGeometry::m_spModelData).addr(),
                 )
             };
-        if skin != 0 || controllers != 0 {
-            return Probe::Ineligible;
+        if skin != 0 {
+            return Probe::Ineligible("piel");
+        }
+        if controllers != 0 {
+            return Probe::Ineligible("controlador");
         }
         let vt_ok = match st.eligible_vtables.get(&(vtable, geom_vtable)).copied() {
             Some(ok) => ok,
@@ -867,7 +903,7 @@ where
             }
         };
         if !vt_ok {
-            return Probe::Ineligible;
+            return Probe::Ineligible("shader");
         }
         if data_addr == 0 {
             return Probe::Unpacked;
@@ -1044,7 +1080,7 @@ where
         let frame = st.frame_count;
         if let Some(&(count, until)) = st.unstable.get(&key) {
             if count == u64::MAX && until > frame {
-                return Probe::Ineligible;
+                return Probe::Ineligible("luz inestable");
             }
         }
         let miss_reason = match st.cache.get(&key) {
@@ -1129,6 +1165,25 @@ where
         if let Some(reason) = miss_reason {
             if stats_on() {
                 st.miss_reasons[reason] += 1;
+                let changed = match st.cache.get(&key) {
+                    Some(c) if reason == 4 => [
+                        c.shader_prop != shader_prop,
+                        c.prop_flags != prop_flags,
+                        c.prop_flags2 != prop_flags2,
+                        c.alpha_bits != alpha_bits,
+                        c.fade_bits != fade_bits,
+                        c.prop_word_30 != prop_word_30,
+                        c.prop_dist_34 != prop_dist_34,
+                        c.tex_sig != tex_sig,
+                        c.extra_sig != extra_sig,
+                        c.alpha_prop_flags != alpha_prop_flags,
+                        c.alpha_test_ref != alpha_test_ref,
+                    ],
+                    _ => [false; PROPERTY_FIELDS.len()],
+                };
+                for (count, changed) in st.property_changes.iter_mut().zip(changed) {
+                    *count += u64::from(changed);
+                }
             }
         }
         if miss_reason == Some(3) {
@@ -1142,7 +1197,7 @@ where
             entry.0 += 1;
             if entry.0 >= 3 {
                 *entry = (u64::MAX, frame + 300);
-                return Probe::Ineligible;
+                return Probe::Ineligible("luz inestable");
             }
         }
         Probe::Cold {
@@ -1173,14 +1228,14 @@ where
 
     match probe {
         Probe::Inactive => false,
-        Probe::Ineligible => {
+        Probe::Ineligible(why) => {
             flush(e);
             if let Some(start) = t0 {
                 surveyed(e, (geom_addr, pass_type), run_reference);
                 STATE.with(|s| {
                     *s.borrow_mut()
                         .bail_by_pair
-                        .entry((vtable, pass_type))
+                        .entry((vtable, pass_type, why))
                         .or_insert(0) += 1;
                 });
                 record_stat(
@@ -1201,7 +1256,7 @@ where
                 STATE.with(|s| {
                     *s.borrow_mut()
                         .bail_by_pair
-                        .entry((vtable, 0xffff_0000 | pass_type))
+                        .entry((vtable, pass_type, "malla sin empaquetar"))
                         .or_insert(0) += 1;
                 });
                 record_stat(

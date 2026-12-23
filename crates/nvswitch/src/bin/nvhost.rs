@@ -238,7 +238,7 @@ fn soltar_reserva() {
 /// El bloque de `scripts/patch.py` con el que se compiló: `log.txt` dice cuál corre, para no
 /// mirar la corrida de un build viejo creyendo que es la última.
 #[cfg(target_os = "horizon")]
-const PARCHE: u32 = 230;
+const PARCHE: u32 = 231;
 
 /// Bloque 73: la memoria de transferencia de nvdrv (`__nx_nv_transfermem_size`, weak en libnx con
 /// 8 MiB). nvservices guarda ahí lo de cada handle de nvmap, y deko3d hace un `DkMemBlock` por
@@ -2134,6 +2134,22 @@ fn main() {
                 "[nvhost] bloque 140: consola «{c}» programada a los {:.1} s (pedida a los {s} s, frame {frames})",
                 engine_core::reloj_de_arranque()
             ));
+        }
+        // b231: las opciones del menú rápido que el juego toma en vivo, en su hilo principal.
+        #[cfg(target_os = "horizon")]
+        {
+            use d3d9_wgpu::frame_rate::panel::Live;
+            for cambio in d3d9_wgpu::frame_rate::panel::take_live() {
+                let (nombre, valor) = match cambio {
+                    Live::Float(n, v) => (n, v.to_bits()),
+                    Live::Int(n, v) => (n, v as u32),
+                    Live::Bool(n, v) => (n, u32::from(v)),
+                };
+                host::programar_ajuste(host::Ajuste { nombre, valor });
+            }
+            for (nombre, ok) in host::ajustes_hechos() {
+                log(&format!("[nvhost] bloque 231: {nombre} {}", if ok { "aplicada en vivo" } else { "sin aplicar: no está donde se esperaba" }));
+            }
         }
         // Bloque 154: lo que pidió la pestaña Debug del panel, a la misma cola (hilo principal del juego).
         #[cfg(target_os = "horizon")]

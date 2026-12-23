@@ -936,10 +936,12 @@ pub mod panel {
         WaterRefractions,
         WaterDisplacement,
         TransparencyMultisample,
+        /// b231: las opciones de INI medidas para el hilo principal.
+        AnimationTasks,
     }
 
     /// Cuántas filas tiene la pestaña de gráficos.
-    const ROW_COUNT: usize = 21;
+    const ROW_COUNT: usize = 22;
     /// Cuántas filas se ven a la vez: la lista se corre con el cursor.
     const VISIBLE_ROWS: usize = 13;
 
@@ -965,6 +967,7 @@ pub mod panel {
         Row::WaterRefractions,
         Row::WaterDisplacement,
         Row::TransparencyMultisample,
+        Row::AnimationTasks,
     ];
 
     /// Los valores de cada fila, como se ven. Sin acentos: la fuente del overlay es ASCII.
@@ -982,7 +985,8 @@ pub mod panel {
     const AMBIENT: [&str; 4] = ["OFF", "0.5", "0.7", "1.0"];
     const SHADOWS: [&str; 3] = ["OFF", "Solo entorno", "Entorno + Personajes"];
     /// Bloque 27: `Switch` son las de `FalloutPrefs-switch.ini` (LOD 2,5 / 2,5 / 3,0, pasto 0).
-    const DISTANCES: [&str; 4] = ["Cerca", "Media", "Alta", "Switch"];
+    /// b231: de menor a mayor (antes «Cerca» mostraba más lejos que «Switch»).
+    const DISTANCES: [&str; 5] = ["Muy cerca", "Switch", "Cerca", "Media", "Alta"];
     /// Las dos opciones de hilos del launcher de nv-rs (`[nv-rs Threads]`): el índice 0 es el de
     /// fábrica en los dos (hilos en paralelo, `bSteppedThreads=0`; hilo de render propio,
     /// `bRenderThread=1`).
@@ -995,10 +999,10 @@ pub mod panel {
     const DECAL_VALUES: [u32; 4] = [0, 2, 10, 50];
 
     /// La resolución de cada valor, en píxeles.
-    const LOD_ACTORS: [&str; 4] = ["6.0", "9.0", "15.0", "2.5"];
-    const LOD_OBJECTS: [&str; 4] = ["4.0", "6.0", "10.0", "2.5"];
-    const LOD_ITEMS: [&str; 4] = ["4.0", "6.0", "10.0", "3.0"];
-    const GRASS_FADE: [&str; 4] = ["3000", "5000", "7000", "0.0000"];
+    const LOD_ACTORS: [&str; 5] = ["1.5", "2.5", "6.0", "9.0", "15.0"];
+    const LOD_OBJECTS: [&str; 5] = ["1.5", "2.5", "4.0", "6.0", "10.0"];
+    const LOD_ITEMS: [&str; 5] = ["3.0", "3.0", "4.0", "6.0", "10.0"];
+    const GRASS_FADE: [&str; 5] = ["0.0000", "0.0000", "3000", "5000", "7000"];
     const SIZES: [(u32, u32); 5] = [(1280, 720), (960, 544), (1600, 900), (1920, 1080), (640, 480)];
 
     fn values(row: Row) -> &'static [&'static str] {
@@ -1023,6 +1027,7 @@ pub mod panel {
             Row::DepthOfField
             | Row::WaterRefractions
             | Row::WaterDisplacement
+            | Row::AnimationTasks
             | Row::TransparencyMultisample => &ONOFF,
         }
     }
@@ -1050,6 +1055,7 @@ pub mod panel {
             Row::WaterRefractions => "Refraccion del agua",
             Row::WaterDisplacement => "Ondas del agua",
             Row::TransparencyMultisample => "AA de transparencias",
+            Row::AnimationTasks => "Animaciones en tareas",
         }
     }
 
@@ -1066,13 +1072,11 @@ pub mod panel {
                 | Row::Multisample
                 | Row::Anisotropy
                 | Row::Water
-                | Row::Distances
                 | Row::GameThreads
                 | Row::DrawingThread
                 | Row::ScreenEffects
                 | Row::DepthOfField
                 | Row::RadialBlur
-                | Row::Decals
                 | Row::WaterRefractions
                 | Row::WaterDisplacement
                 | Row::TransparencyMultisample
@@ -1813,6 +1817,90 @@ Matar enemigos cercanos | killall
         ENV_ROWS.fetch_or(1 << row as usize, Ordering::Relaxed);
     }
 
+    /// b231: una opción del juego que hace efecto sin reiniciar: su nombre en el motor y el valor.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub enum Live {
+        Float(&'static str, f32),
+        Int(&'static str, i32),
+        Bool(&'static str, bool),
+    }
+
+    static LIVE: Mutex<Vec<Live>> = Mutex::new(Vec::new());
+
+    /// Lo guardado desde la última llamada que el juego puede tomar en vivo (`nvhost` lo aplica en su hilo).
+    pub fn take_live() -> Vec<Live> {
+        std::mem::take(&mut *LIVE.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// Las filas cambiadas que el motor vuelve a leer mientras se juega. Las demás esperan al reinicio.
+    fn live_changes(chosen: &Chosen) -> Vec<Live> {
+        let v = &chosen.values;
+        let changed = |row: Row| chosen.dirty[row as usize];
+        let float = |list: &[&str], i: usize| list[i].parse::<f32>().unwrap_or(0.0);
+        let mut out = Vec::new();
+        if changed(Row::Distances) {
+            out.push(Live::Float("fLODFadeOutMultActors:LOD", float(&LOD_ACTORS, v[11])));
+            out.push(Live::Float("fLODFadeOutMultObjects:LOD", float(&LOD_OBJECTS, v[11])));
+            out.push(Live::Float("fLODFadeOutMultItems:LOD", float(&LOD_ITEMS, v[11])));
+        }
+        if changed(Row::Decals) {
+            out.push(Live::Int("iMaxDecalsPerFrame:Display", DECAL_VALUES[v[17]] as i32));
+        }
+        if changed(Row::AnimationTasks) {
+            out.push(Live::Bool("bTaskletActorSceneGraphUpdates:General", v[21] == 1));
+        }
+        out
+    }
+
+    #[cfg(test)]
+    mod live_tests {
+        use super::*;
+
+        fn chosen(cambios: &[(Row, usize)]) -> Chosen {
+            let mut c = Chosen {
+                values: [0; ROW_COUNT],
+                row: 0,
+                dirty: [false; ROW_COUNT],
+                custom: std::array::from_fn(|_| None),
+                limit: 0,
+            };
+            for &(row, value) in cambios {
+                c.values[row as usize] = value;
+                c.dirty[row as usize] = true;
+            }
+            c
+        }
+
+        #[test]
+        fn rows_are_in_their_own_order() {
+            for (i, row) in ROWS.iter().enumerate() {
+                assert_eq!(*row as usize, i, "{row:?}");
+            }
+        }
+
+        #[test]
+        fn only_changed_rows_go_live() {
+            assert!(live_changes(&chosen(&[])).is_empty());
+            assert_eq!(live_changes(&chosen(&[(Row::Resolution, 1)])), []);
+            assert_eq!(
+                live_changes(&chosen(&[(Row::AnimationTasks, 1), (Row::Resolution, 1)])),
+                [Live::Bool("bTaskletActorSceneGraphUpdates:General", true)]
+            );
+        }
+
+        #[test]
+        fn distances_grow_and_what_goes_live_needs_no_restart() {
+            for list in [&LOD_ACTORS, &LOD_OBJECTS, &LOD_ITEMS] {
+                let v: Vec<f32> = list.iter().map(|x| x.parse().unwrap()).collect();
+                assert!(v.windows(2).all(|w| w[0] <= w[1]), "{v:?}");
+            }
+            assert_eq!(live_changes(&chosen(&[(Row::Distances, 0)]))[1], Live::Float("fLODFadeOutMultObjects:LOD", 1.5));
+            for row in ROWS {
+                assert!(live_changes(&chosen(&[(row, 0)])).is_empty() || !restarts(row), "{row:?}");
+            }
+        }
+    }
+
     fn apply(chosen: &Chosen, row: Row) {
         let changed = |r: Row| row == Row::Profile || row == r;
         if changed(Row::FpsCounter) {
@@ -1838,6 +1926,9 @@ Matar enemigos cercanos | killall
     /// y `FalloutPrefs.ini` (lo que lee el juego).
     fn save(chosen: &Chosen) -> Result<(), String> {
         let made = save_rows(chosen);
+        if made.is_ok() {
+            LIVE.lock().unwrap_or_else(|e| e.into_inner()).extend(live_changes(chosen));
+        }
         *SAID.lock().unwrap_or_else(|e| e.into_inner()) = Some(match &made {
             Ok(()) => "Cambios guardados".into(),
             Err(e) => format!("No se guardo todo: {e}"),
@@ -1920,6 +2011,10 @@ Matar enemigos cercanos | killall
             save_prefs = true;
             prefs = set(&prefs, section, key, value);
             fallout = set(&fallout, section, key, value);
+        }
+        // b231: el juego sólo lee ésta de Fallout.ini.
+        if chosen.dirty[Row::AnimationTasks as usize] {
+            fallout = set(&fallout, "General", "bTaskletActorSceneGraphUpdates", ["0", "1"][v[21]]);
         }
         if save_settings {
             write(&settings_path(), &settings)?;
@@ -2080,6 +2175,11 @@ Matar enemigos cercanos | killall
             if raw.as_ref().and_then(|s| s.parse::<u32>().ok()) != Some(options[values[index]]) {
                 custom[index] = Some(raw.map_or_else(|| "Sin definir".into(), |v| format!("INI {v}")));
             }
+        }
+        match get(&fallout, "General", "bTaskletActorSceneGraphUpdates").as_deref() {
+            Some("0") => values[21] = 0,
+            Some("1") => values[21] = 1,
+            raw => custom[21] = Some(raw.map_or_else(|| "Sin definir".into(), |v| format!("INI {v}"))),
         }
         Chosen {
             values,

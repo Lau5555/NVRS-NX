@@ -687,7 +687,69 @@ pub fn lineas_de_consola_hechas() -> Vec<(String, bool)> {
     std::mem::take(&mut *CONSOLA_HECHOS.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
 }
 
+/// b231: una opción del INI cambiada en vivo: el nombre que el motor le da y el valor en 32 bits (un `bool` ocupa un byte).
+#[derive(Clone, Copy, Debug)]
+pub struct Ajuste {
+    pub nombre: &'static str,
+    pub valor: u32,
+}
+
+static AJUSTES_PENDIENTES: std::sync::Mutex<Vec<Ajuste>> = std::sync::Mutex::new(Vec::new());
+static AJUSTES_HECHOS: std::sync::Mutex<Vec<(&'static str, bool)>> = std::sync::Mutex::new(Vec::new());
+
+/// Dónde vive cada opción que se puede cambiar en vivo (el objeto `Setting`: valor en +4, nombre en +8).
+const AJUSTES: [(&str, u32); 5] = [
+    ("fLODFadeOutMultItems:LOD", 0x011c_3d0c),
+    ("fLODFadeOutMultActors:LOD", 0x011c_3ec0),
+    ("fLODFadeOutMultObjects:LOD", 0x011c_3d78),
+    ("iMaxDecalsPerFrame:Display", 0x011c_5890),
+    ("bTaskletActorSceneGraphUpdates:General", 0x011f_1260),
+];
+
+/// Programa `ajuste` para el hilo principal del juego, como [`programar_linea_de_consola`].
+pub fn programar_ajuste(ajuste: Ajuste) {
+    let _ = nvse::tick::GANCHO_HOST.set(correr_pendientes);
+    AJUSTES_PENDIENTES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(ajuste);
+}
+
+/// Las aplicadas desde la última llamada (nombre, si se pudo).
+pub fn ajustes_hechos() -> Vec<(&'static str, bool)> {
+    std::mem::take(&mut *AJUSTES_HECHOS.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+}
+
+/// Escribe el valor sólo si en esa dirección está la opción de ese nombre.
+fn aplicar_ajuste(engine: &mut Engine, ajuste: Ajuste) -> bool {
+    let Some(&(_, dir)) = AJUSTES.iter().find(|(nombre, _)| *nombre == ajuste.nombre) else {
+        return false;
+    };
+    let nombre = engine.mem.u32(dir + 8);
+    if nombre == 0 || !engine.mem.cstr(nombre).eq_ignore_ascii_case(ajuste.nombre.as_bytes()) {
+        return false;
+    }
+    if ajuste.nombre.starts_with('b') {
+        engine.mem.set_u8(dir + 4, u8::from(ajuste.valor != 0));
+    } else {
+        engine.mem.set_u32(dir + 4, ajuste.valor);
+    }
+    true
+}
+
+fn correr_ajustes(engine: &mut Engine) {
+    let lote = std::mem::take(&mut *AJUSTES_PENDIENTES.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+    let mut distancias = false;
+    for ajuste in lote {
+        let ok = aplicar_ajuste(engine, ajuste);
+        distancias |= ok && ajuste.nombre.starts_with("fLODFadeOutMult");
+        AJUSTES_HECHOS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((ajuste.nombre, ok));
+    }
+    if distancias {
+        // `004506b0`: la tabla de distancias que el juego usa, desde las tres opciones (la misma tabla que su menú).
+        engine.call(0x0045_06b0, &engine_core::args![]);
+    }
+}
+
 fn correr_pendientes(engine: &mut Engine) {
+    correr_ajustes(engine);
     let lote = {
         let mut p = CONSOLA_PENDIENTES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if p.is_empty() {
