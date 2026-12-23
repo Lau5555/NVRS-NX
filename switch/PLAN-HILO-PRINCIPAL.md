@@ -2645,3 +2645,19 @@ normal tampoco los calcula ahí; sube lo que dejó el dibujo anterior.
 La b239 sigue los tres primeros sin volver a capturar (`draw/moved.rs`, `bound_vs_reg`, `DYN_WORLD_3_ROWS`) y suma
 los otros a la firma. `NVSW_PLANTILLA_SIGUE=0` la deja como antes. Falta medirla: hasta entonces los FPS de la b234 y
 la b235 en el casino son provisorios. Con `[escena]`, `objetos movidos` cuenta los dibujos que rehacen sus luces.
+
+## b238 afuera, traba al arrancar y Skyrim otra vez (23/12, noche)
+
+**b238, ruta de celdas** (`~/fnv/medidas/claude-b238-camino-1954`, norte / oeste): apagado 26,49 / 26,90; `NVSW_CAMINO_FONDO=1`
+27,20 / 27,50; apagado 26,77 / 26,63. Falta la cuarta pasada. b229 daba 23,5–24,5 en la misma ruta. Los pedidos salen «de fondo» y el tramo
+oeste tuvo 2 cuadros de más de 100 ms en vez de 4; el peor sigue en ~256 ms. Una sola pasada encendida: falta repetir.
+
+**Traba al arrancar.** 2 de 5 arranques de la b238 quedaron en negro sin presentar un cuadro (`claude-b238-camino-1937`, copia en
+`traba-arranque-b238-1938`, y la pasada 4 de `…-1954`). `start.txt` termina en «8o.2 hilo de main creado» y se crean 4 hilos después de armar el
+mando, contra 8 o 9 en los arranques buenos: es antes de abrir deko3d. No es nueva: `perfil_host` anota lo mismo en una corrida de b200, así
+que no la trajeron b236 ni b238. Causa sin encontrar. `ruta.py` corta a los 120 s sin cuadros. El «PÁNICO» del principio del registro es
+la prueba de desenrollado y sale siempre.
+
+**Skyrim** (portátil, 1020/384 MHz, exterior de noche sin gente, `~/fnv/medidas/skyrim-1223`, 16 lecturas quieto y 16 girando la cámara): 30,0 FPS en
+31 de 32 lecturas (29,7 la otra). Núcleos 0/1/2, con el sistema incluido: 45/41/41 % quieto y hasta 58/52/52 % girando, o sea ~42 y ~54 ms de CPU por
+cuadro. Se reparten casi igual: ningún hilo queda solo con el cuadro. GPU 43–88 %.
