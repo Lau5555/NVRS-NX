@@ -119,7 +119,10 @@ jobs:
           mkdir -p ~/cargo-registry
           (while sleep 60; do echo "[memoria] $(date -u +%T) $(free -m | awk 'NR==2{printf "usada %s libre %s ", $3, $7} NR==3{printf "swap %s", $3}')"; done) &
           COMMAND="cargo build --release -j $JOBS -Z build-std=core,alloc,std,panic_unwind -Z json-target-spec --target /src/nv-rs/aarch64-nintendo-horizon.json -p nvswitch --bin nvhost"
-          docker run --rm \
+          # 23/12: engine-typed llega a 32 GB (RAM y swap) en una máquina de 16, y el agente de GitHub quedaba
+          # sin memoria («lost communication»: 11 de 14 fallas revisadas). Con el tope, lo que va a swap es la
+          # compilación y el agente conserva unos 3 GB. No cambia lo que se compila.
+          docker run --rm --memory=13g --memory-swap=40g \
             -e RUSTUP_TOOLCHAIN=nightly -e CARGO_TARGET_DIR=/src/nv-rs/target \
             -e CARGO_PROFILE_RELEASE_DEBUG=line-tables-only -e COMMAND="$COMMAND" \
             -e BEVY_HORIZON_UAM_LIB=/src/deko3d/lib \
