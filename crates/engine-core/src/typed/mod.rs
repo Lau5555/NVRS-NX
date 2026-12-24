@@ -370,12 +370,13 @@ impl State {
         }
     }
 
-    /// Whether `addr` is a member of a family that may go direct on this engine: registering over
-    /// it would send the whole family by address ([`State::replaced`]).
+    /// Whether registering over `addr` would send its whole family by address ([`State::replaced`]): a member of a
+    /// family with moved fields. (Switch, b255: since block 32 a member of any other family takes only its own
+    /// address out, so a parallel walk may stand in for one and put it back.)
     pub(crate) fn would_disable_family(&self, addr: u32) -> bool {
         self.members
             .get(&addr)
-            .is_some_and(|&bit| self.allowed & bit != 0)
+            .is_some_and(|&bit| self.allowed & bit & (self.dual | self.moved | self.freed) != 0)
     }
 
     /// Something was registered over `addr`. A member's family then goes by address for the rest

@@ -348,7 +348,8 @@ static MODE: AtomicU8 = AtomicU8::new(0);
 /// recorded run and the tests step their threads, and keep the serial walk).
 static AUTO: AtomicBool = AtomicBool::new(false);
 static HELPERS: AtomicUsize = AtomicUsize::new(3);
-static MIN_CHILDREN: AtomicU32 = AtomicU32::new(16);
+static MIN_CHILDREN: AtomicU32 =
+    AtomicU32::new(if cfg!(target_os = "horizon") { 32 } else { 16 });
 /// `NV_PAR_RENDER=recheck`: the check mode's control. Its first walk is one walker's walk of all
 /// the children too (one task, the nodes below not made tasks), so it compares the serial walk
 /// with the check's serial re-walk at the same two moments: what the scene changing between the
@@ -462,7 +463,13 @@ fn read_switch() -> u8 {
 /// helpers -1.29 ms a frame (+9.3%) and one -0.47 ms (+3.2%); pinned to 4, one helper +0.16 ms
 /// (-1.0%), and +0.33 ms (-4.2%) in the view of the sky. The game keeps main, the render thread,
 /// its AI threads and loaders busy, so a helper needs a processor of its own to pay.
+///
+/// Switch (b255): two on the console, where main walks its share too since the logging functions no longer turn a
+/// family off (`caller_swap`); `NV_PAR_RENDER=0` keeps the serial walk.
 fn default_helpers(logical: usize) -> usize {
+    if cfg!(target_os = "horizon") {
+        return 2;
+    }
     if logical >= 8 {
         3
     } else {

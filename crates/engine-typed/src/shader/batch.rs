@@ -446,6 +446,8 @@ pub fn render_pass(
     second: u32,
     third: u32,
 ) {
+    // Switch (b255): hasta dónde va el dibujo, para el hilo que lee por adelantado.
+    engine_core::adelanto::una_pasada();
     if u32::from(e.get(pass, RenderPass::usPassEnum)) != pass_type {
         return;
     }
