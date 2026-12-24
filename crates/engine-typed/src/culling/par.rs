@@ -67,7 +67,7 @@ use std::cell::RefCell;
 use std::sync::atomic::{
     AtomicBool, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering, Ordering::Relaxed,
 };
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Instant;
 
 /// The process's `Process` and `AppendVirtual` slots and the typed functions a split needs there.
@@ -123,6 +123,9 @@ struct Queue {
 /// What the walkers of one split share.
 struct Split {
     queue: Mutex<Queue>,
+    /// Rung, with `queue` held, when tasks are added, when the last task is walked and when a walker
+    /// stops: what a walker with nothing to take, and main in [`Split::wait`], sleep on.
+    bell: Condvar,
     /// Unclaimed tasks remaining in `queue.tasks[queue.next..]`.
     pending: AtomicUsize,
     /// Tasks currently being walked (they may still add nested tasks).
@@ -149,6 +152,7 @@ impl Split {
     fn new(nested: bool, check: bool, timed: bool) -> Arc<Split> {
         Arc::new(Split {
             queue: Mutex::new(Queue::default()),
+            bell: Condvar::new(),
             pending: AtomicUsize::new(0),
             walking: AtomicUsize::new(0),
             stopped: AtomicBool::new(false),
@@ -185,8 +189,29 @@ impl Split {
         let added = queue.tasks.len() - first;
         if added > 0 {
             self.pending.fetch_add(added, Ordering::Release);
+            self.bell.notify_all();
         }
         (first, added)
+    }
+
+    /// Sleeps until `ready` holds, looked at with the queue held. The state it reads changes with the
+    /// queue held or is followed by [`Split::ring`], so no change is missed. On the Switch's three
+    /// cores a walker that spun here kept the draw, AI and sound threads off theirs.
+    fn sleep_until(&self, ready: impl Fn(&Split, &Queue) -> bool) {
+        let mut queue = self.queue();
+        while !ready(self, &queue) {
+            queue = self
+                .bell
+                .wait(queue)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+    }
+
+    /// Wakes the sleepers after a change made without the queue. Taking the queue first puts the
+    /// change either before a sleeper's look or after it is asleep.
+    fn ring(&self) {
+        drop(self.queue());
+        self.bell.notify_all();
     }
 
     /// A walker's loop: takes tasks and walks them with its process copy at `local` until none is
@@ -200,18 +225,21 @@ impl Split {
         }
         SPLIT.with(|s| *s.borrow_mut() = Some(Arc::clone(self)));
         let _current = Current;
-        // Held while a task is walked: lock-free completion decrement, and sets `stopped` on unwind.
+        // Held while a task is walked: counts it done, and sets `stopped` on unwind.
         struct Walking<'a>(&'a Split, bool);
         impl Drop for Walking<'_> {
             fn drop(&mut self) {
                 if !self.1 {
                     self.0.stopped.store(true, Ordering::Release);
                 }
-                self.0.walking.fetch_sub(1, Ordering::Release);
+                let last = self.0.walking.fetch_sub(1, Ordering::AcqRel) == 1;
+                // With tasks left to take nobody sleeps for the end: whoever takes the last rings.
+                if !self.1 || (last && self.0.pending.load(Ordering::Acquire) == 0) {
+                    self.0.ring();
+                }
             }
         }
         let mut done: Vec<(usize, Vec<Entry>)> = Vec::with_capacity(32);
-        let mut idle = 0u32;
         let mut first = true;
         loop {
             if self.stopped.load(Ordering::Acquire) {
@@ -220,12 +248,11 @@ impl Split {
             if self.pending.load(Ordering::Acquire) == 0
                 && self.walking.load(Ordering::Acquire) != 0
             {
-                idle += 1;
-                if idle % 64 == 0 {
-                    std::thread::yield_now();
-                } else {
-                    std::hint::spin_loop();
-                }
+                self.sleep_until(|s, _| {
+                    s.stopped.load(Ordering::Acquire)
+                        || s.pending.load(Ordering::Acquire) != 0
+                        || s.walking.load(Ordering::Acquire) == 0
+                });
                 continue;
             }
             let taken = {
@@ -246,16 +273,14 @@ impl Split {
                 }
             };
             let Some((k, task)) = taken else {
-                // Tasks being walked may add tasks: look again shortly.
-                idle += 1;
-                if idle % 64 == 0 {
-                    std::thread::yield_now();
-                } else {
-                    std::hint::spin_loop();
-                }
+                // Tasks being walked may add tasks.
+                self.sleep_until(|s, _| {
+                    s.stopped.load(Ordering::Acquire)
+                        || s.pending.load(Ordering::Acquire) != 0
+                        || s.walking.load(Ordering::Acquire) == 0
+                });
                 continue;
             };
-            idle = 0;
             if first && self.timed && number != 0 {
                 self.joined.fetch_add(1, Relaxed);
                 self.wake_ns
@@ -301,23 +326,10 @@ impl Split {
     /// (or a walker stopped). `fork_join_first` takes the end of the caller's part for the end of
     /// the work.
     fn wait(&self) {
-        loop {
-            if self.stopped.load(Ordering::Acquire) {
-                return;
-            }
-            if self.pending.load(Ordering::Acquire) == 0
-                && self.walking.load(Ordering::Acquire) == 0
-            {
-                let queue = self.queue();
-                if self.stopped.load(Ordering::Acquire)
-                    || (queue.next >= queue.tasks.len()
-                        && self.walking.load(Ordering::Acquire) == 0)
-                {
-                    return;
-                }
-            }
-            std::thread::yield_now();
-        }
+        self.sleep_until(|s, queue| {
+            s.stopped.load(Ordering::Acquire)
+                || (queue.next >= queue.tasks.len() && s.walking.load(Ordering::Acquire) == 0)
+        });
     }
 
     /// The tasks' logs, by task number, once every walker is done.

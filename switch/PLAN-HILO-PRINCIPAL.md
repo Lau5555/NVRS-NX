@@ -2702,3 +2702,27 @@ alcanza para encenderlo por omisión.
 Ajuste sobre los cinco tramos: ~5 µs por dibujo con plantilla, ~80 µs por cada uno capturado de nuevo o «de siempre». En el peor tramo, 100 de 472 dibujos se
 llevan ~8 de 10 ms. Los de siempre son casi todos «luz inestable»; las capturas, por propiedad: alfa (+28), desvanecido (+2c), distancia (+34). Los
 que tienen esqueleto van por `render_skinned` y no se cuentan acá. Orden: seguir alfa y desvanecido; luces inestables; contar los esqueletos.
+
+### Los hilos de «qué se ve» duermen al esperar · b242 · Claude · 23/12
+
+`NV_PAR_RENDER=1` daba 1,0 FPS en b207. En `Split::work` y `Split::wait` (`culling/par.rs`), los
+ayudantes y el hilo principal esperaban girando con `yield_now`. El juego original espera estas
+tareas en semáforos (`mtrenderingsystem_o2_variant.cpp` de fnv_decomp): sus hilos duermen.
+
+- **b242:** las dos esperas duermen en una señal (`Split::bell`), que suena al agregar tareas, al
+  terminar la última y si un hilo se corta. El grupo de ayudantes (`real_threads.rs`) ya dormía.
+- **Probado en la PC** con la sincronización sola: 412.612 repartos, 14,4 millones de tareas
+  anidadas y 36.776 fallas provocadas, sin trabas. Falta la consola: que el giro sea la causa del
+  1,0 FPS sigue siendo una sospecha.
+- Sigue apagado si no se pide: el valor por omisión exige 8 procesadores lógicos.
+- **Por medir:** `NV_PAR_RENDER=1` con `NV_PAR_RENDER_THREADS` 1 y 2; `bMTRendering=1` otra vez,
+  ahora con las plantillas (la medición de diciembre 7 es anterior), y las dos por separado.
+
+Núcleos por omisión en el juego (hilos de hardware de la 360, dos por núcleo): dibujo 0 y 1, IA 3 y
+4, física 4, 4, 4, 5, 5, 5. La IA corre mientras se dibuja el mundo; el port ya lo hace.
+NVForever separa juego y dibujo porque es un motor nuevo sobre Bevy; su paso de física aparte está
+hecho y sin medir. No hay código suyo para traer.
+
+**b241, arranques (23/12, `claude-b241-arranque-2214`):** 13 de 13 llegan al juego. Con el sonido
+fallando 3 veces abre en el intento 4; con 8, en el 9, con el juego en marcha; si no abre nunca, el
+juego sigue mudo. Diez normales: 22,06 FPS (21,6–22,4) quieto en la partida de prueba.
