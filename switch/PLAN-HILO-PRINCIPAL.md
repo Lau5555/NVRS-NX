@@ -2726,3 +2726,20 @@ hecho y sin medir. No hay código suyo para traer.
 **b241, arranques (23/12, `claude-b241-arranque-2214`):** 13 de 13 llegan al juego. Con el sonido
 fallando 3 veces abre en el intento 4; con 8, en el 9, con el juego en marcha; si no abre nunca, el
 juego sigue mudo. Diez normales: 22,06 FPS (21,6–22,4) quieto en la partida de prueba.
+
+### Una luz que se mueve no rehace el dibujo · b243 · Claude · 23/12
+
+Desde la b239 las filas de luz se recalculan si se mueve el objeto; si se movía la luz, el dibujo se
+capturaba de nuevo y a la tercera vez en 60 cuadros quedaba 300 cuadros en el camino de siempre
+(«luz inestable», ~80 µs por dibujo contra ~5).
+
+- **b243:** el lugar y el radio de las luces puntuales salen de la firma (`place_sig`) y las filas se
+  rehacen con `moved_light_rows`. Sólo si todas las filas se siguen; si no, captura como antes.
+  `NVSW_LUZ_MUEVE=0` vuelve a lo anterior.
+- `escena.txt` dice ahora qué cambió en cada captura por luz (lista o direccional, material o niebla,
+  color sin fila, lugar sin fila, objeto movido sin fila, sol). Todavía no se sabe cuál pesa más.
+- Alfa (+28) y desvanecido (+2c) quedan para después: además de la constante cambian la mezcla
+  (`set_blend_of`), así que no alcanza con mandar una fila.
+
+**b241 contra b239 en el casino** (`claude-b241-casino-2300`, cruce / quieto): b241 20,09 / 23,83 y
+19,95 / 23,92; b239 20,62 / 23,97 y 19,29 / 23,56. Igual velocidad.
