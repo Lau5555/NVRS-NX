@@ -2301,8 +2301,8 @@ mod tests {
         assert_eq!(again, outer);
     }
 
-    /// A stop unwinding through locals leaves the stack's top lowered; the catcher's mark puts
-    /// it back, so the next local is where it was before the stop.
+    /// b253: the frame [`Engine::with_stack_uncleared`] gives is the one [`Engine::with_stack`] would, with the bytes
+    /// left there.
     #[test]
     fn an_uncleared_frame_is_the_same_place_with_its_old_bytes() {
         let mut e = Engine::new();
@@ -2324,6 +2324,8 @@ mod tests {
         assert_eq!(e.with_stack(0x40, |_, a| a.addr()), first);
     }
 
+    /// A stop unwinding through locals leaves the stack's top lowered; the catcher's mark puts
+    /// it back, so the next local is where it was before the stop.
     #[test]
     fn a_caught_stop_gives_its_locals_back_through_the_mark() {
         let mut e = Engine::new();
