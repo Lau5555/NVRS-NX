@@ -15,11 +15,15 @@
 //! the constants sent only by a pass's first draw (fog, time) are seen.
 
 use super::moved::LightRows;
-use crate::shader::layout::{NiDX9Renderer, NiGeometry, NiGeometryData, NiProperty, RenderPass};
+use super::skinned::{self, SkinRegisters};
+use crate::shader::layout::{
+    NiDX9Renderer, NiGeometry, NiGeometryData, NiProperty, NiSkinInstance, NiSkinPartition,
+    RenderPass,
+};
 use d3d9_stream::scene::{
     DynamicBindings, ExtractedScene, FrameSceneData, PixelConstant, SceneOp, DRAW_ALPHA,
     DRAW_DIR_LIGHT0, DRAW_HAS_TRANSFORM, DRAW_PASS_244, DRAW_PASS_FC, DRAW_STATIC_OPAQUE,
-    DYN_WORLD_3_ROWS, NONE_REG, ONLY_ALPHA, SUN_COLOR_VALID, SUN_DIR_VALID,
+    DYN_WORLD_3_ROWS, NONE_REG, ONLY_ALPHA, SUN_COLOR_VALID, SUN_DIR_VALID, VERTEX_REGISTER,
 };
 use engine_core::native_renderer::{self, BailoutReason};
 use engine_core::ptr::Ptr;
@@ -237,7 +241,12 @@ struct DrawKey {
 /// Cached validity signature for a previously captured draw template.
 #[derive(Clone, Copy)]
 struct CachedDraw {
+    /// The first of [`CachedDraw::templates`].
     template_id: u32,
+    /// Switch (b245): how many templates the draw is (a skinned one has one a partition), and where what its
+    /// skin gives goes.
+    parts: u32,
+    skin: Option<SkinRegisters>,
     /// Switch (b244): where the property's alpha went, so that a change of it goes with the draw.
     alpha_row: AlphaRow,
     model_data: u32,
@@ -278,6 +287,174 @@ struct CachedDraw {
     has_dynamic_diffuse: bool,
     sort_bucket_key: u64,
     draw_flags: u8,
+}
+
+impl CachedDraw {
+    fn templates(&self) -> std::ops::Range<u32> {
+        self.template_id..self.template_id.saturating_add(self.parts)
+    }
+}
+
+/// Switch (b245): a skinned draw's capture under way: a template for each partition, numbered on from `first`.
+#[derive(Default)]
+struct SkinCapture {
+    first: u32,
+    /// 0: the capture is of a draw without a skin.
+    parts: u32,
+    armed: u32,
+    /// The bones' first register, the camera's matrix seen, and something no template can follow.
+    bones: Option<u32>,
+    camera: bool,
+    lost: bool,
+    /// The Direct3D 9 objects the partitions' draws name.
+    objects: Vec<u32>,
+    sun: ([f32; 3], [f32; 3]),
+}
+
+/// Switch (b245): a skin's partitions as its draw would draw them now.
+struct SkinDraw {
+    skin: u32,
+    /// Each partition drawn and the one whose bones it takes.
+    parts: Vec<(u32, u32)>,
+    /// Of the partitions and their buffers.
+    sig: u32,
+}
+
+/// The skin's partitions, or why its draw goes the plain way.
+fn skin_draw(
+    e: &mut Engine,
+    geometry: Ptr<NiGeometry>,
+    skin: Ptr<NiSkinInstance>,
+    shader: u32,
+) -> Result<SkinDraw, &'static str> {
+    if !follows_skins() {
+        return Err("piel");
+    }
+    if e.global::<u32>(shader) == UNLIT_SHADER
+        || crate::slot_target(e, shader, SLOT_PARTITION) != SKINNED_PARTITION
+        || e.mem.u32(shader.wrapping_add(0x38)) != 0
+    {
+        return Err("piel: shader");
+    }
+    // As `render::draw::is_skinned` tells a skinned draw from a plain one.
+    let data = e.get(geometry, NiGeometry::m_spModelData);
+    let partition_data = e.get(skin, NiSkinInstance::m_spSkinPartition);
+    if data.is_null() || partition_data.is_null() || e.get(data, NiGeometryData::m_pkBuffData) != 0
+    {
+        return Err("piel: sin partes");
+    }
+    let partitions = e.get(partition_data, NiSkinPartition::m_pkPartitions);
+    let count = e.get(partition_data, NiSkinPartition::m_uiPartitions);
+    if partitions == 0
+        || count == 0
+        || count as usize > skinned::MAX_PARTS
+        || e.mem.u32(partitions.wrapping_add(PARTITION_BUFFER)) == 0
+    {
+        return Err("piel: sin partes");
+    }
+    let flags = crate::shader::batch::partition_flags(e, skin);
+    let drawn = if flags == 0 {
+        skinned::drawn(count, None)
+    } else {
+        let read = |i: u32| {
+            let at = flags.wrapping_add(4 * i);
+            (e.mem.u8(at) != 0, e.mem.u8(at.wrapping_add(1)) != 0)
+        };
+        skinned::drawn(count, Some(&read))
+    };
+    if drawn.is_empty() {
+        return Err("piel: sin partes");
+    }
+    let mut sig = mix(0xcbf2_9ce4_8422_2325u64, skin.addr());
+    let mut parts = Vec::with_capacity(drawn.len());
+    for (part, bones) in drawn {
+        let [part, bones] =
+            [part, bones].map(|i| partitions.wrapping_add(i.wrapping_mul(PARTITION_SIZE)));
+        let buffer = e.mem.u32(part.wrapping_add(PARTITION_BUFFER));
+        if buffer == 0
+            || !crate::shader::state::has_streams(e, Ptr::new(buffer))
+            || e.mem.u32(buffer.wrapping_add(0x34)) == 0
+            || e.mem.u32(buffer.wrapping_add(0x48)) != 1
+        {
+            return Err("piel: malla sin empaquetar");
+        }
+        sig = mix(mix(mix(sig, part), bones), buffer);
+        // Where in its buffers the partition is: they are shared, and packing it again may move it.
+        for at in [0x30, 0x34, 0x38] {
+            sig = mix(sig, e.mem.u32(buffer.wrapping_add(at)));
+        }
+        parts.push((part, bones));
+    }
+    #[allow(clippy::cast_possible_truncation)]
+    let sig = (sig ^ (sig >> 32)) as u32;
+    Ok(SkinDraw {
+        skin: skin.addr(),
+        parts,
+        // (0 is a geometry without a buffer.)
+        sig: sig.max(1),
+    })
+}
+
+/// What a skinned draw's template hit still needs, once out of the state's borrow.
+struct SkinHit {
+    registers: SkinRegisters,
+    template_id: u32,
+    sort_bucket_key: u64,
+    draw_flags: u8,
+    /// [`skinned::at_origin`], and the object's own place, which only the eye's rows take.
+    place: ([f32; 9], [f32; 4]),
+    own: [f32; 4],
+    bound: [f32; 4],
+    colours: LightColours,
+    moved: MovedRows,
+    check: bool,
+}
+
+impl SkinHit {
+    /// Partition `k` of `draw` as the last draw of `batch`: its template, the camera's and lights' rows as for a
+    /// plain draw, and its bones from the skin's matrices (`skin::bone_setup`'s upload).
+    fn put(
+        &self,
+        e: &Engine,
+        draw: &SkinDraw,
+        k: usize,
+        pass_type: u32,
+        batch: &mut ExtractedScene,
+    ) {
+        let (rot, pos_scale) = self.place;
+        batch.push_draw(
+            self.template_id.wrapping_add(u32::try_from(k).unwrap_or(0)),
+            self.sort_bucket_key,
+            u16::try_from(pass_type).unwrap_or(0),
+            self.draw_flags,
+            rot,
+            pos_scale,
+            self.bound,
+        );
+        self.colours.put(batch);
+        put_moved(self.moved.clone(), batch);
+        let shine = self.draw_flags & DRAW_PASS_244 != 0;
+        let eye = batch.frame.camera_eye;
+        put_moved(Some(self.registers.eye_rows(shine, eye, self.own)), batch);
+        let index = u32::try_from(batch.len().saturating_sub(1)).unwrap_or(0);
+        let (matrices, bones) = (e.mem.u32(draw.skin.wrapping_add(0x28)), draw.parts[k].1);
+        let count = u32::from(e.mem.u16(bones.wrapping_add(PARTITION_BONES)));
+        let indices = e.mem.u32(bones.wrapping_add(4));
+        batch.pixel_constants.reserve(3 * count as usize);
+        for bone in 0..count {
+            let from = u32::from(e.mem.u16(indices.wrapping_add(2 * bone)));
+            let from = matrices.wrapping_add(from * 0x30);
+            for row in 0..3 {
+                let at = from.wrapping_add(0x10 * row);
+                batch.pixel_constants.push(PixelConstant {
+                    draw: index,
+                    register: VERTEX_REGISTER
+                        | (self.registers.bones + u16::try_from(3 * bone + row).unwrap_or(0)),
+                    value: [0u32, 4, 8, 12].map(|word| e.mem.f32(at.wrapping_add(word))),
+                });
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -385,6 +562,7 @@ struct ExtractState {
     captured_lit: bool,
     captured_rows: LightRows,
     captured_alpha: AlphaRow,
+    captured_skin: SkinCapture,
     next_template_id: u32,
     last_destroy_gen: u64,
     cache: FastMap<DrawKey, CachedDraw>,
@@ -419,6 +597,8 @@ struct ExtractState {
     moves_followed: u64,
     /// Switch (b244): draws given their alpha or fade without a capture.
     alphas_followed: u64,
+    /// Switch (b245): skinned draws drawn from their partitions' templates.
+    skins_followed: u64,
 }
 
 impl Default for ExtractState {
@@ -436,6 +616,7 @@ impl Default for ExtractState {
             captured_lit: false,
             captured_rows: LightRows::default(),
             captured_alpha: AlphaRow::default(),
+            captured_skin: SkinCapture::default(),
             next_template_id: 1,
             last_destroy_gen: 0,
             cache: FastMap::default(),
@@ -458,6 +639,7 @@ impl Default for ExtractState {
             colours_followed: 0,
             moves_followed: 0,
             alphas_followed: 0,
+            skins_followed: 0,
         }
     }
 }
@@ -577,8 +759,13 @@ pub(crate) fn note_constant_upload(program_type: u32, register: u32, data: u32, 
             captured_lit: lit,
             captured_rows: light_rows,
             captured_alpha: alpha,
+            captured_skin: skin,
             ..
         } = &mut *st;
+        if data == ADDR_OBJECT_TO_CUBE && out.flags & 1 == 0 {
+            // (With a skin it is the first light's matrix from the camera: `geometry::obj_to_cube`.)
+            skin.lost = true;
+        }
         if (ADDR_AMBIENT_ROW..ADDR_AMBIENT_ROW + 0x10).contains(&data) {
             alpha.note(is_pixel, reg, data, count);
         }
@@ -641,6 +828,70 @@ pub(crate) fn note_alpha_row(plain: bool) {
     STATE.with(|s| s.borrow_mut().captured_alpha.plain = plain);
 }
 
+/// Switch (b245): `skin::bone_setup` sent the capture's bones from `register` on.
+pub(crate) fn note_bones(register: u32) {
+    STATE.with(|s| {
+        let skin = &mut s.borrow_mut().captured_skin;
+        skin.lost |= skin.bones.is_some_and(|before| before != register);
+        skin.bones = Some(register);
+    });
+}
+
+/// Switch (b245): the capture's draw is sent a value the constant map works out (its number in the exe's list). A
+/// skinned draw takes the camera's matrix so (31: view times projection, by columns) or the view's (27); the
+/// world's (19, 23) go to it too, but are the last plain draw's.
+pub(crate) fn note_predefined(id: u32, register: u32) {
+    STATE.with(|s| {
+        let mut st = s.borrow_mut();
+        if st.captured_skin.parts == 0 {
+            return;
+        }
+        let register = u16::try_from(register).unwrap_or(NONE_REG);
+        match id {
+            31 => {
+                st.captured_dyn.wvp_vs_reg = register;
+                st.captured_skin.camera = register != NONE_REG;
+            }
+            27 => st.captured_dyn.world_view_vs_reg = register,
+            19 | 23 | 33 => {}
+            _ => st.captured_skin.lost = true,
+        }
+    });
+}
+
+/// Switch (b245): a partition is about to be drawn in a capture: its template is armed. False for a capture that
+/// is not of a skin.
+pub(crate) fn capture_partition(e: &mut Engine) -> bool {
+    let armed = STATE.with(|s| {
+        let mut st = s.borrow_mut();
+        let dynamic = st.captured_dyn;
+        let skin = &mut st.captured_skin;
+        if skin.armed >= skin.parts {
+            return None;
+        }
+        skin.armed += 1;
+        Some(SceneOp::CaptureNext {
+            template_id: skin.first.wrapping_add(skin.armed - 1),
+            dynamic,
+            base_sun_diffuse: skin.sun.0,
+            base_sun_ambient: skin.sun.1,
+        })
+    });
+    if let Some(op) = &armed {
+        submit_op(e, op);
+    }
+    armed.is_some()
+}
+
+/// The partition [`capture_partition`] armed is drawn: the objects its draw named.
+pub(crate) fn partition_captured(e: &mut Engine) {
+    let mut objects = Vec::with_capacity(32);
+    native_renderer::bound(e, &mut objects);
+    STATE.with(|s| {
+        (s.borrow_mut().captured_skin.objects).append(&mut objects);
+    });
+}
+
 thread_local! {
     static STATE: RefCell<ExtractState> = RefCell::new(ExtractState::default());
 }
@@ -691,7 +942,8 @@ pub fn begin_world_first(e: &mut Engine, render_mode: u32) {
         if !missing.is_empty() {
             let gone: std::collections::HashSet<u32> = missing.into_iter().collect();
             let before = st.cache.len();
-            st.cache.retain(|_, c| !gone.contains(&c.template_id));
+            st.cache
+                .retain(|_, c| !c.templates().any(|id| gone.contains(&id)));
             st.missing += (before - st.cache.len()) as u64;
         }
         let overflow = st.cache.len() > MAX_CACHED_TEMPLATES;
@@ -743,8 +995,9 @@ fn forget_destroyed(e: &mut Engine) {
         for object in gone {
             for (key, id) in by_object.remove(&object).unwrap_or_default() {
                 if cache.get(&key).is_some_and(|c| c.template_id == id) {
-                    cache.remove(&key);
-                    retired.push(id);
+                    if let Some(c) = cache.remove(&key) {
+                        retired.extend(c.templates());
+                    }
                 }
             }
         }
@@ -809,6 +1062,7 @@ pub fn end_world(e: &mut Engine) {
                 std::mem::take(&mut st.colours_followed),
                 std::mem::take(&mut st.moves_followed),
                 std::mem::take(&mut st.alphas_followed),
+                std::mem::take(&mut st.skins_followed),
             );
             st.property_changes = [0; PROPERTY_FIELDS.len()];
             st.stats_by_vtable.clear();
@@ -843,10 +1097,11 @@ pub fn end_world(e: &mut Engine) {
         );
         let _ = write!(
             t,
-            "\n  luces seguidas: {:.1} por cuadro; objetos movidos: {:.1}; alfa seguido: {:.1}",
+            "\n  luces seguidas: {:.1} por cuadro; objetos movidos: {:.1}; alfa seguido: {:.1}; con piel: {:.1}",
             per(followed.0),
             per(followed.1),
-            per(followed.2)
+            per(followed.2),
+            per(followed.3)
         );
         for (field, count) in PROPERTY_FIELDS.iter().zip(changes).filter(|(_, n)| *n > 0) {
             let _ = write!(t, "\n  propiedad {field}: {:.1} por cuadro", per(count));
@@ -981,7 +1236,8 @@ fn set_active(on: bool) {
     STATE.with(|s| s.borrow_mut().active = on);
 }
 
-/// Attempts to handle one plain geometry pass draw via the native 64-bit SoA pipeline.
+/// Attempts to handle one plain geometry pass draw via the native 64-bit SoA pipeline (Switch, b245: or a
+/// skinned one, [`SkinDraw`]).
 ///
 /// Returns `true` when the draw was extracted (warm hit) or captured and drawn (cold miss).
 /// Returns `false` when the draw must run through the untouched reference path (after flushing
@@ -1016,6 +1272,7 @@ where
         Unpacked,
         Pushed,
         Check(Box<ExtractedScene>),
+        Skinned(Box<SkinHit>),
         NeedEndPass {
             template_id: u32,
             sort_bucket_key: u64,
@@ -1058,10 +1315,26 @@ where
         },
     }
 
+    let skin = e.get(geometry, NiGeometry::m_spSkinInstance);
+    let skinned = if skin.is_null() {
+        None
+    } else {
+        Some(skin_draw(e, geometry, skin, shader))
+    };
+
     let probe = STATE.with(|s| {
         let mut st = s.borrow_mut();
         if !st.active {
             return Probe::Inactive;
+        }
+        let skinned = match &skinned {
+            Some(Err(why)) => return Probe::Ineligible(*why),
+            Some(Ok(draw)) => Some(draw),
+            None => None,
+        };
+        // (0x230 takes the object's own place, 0x10 to 0x13 and 0x231 to 0x233 make their light rows in another way.)
+        if skinned.is_some() && matches!(pass_type, 0x10..=0x13 | 0x230..=0x233) {
+            return Probe::Ineligible("piel: pasada");
         }
         if matches!(
             pass_type,
@@ -1081,12 +1354,11 @@ where
         // Single page-table lookup for the whole NiGeometry object (vtable, controllers, bound,
         // world transform, property state, model data, skin instance).
         let geom_span = e.mem.span(geom_addr);
-        let (geom_vtable, controllers, skin, bound_ptr, alpha_prop, shader_prop, data_addr) =
+        let (geom_vtable, controllers, bound_ptr, alpha_prop, shader_prop, data_addr) =
             if let Some(gsp) = geom_span {
                 (
                     gsp.u32(0),
                     gsp.u32(OFFSET_CONTROLLERS),
-                    gsp.u32(OFFSET_SKIN_INSTANCE),
                     gsp.u32(0x20),
                     gsp.u32(NiGeometry::m_PropertyState.off),
                     gsp.u32(NiGeometry::m_PropertyState.off + 0xc),
@@ -1097,16 +1369,12 @@ where
                 (
                     e.global::<u32>(geom_addr),
                     e.mem.u32(geom_addr.wrapping_add(OFFSET_CONTROLLERS)),
-                    e.mem.u32(geom_addr.wrapping_add(OFFSET_SKIN_INSTANCE)),
                     e.global::<u32>(geom_addr.wrapping_add(0x20)),
                     e.global::<u32>(prop_base),
                     e.global::<u32>(prop_base.wrapping_add(0xc)),
                     e.get(geometry, NiGeometry::m_spModelData).addr(),
                 )
             };
-        if skin != 0 {
-            return Probe::Ineligible("piel");
-        }
         if controllers != 0 {
             return Probe::Ineligible("controlador");
         }
@@ -1137,7 +1405,12 @@ where
                 e.get(data, NiGeometryData::m_pkBuffData),
             )
         };
-        let strip_count = if buffer != 0 {
+        // (A skin's buffers are its partitions'; the geometry has none.)
+        let (buffer, plain_buffer) = match skinned {
+            Some(draw) => (draw.sig, 0),
+            None => (buffer, buffer),
+        };
+        let strip_count = if plain_buffer != 0 {
             if let Some(bsp) = e.mem.span(buffer) {
                 if bsp.u32(0x34) != 0 {
                     bsp.u32(0x48)
@@ -1305,7 +1578,11 @@ where
         } else {
             light_sig
         };
-        let place = read_world_transform(e, geom_addr, geom_span);
+        let mut place = read_world_transform(e, geom_addr, geom_span);
+        let own = place.1;
+        if skinned.is_some() {
+            place = skinned::at_origin(st.batch.frame.camera_origin);
+        }
         let has_dir_sun = sun_info.is_some();
         let uses_hdr_light_scale =
             !is_fc_fd && !unlit_shader && (prop_flags & 0x400 != 0) && globals.hdr_on;
@@ -1340,7 +1617,11 @@ where
         let frame = st.frame_count;
         if let Some(&(count, until)) = st.unstable.get(&key) {
             if count == u64::MAX && until > frame {
-                return Probe::Ineligible("luz inestable");
+                return Probe::Ineligible(if skinned.is_some() {
+                    "piel: inestable"
+                } else {
+                    "luz inestable"
+                });
             }
         }
         let miss_reason = match st.cache.get(&key) {
@@ -1390,6 +1671,7 @@ where
             }
             Some(c) => {
                 let template_id = c.template_id;
+                let c_skin = c.skin;
                 let sort_bucket_key = c.sort_bucket_key;
                 let draw_flags = c.draw_flags;
                 let (rot, pos_scale) = place;
@@ -1413,8 +1695,8 @@ where
                         c.colour_rows,
                     )
                 };
-                st.colours_followed += u64::from(c.colour_sig != colour_sig);
                 let (alpha_row, old) = (c.alpha_row, (c.alpha_bits, c.fade_bits));
+                st.colours_followed += u64::from(c.colour_sig != colour_sig);
                 st.moves_followed += u64::from(moved.is_some());
                 st.alphas_followed += u64::from(old != (alpha_bits, fade_bits));
                 if old.0 != alpha_bits && alpha_row.sent {
@@ -1422,6 +1704,32 @@ where
                     moved
                         .get_or_insert_with(Vec::new)
                         .push((alpha_row.register | ONLY_ALPHA, row));
+                }
+                if let (Some(draw), Some(registers)) = (skinned, c_skin) {
+                    st.skins_followed += 1;
+                    let mut check = false;
+                    if check_every() != 0 {
+                        st.check_count += 1;
+                        check = st.check_count % check_every() == 0;
+                    }
+                    let fits = (draw.parts.iter()).all(|p| {
+                        registers.fit(u32::from(e.mem.u16(p.1.wrapping_add(PARTITION_BONES))))
+                    });
+                    if !fits {
+                        return Probe::Ineligible("piel: huesos");
+                    }
+                    return Probe::Skinned(Box::new(SkinHit {
+                        registers,
+                        template_id,
+                        sort_bucket_key,
+                        draw_flags,
+                        place,
+                        own,
+                        bound,
+                        colours,
+                        moved,
+                        check,
+                    }));
                 }
                 if check_every() != 0 {
                     st.check_count += 1;
@@ -1623,6 +1931,62 @@ where
             );
             true
         }
+        Probe::Skinned(hit) => {
+            let Some(Ok(draw)) = &skinned else {
+                return false;
+            };
+            // The skin's matrices, made once a frame whoever asks first.
+            let renderer = e.global::<u32>(super::packet::RENDERER);
+            typed_call!(
+                crate::draw::FAMILY,
+                0x00e6_fe30,
+                super::skin::bone_matrices(
+                    e,
+                    Ptr::new(renderer),
+                    Ptr::new(draw.skin),
+                    Ptr::new(geom_addr.wrapping_add(NiGeometry::m_kWorld.off)),
+                    0u8,
+                    3u32,
+                    1u8
+                )
+            );
+            if hit.check {
+                let mut one = ExtractedScene::with_capacity(1);
+                one.frame = STATE.with(|s| s.borrow().batch.frame);
+                hit.put(e, draw, 0, pass_type, &mut one);
+                flush(e);
+                submit_op(e, &SceneOp::CheckNext(Box::new(one)));
+                run_reference(e);
+                submit_op(
+                    e,
+                    &SceneOp::CheckNext(Box::new(ExtractedScene::with_capacity(0))),
+                );
+                return true;
+            }
+            if e.global::<u32>(CURRENT_SHADER) != 0 {
+                typed_call!(
+                    crate::shader::FAMILY,
+                    0x00b9_88e0,
+                    crate::shader::batch::end_pass(e)
+                );
+            }
+            STATE.with(|s| {
+                let batch = &mut s.borrow_mut().batch;
+                for k in 0..draw.parts.len() {
+                    hit.put(e, draw, k, pass_type, batch);
+                }
+            });
+            if let Some(start) = t0 {
+                record_stat(
+                    vtable,
+                    true,
+                    false,
+                    false,
+                    u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX),
+                );
+            }
+            true
+        }
         Probe::NeedEndPass {
             template_id,
             sort_bucket_key,
@@ -1697,10 +2061,15 @@ where
             // Cold draw: flush pending SoA batch to keep strict draw order, arm CaptureNext,
             // run reference path once, then attach discovered DynamicBindings.
             flush(e);
+            let is_skinned = skinned.is_some();
+            let parts = match &skinned {
+                Some(Ok(draw)) => u32::try_from(draw.parts.len()).unwrap_or(0),
+                _ => 1,
+            };
             let template_id = STATE.with(|s| {
                 let mut st = s.borrow_mut();
                 let id = st.next_template_id;
-                st.next_template_id = st.next_template_id.wrapping_add(1).max(1);
+                st.next_template_id = st.next_template_id.checked_add(parts).unwrap_or(1);
                 id
             });
             let mut initial_dyn = DynamicBindings {
@@ -1731,16 +2100,25 @@ where
                 st.captured_lit = false;
                 st.captured_rows = LightRows::default();
                 st.captured_alpha = AlphaRow::default();
+                st.captured_skin = SkinCapture {
+                    first: template_id,
+                    parts: if is_skinned { parts } else { 0 },
+                    sun: (cur_sun_diff, cur_sun_amb),
+                    ..SkinCapture::default()
+                };
             });
-            submit_op(
-                e,
-                &SceneOp::CaptureNext {
-                    template_id,
-                    dynamic: initial_dyn,
-                    base_sun_diffuse: cur_sun_diff,
-                    base_sun_ambient: cur_sun_amb,
-                },
-            );
+            // (A skin's are armed one by one: [`capture_partition`].)
+            if !is_skinned {
+                submit_op(
+                    e,
+                    &SceneOp::CaptureNext {
+                        template_id,
+                        dynamic: initial_dyn,
+                        base_sun_diffuse: cur_sun_diff,
+                        base_sun_ambient: cur_sun_amb,
+                    },
+                );
+            }
 
             struct CaptureGuard;
             impl Drop for CaptureGuard {
@@ -1763,9 +2141,14 @@ where
             drop(_capture_guard);
             let emitted_draws = native_renderer::draws(e).wrapping_sub(draws_before);
 
+            let seen = STATE.with(|s| std::mem::take(&mut s.borrow_mut().captured_skin));
             let (discovered, (rows, elsewhere), lit, light_rows) = STATE.with(|s| {
                 let st = s.borrow();
                 let mut d = st.captured_dyn;
+                if is_skinned {
+                    // The world's rows are the last plain draw's, and no skinned shader reads them.
+                    d.world_vs_reg = NONE_REG;
+                }
                 if d.wvp_vs_reg == NONE_REG {
                     d.wvp_vs_reg = 0;
                 }
@@ -1775,16 +2158,38 @@ where
                     light_rows.any() && matches!(pass_type, 0x10..=0x13 | 0x231..=0x233);
                 (d, st.captured_colours, st.captured_lit, light_rows)
             });
-            submit_op(
-                e,
-                &SceneOp::UpdateDynamic {
-                    template_id,
-                    dynamic: discovered,
-                },
-            );
+            let templates = template_id..template_id.saturating_add(parts);
+            for template_id in templates.clone() {
+                submit_op(
+                    e,
+                    &SceneOp::UpdateDynamic {
+                        template_id,
+                        dynamic: discovered,
+                    },
+                );
+            }
+            let skin_registers = (seen.bones.and_then(|r| u16::try_from(r).ok()))
+                .filter(|_| seen.camera && !seen.lost && seen.armed == parts)
+                .map(|bones| SkinRegisters {
+                    bones,
+                    eye: [discovered.eye_vs_reg, discovered.eye_ps_reg],
+                    direction: [discovered.eye_dir_vs_reg, discovered.eye_dir_ps_reg],
+                });
+            let unfollowed = is_skinned && skin_registers.is_none();
+            if unfollowed {
+                // Not tried again for a while: a capture costs more than the draw.
+                STATE.with(|s| {
+                    let mut st = s.borrow_mut();
+                    let until = st.frame_count + 300;
+                    st.unstable.insert(key, (u64::MAX, until));
+                });
+            }
             // One draw and nothing let go meanwhile, else the template may not be this draw's.
-            if emitted_draws != 1 || native_renderer::destroy_gen() != gen_before {
-                submit_op(e, &SceneOp::RetireTemplates(vec![template_id]));
+            if unfollowed
+                || emitted_draws != u64::from(parts)
+                || native_renderer::destroy_gen() != gen_before
+            {
+                submit_op(e, &SceneOp::RetireTemplates(templates.collect()));
                 if let Some(start) = t0 {
                     record_stat(
                         vtable,
@@ -1820,6 +2225,8 @@ where
             alpha_row.lost |= is_fc_fd || (alpha_row.sent && left != alpha_bits);
             let entry = CachedDraw {
                 template_id,
+                parts,
+                skin: skin_registers,
                 alpha_row,
                 model_data: data_addr,
                 buffer_data: buffer,
@@ -1857,7 +2264,7 @@ where
                 sort_bucket_key,
                 draw_flags,
             };
-            let mut objects = Vec::with_capacity(32);
+            let mut objects = seen.objects;
             native_renderer::bound(e, &mut objects);
             objects.sort_unstable();
             objects.dedup();
@@ -1877,7 +2284,7 @@ where
                 cache.insert(key, entry)
             });
             if let Some(old) = superseded {
-                submit_op(e, &SceneOp::RetireTemplates(vec![old.template_id]));
+                submit_op(e, &SceneOp::RetireTemplates(old.templates().collect()));
             }
             if let Some(start) = t0 {
                 record_stat(
@@ -1921,7 +2328,14 @@ fn record_stat(vtable: u32, hit: bool, miss: bool, bailout: bool, ns: u64) {
 
 /// `NiObjectNET::m_spControllers` (+0x0c, Xbox PDB) and `NiGeometry::m_spSkinInstance` (+0xbc).
 const OFFSET_CONTROLLERS: u32 = 0x0c;
-const OFFSET_SKIN_INSTANCE: u32 = 0xbc;
+
+/// Switch (b245): the shader's partition set-up (`batch`'s slot, `skin::bone_setup`), and a skin partition's bone
+/// count (16 bits), buffer data and size.
+const SLOT_PARTITION: u32 = 0x64;
+const SKINNED_PARTITION: u32 = 0x00b7_a2c0;
+const PARTITION_BONES: u32 = 0x20;
+const PARTITION_BUFFER: u32 = 0x28;
+const PARTITION_SIZE: u32 = 0x2c;
 /// `BSShaderTextureSet`-backed property texture array count (+0xa8), six array pointers (+0xac..+0xc4),
 /// and effect texture block (+0xdc -> +0x6c), capped as in `keep.rs`.
 const PROP_TEX_COUNT_OFF: u32 = 0xa8;
@@ -2467,6 +2881,15 @@ fn follows_alpha() -> bool {
     *ON.get_or_init(|| !std::env::var("NVSW_ALFA_PLANTILLA").is_ok_and(|v| v.trim() == "0"))
 }
 
+/// Switch (b245), `NVSW_PIEL_PLANTILLA=0`: the skinned draws go the plain way, as before. Their lights follow the
+/// camera through [`moved_light_rows`], so they need [`follows_moves`].
+pub(crate) fn follows_skins() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        follows_moves() && !std::env::var("NVSW_PIEL_PLANTILLA").is_ok_and(|v| v.trim() == "0")
+    })
+}
+
 /// Switch (b235), `NVSW_CARTELES_PLANTILLA=0`: the unlit draws (signs, neons, screens) go the plain way, as
 /// before.
 fn follows_signs() -> bool {
@@ -2880,6 +3303,67 @@ mod extract_tests {
         e.mem.set_f32(light + LIGHT_POS_X_OFF, 5.0);
         assert_eq!(apart(&e, 1).0, near.0);
         assert_ne!(apart(&e, 1).1, near.1);
+    }
+
+    /// A skin of two partitions, the second in the run of the first: a template each, both with the first's bones,
+    /// from the skin's matrices by the partition's indices.
+    #[test]
+    fn a_skins_partitions_take_their_bones_from_its_matrices() {
+        let mut e = Engine::new();
+        let [skin, partitions, matrices, indices] =
+            [0x40, 0x58, 0x90, 0x10].map(|n| e.mem.alloc(n));
+        e.mem.set_u32(skin + 0x28, matrices);
+        e.mem.set_u32(partitions + 4, indices);
+        e.mem.set_u16(partitions + PARTITION_BONES, 2);
+        e.mem.set_u16(indices, 2);
+        for k in 0..36u16 {
+            e.mem.set_f32(matrices + 4 * u32::from(k), f32::from(k));
+        }
+        let draw = SkinDraw {
+            skin,
+            parts: vec![(partitions, partitions), (partitions + 0x2c, partitions)],
+            sig: 1,
+        };
+        let hit = SkinHit {
+            registers: SkinRegisters {
+                bones: 0x2c,
+                eye: [0x10, NONE_REG],
+                direction: [NONE_REG; 2],
+            },
+            template_id: 7,
+            sort_bucket_key: 0,
+            draw_flags: DRAW_HAS_TRANSFORM,
+            place: skinned::at_origin([1.0, 2.0, 3.0]),
+            own: [0.0, 0.0, 0.0, 2.0],
+            bound: [0.0; 4],
+            colours: LightColours::default(),
+            moved: None,
+            check: false,
+        };
+        let mut batch = ExtractedScene::with_capacity(2);
+        for k in 0..2 {
+            hit.put(&e, &draw, k, 0x116, &mut batch);
+        }
+        assert_eq!(batch.template_ids, [7, 8]);
+        assert_eq!(batch.world_pos_scale[1], [1.0, 2.0, 3.0, 1.0]);
+        // The scale by the eye, then two bones of three rows.
+        let of = |k: u32| {
+            (batch.pixel_constants.iter())
+                .filter(|c| c.draw == k)
+                .map(|c| (c.register, c.value[0]))
+                .collect::<Vec<_>>()
+        };
+        let rows = [
+            (VERTEX_REGISTER | ONLY_ALPHA | 0x10, 2.0),
+            (0x12c, 24.0),
+            (0x12d, 28.0),
+            (0x12e, 32.0),
+            (0x12f, 0.0),
+            (0x130, 4.0),
+            (0x131, 8.0),
+        ];
+        assert_eq!(of(0), rows);
+        assert_eq!(of(1), rows);
     }
 
     /// A fading draw keeps its template while it stays blended (or not) and its alpha's row is known.

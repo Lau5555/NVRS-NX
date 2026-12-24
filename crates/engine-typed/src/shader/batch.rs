@@ -455,9 +455,13 @@ pub fn render_pass(
     if crate::draw::extract::is_active() {
         let geometry = e.get(pass, RenderPass::pGeometry);
         let shader = e.get(geometry, NiGeometry::m_spShader);
-        let plain = e.get(geometry, NiGeometry::m_spSkinInstance).is_null()
-            && geometry_word(e, geometry.addr(), slot::OWN_A) == 0
-            && geometry_word(e, geometry.addr(), slot::OWN_B) == 0;
+        // Switch (b245): a skinned draw too, partition by partition.
+        let plain = if e.get(geometry, NiGeometry::m_spSkinInstance).is_null() {
+            geometry_word(e, geometry.addr(), slot::OWN_A) == 0
+                && geometry_word(e, geometry.addr(), slot::OWN_B) == 0
+        } else {
+            crate::draw::extract::follows_skins()
+        };
         if !plain {
             crate::draw::extract::flush(e);
         } else if crate::draw::extract::try_extract_or_capture(
@@ -1112,10 +1116,7 @@ pub fn render_skinned(e: &mut Engine, pass: Ptr<RenderPass>, first: u32, second:
     let partitions = e.get(partition_data, NiSkinPartition::m_pkPartitions);
     let holder = add_to_geometry_group(e, geometry, data, skin, 1);
     let count = e.get(partition_data, NiSkinPartition::m_uiPartitions);
-    let mut flags = 0u32;
-    if e.vcall(skin.addr(), slot::SKIN_TYPE, &[]).u32() == SKIN_RTTI {
-        flags = e.get(skin, NiSkinInstance::pPartitionFlags);
-    }
+    let flags = partition_flags(e, skin);
     let mut first_partition = true;
     let mut index = 0u32;
     while index < count {
@@ -1609,11 +1610,27 @@ fn partition_setup(e: &mut Engine, shader: u32, words: [u32; 8]) {
 /// the drawn buffer data, the partition, the data)`).
 #[inline(always)]
 fn partition_drawn(e: &mut Engine, renderer: u32, drawn: u32, partition: u32, data: u32) {
+    // Switch (b245): each partition is a template of its own.
+    let captured =
+        crate::draw::extract::is_capturing() && crate::draw::extract::capture_partition(e);
     typed_call!(
         crate::draw::FAMILY,
         0x00e6_d310,
         crate::draw::packed::draw_partition(e, Ptr::new(renderer), drawn, partition, data)
     );
+    if captured {
+        crate::draw::extract::partition_captured(e);
+    }
+}
+
+/// A skin's partition flags (four bytes a partition: byte 0 drawn, byte 1 starts a run), or 0 for a skin of a
+/// class without them.
+pub(crate) fn partition_flags(e: &mut Engine, skin: Ptr<NiSkinInstance>) -> u32 {
+    if e.vcall(skin.addr(), slot::SKIN_TYPE, &[]).u32() == SKIN_RTTI {
+        e.get(skin, NiSkinInstance::pPartitionFlags)
+    } else {
+        0
+    }
 }
 
 /// A geometry's word-answering slot with no arguments (0x30, 0x34): the leaf `00acbb70` (0) that

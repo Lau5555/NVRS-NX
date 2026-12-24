@@ -982,19 +982,21 @@ fn write_constant(
     (psf, psf_limit): (&mut [u8; 4096], usize),
     c: &PixelConstant,
 ) -> usize {
-    if c.register & VERTEX_REGISTER != 0 {
-        write_reg_vec4(vsf, vsf_limit, c.register & !VERTEX_REGISTER, &c.value);
-        0
-    } else if c.register & ONLY_ALPHA != 0 {
-        let at = usize::from(c.register & !ONLY_ALPHA) * 16 + 12;
-        if at + 4 <= psf_limit.min(psf.len()) {
-            psf[at..at + 4].copy_from_slice(&c.value[3].to_le_bytes());
-        }
-        1
+    let (bank, limit, stage) = if c.register & VERTEX_REGISTER != 0 {
+        (vsf, vsf_limit, 0)
     } else {
-        write_reg_vec4(psf, psf_limit, c.register, &c.value);
-        1
+        (psf, psf_limit, 1)
+    };
+    let register = c.register & !(VERTEX_REGISTER | ONLY_ALPHA);
+    if c.register & ONLY_ALPHA != 0 {
+        let at = usize::from(register) * 16 + 12;
+        if at + 4 <= limit.min(bank.len()) {
+            bank[at..at + 4].copy_from_slice(&c.value[3].to_le_bytes());
+        }
+    } else {
+        write_reg_vec4(bank, limit, register, &c.value);
     }
+    stage
 }
 
 #[inline]
@@ -1255,5 +1257,14 @@ mod tests {
         psf[19 * 16 + 12..20 * 16].copy_from_slice(&9.0f32.to_le_bytes());
         assert_eq!(put_alpha(&mut vsf, &mut psf), 1);
         assert_eq!(read_vec4(&psf, 19), [1.0, 2.0, 3.0, 0.5]);
+        // A skinned object's scale, in a vertex register.
+        let scale = PixelConstant {
+            draw: 0,
+            register: VERTEX_REGISTER | ONLY_ALPHA | 26,
+            value: [2.0; 4],
+        };
+        let stage = write_constant((&mut vsf, 4096), (&mut psf, 4096), &scale);
+        assert_eq!(stage, 0);
+        assert_eq!(read_vec4(&vsf, 26), [1.0, 2.0, 3.0, 2.0]);
     }
 }

@@ -83,6 +83,9 @@ pub fn bone_setup(
         0x78,
         &args![head, matrices, count, 3u32, indices],
     );
+    if super::extract::is_capturing() && head != 0 {
+        super::extract::note_bones(e.mem.u32(head.wrapping_add(0x1c)));
+    }
     0
 }
 

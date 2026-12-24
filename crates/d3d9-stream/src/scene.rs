@@ -177,7 +177,7 @@ pub struct PixelConstant {
 pub const VERTEX_REGISTER: u16 = 0x100;
 
 /// Switch (b244): set in [`PixelConstant::register`] where only the fourth word is written (a fading object's alpha,
-/// in a row whose colour is the template's).
+/// in a row whose colour is the template's; a skinned object's scale, by the eye).
 pub const ONLY_ALPHA: u16 = 0x200;
 
 /// Structure-of-Arrays batch of extracted world draws ready for render-thread `Prepare -> Queue -> Render`.

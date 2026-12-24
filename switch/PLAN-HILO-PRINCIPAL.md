@@ -2827,3 +2827,28 @@ cuadro (~93 µs). En los dibujos de `ShadowLightShader`:
 de la fila es de la plantilla). Se captura como antes si la fila no es el alfa solo (`0x244`–`0x24b`, modo 8, ambiente blanco, `0xfc`/`0xfd`) o
 fue a otro lado, y en los carteles. `NVSW_ALFA_PLANTILLA=0` lo apaga; `escena.txt` cuenta «alfa seguido». Pruebas de la PC: la regla suelta y
 las cinco de `native_scene`. **Falta la consola:** `NVSW_ESCENA_COMPROBAR=20` y velocidad.
+
+### Los personajes con esqueleto por plantilla · b245 · Claude · 24/12
+
+**La b244 no se compila sola:** tenía dos líneas en un orden que Rust rechaza (`E0502` en `extract.rs`). Se canceló su CI (51497082808) y su cambio
+sale por primera vez en la b245.
+
+**Estadísticas de la b242 en el casino** (`escena-b242.txt`, una pasada, tramos de 300 cuadros). En los tres tramos pesados el sombreador de luces
+(`010af2f8`) cuesta 8,1 a 11,3 ms por cuadro: 290 a 396 dibujos por plantilla, 26 a 51 capturas y 58 a 88 de siempre. De las capturas por
+propiedad, el alfa y el desvanecido son 10 a 34 por cuadro (b244); los de siempre son casi todos por "luz inestable" (b243). Los personajes con esqueleto
+no figuraban: pasaban de largo sin contarse. En el perfil de la b241 eran 3,1 de 50 ms.
+
+**b245:** un dibujo con piel es una plantilla por parte (`draw/skinned.rs`, `SkinDraw`, `SkinHit`).
+
+- Los vértices salen de los huesos en el mundo menos el origen de la cámara, así que cámara, luces y sombra se siguen como las de un objeto sin girar puesto
+  en ese origen. Sólo el ojo usa el lugar y la escala propios (`eye_rows`).
+- Los huesos se leen de las matrices que `bone_matrices` arma una vez por cuadro y van con cada dibujo, tres filas por hueso.
+- Una parte puede usar los huesos de la primera dibujada de su tanda (miembros cortados): `skinned::drawn`, comparado con el bucle original en
+  todas las combinaciones de hasta 5 partes.
+- Siguen por el camino de siempre: mallas sin empaquetar (caras que se mueven), otros sombreadores, pasadas `0x10..0x13` y `0x230..0x233`, y lo que
+  mande una constante que no se sabe seguir (no se reintenta en 300 cuadros).
+- `NVSW_PIEL_PLANTILLA=0` lo apaga. En `escena.txt`: "con piel" y los motivos "piel: ...".
+
+**Probado en la PC:** 13 de 13 pruebas de `extract.rs`, `moved.rs` y `skinned.rs` en un banco con piezas de reemplazo (`~/.cache/banco-extract`: revisa tipos y
+préstamos sin compilar `engine-typed`), y 5 de 5 de `native_scene`. **Falta la consola:** `NVSW_ESCENA_COMPROBAR=20` (compara sólo la primera parte), captura de
+personajes y tiempo contra `NVSW_PIEL_PLANTILLA=0`.

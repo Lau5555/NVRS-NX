@@ -101,6 +101,7 @@ pub mod passes;
 pub mod setups;
 pub mod shapes;
 pub mod skin;
+mod skinned;
 pub mod sky;
 pub mod speedtree;
 pub mod statics;

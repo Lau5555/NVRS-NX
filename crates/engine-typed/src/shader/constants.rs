@@ -77,6 +77,12 @@ pub fn set_shader_constants(
         if crate::draw::extract::is_surveying() {
             crate::draw::extract::survey(e, entry, true);
         }
+        if crate::draw::extract::is_capturing() {
+            crate::draw::extract::note_predefined(
+                e.mem.u32(entry.wrapping_add(0x10)),
+                e.mem.u32(entry.wrapping_add(0x1c)),
+            );
+        }
         let words = args![
             program, entry, word_2, word_3, word_4, word_5, word_6, word_7, word_8, word_9, word_10
         ];
