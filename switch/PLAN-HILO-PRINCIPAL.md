@@ -3059,6 +3059,21 @@ el mando empeora: 220 y 223 ms contra 200 y 198. Queda `=1`. En el salón lo que
 (28 contra 26 de más de 100 ms en total). **Falta lo principal, el tiempo de vaciado:** `[carga251]` va a `deko3d-stderr.txt`, que cada arranque pisa, y la medida
 no lo guardaba (ya sí). Se repite.
 
+### Ports de los que aprender (24/12, catálogo Switch Ports Daily; sólo leídos, nada medido por nosotros)
+
+- **[Megaton](https://github.com/jose-guilherme93/megaton)** (GPL-3.0, sólo referencia): Fallout 3 de PC recompilado de x86, mismo motor, Switch 1. Declara 30 FPS fijos en
+  exteriores con `medium` y 47–50 en `low` a 1020/384/1331; cantina de Megaton ~25–30. No da medidas de peleas y admite tirones por la SD.
+  Lectura adelantada de 512 KB por BSA; el limitador duerme de a 1 ms y espera activo los últimos 1,5 ms; su PGO en consola falló.
+- **[fnvOunce](https://github.com/Bugel/fnvOunce)** (GPL-3.0, sólo referencia): nuestro mismo `FalloutNV.exe`, pero en Switch 2. Corrupción por
+  spinlocks soltados con una escritura simple: necesitan orden x86 (escrituras *release*). A revisar en nuestros candados del juego.
+  Su recorte de visibilidad en paralelo y su orden de alfa nativo quedaron apagados por inestables.
+- **[Warband NX](https://github.com/SazukinPavel/warband-nx)** (MIT, con avisos de terceros): x86-64 recompilado, con Havok y deko3d. PGO +7 a +8,6 %; esqueletos en 3 núcleos +14 % en
+  batallas; paquete de datos en el orden de lectura. Sus 60 FPS son con CPU a 1224 MHz en batalla.
+  Error de deko3d: `dkCmdBufBindVtxBuffers` reserva 5 palabras por búfer y escribe 6 (comprobado en el código). El puente enlaza de a uno: con
+  uno solo no se pasa (la reserva compara con `>=`). No enlazar varios juntos sin margen.
+- **[Viblivion](https://github.com/new-coke/viblivion)** (sin licencia, sólo referencia): Oblivion. `8b0eff58e` (23/12) junta el final de las cargas, el pasto y el
+  LOD en el hueco en que el hilo de dibujo está libre; `6521ad249` pone el hilo de dibujo por encima de los de carga.
+
 ### b253 (24/12, sin compilar para la consola): el mezclador de sonido por tramos
 
 - Perfil de pelea de la b250: `bs_audio_manager_update` 39 ms de 227 por cuadro en el principal, 15 de ellos
