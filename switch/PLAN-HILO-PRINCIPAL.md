@@ -2940,4 +2940,4 @@ La ruta de interiores sigue aparte hasta corregir sus avisos al entrar.
 
 **Primeras peleas medidas (b241, con fotos, una pasada cada una; aproximadas).** Goodsprings, 4 bandidos y 4 necrófagos: 7,4 y 6,5 FPS disparando, 7,7 y 9,1
 girando, contra 22,0 y 20,6 antes de la pelea. En la primera, el hilo de render ocupa 14 ms de unos 135: **lo que pesa es la lógica en el hilo principal**, no el dibujo.
-Falta el perfil. Las dos rutas se cortaron por carteles del juego (revisar el personaje, reputación); la ruta ahora los cierra y usa drogadictos en vez de bandidos.
+Falta el perfil. Las dos rutas se cortaron por carteles del juego (revisar el personaje, reputación); la ruta ahora los cierra y sigue usando bandidos.
