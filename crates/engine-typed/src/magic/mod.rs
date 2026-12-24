@@ -42,6 +42,7 @@ pub mod components;
 pub mod concussion_effect;
 pub mod cure_effect;
 pub mod darkness_effect;
+mod decal_project;
 pub mod demoralize_effect;
 pub mod destroy;
 pub mod detect_life_effect;

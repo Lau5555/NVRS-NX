@@ -3655,8 +3655,11 @@ pub fn collide_island_narrow_phase_continuous(
     input: u32,
 ) {
     profile_record(e, PROFILE_TT_NARROW_PHASE);
-    e.with_stack(0x30b0, |e, output| {
+    e.with_stack_uncleared(0x30b0, |e, output| {
         let output = output.addr();
+        // The words before and after the contact points (0x100 of them, 0x30 bytes each, from +0x10).
+        e.mem.zero(output, 0x10);
+        e.mem.zero(output + 0x3010, 0xa0);
         e.mem.set_u32(
             output + OUTPUT_TOI_TIME,
             x87_quiet_bits(e.mem.u32(TOI_TIME_NOT_SET)),

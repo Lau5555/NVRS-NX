@@ -69,8 +69,10 @@ pub fn hk_agent1n_machine_process(
     let (track, input, provider, state) =
         (track.addr(), input.addr(), provider.addr(), state.addr());
     let mut keys = keys.addr();
-    e.with_stack(0x1a10, |e, frame| {
+    e.with_stack_uncleared(0x1a10, |e, frame| {
         let s = frame.addr();
+        // The records; from here on the frame is the shape's buffer, the transforms and the contact stream.
+        e.mem.zero(s, 0x540);
         let old_stream = e.mem.u32(state + 0x3080);
         e.mem.set_u32(s + 0x68, old_stream);
         let wants_stream =

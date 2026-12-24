@@ -1756,6 +1756,37 @@ impl Engine {
         r
     }
 
+    /// [`Engine::with_stack`] without the zeroing, on the console: the block holds whatever the thread's stack had
+    /// there, as the exe's own locals do. For a large frame of a routine called thousands of times a frame, whose
+    /// body stores all it reads (Havok's pairs cleared 2 to 12 KB each). Zeroed as ever on other systems, with the
+    /// block check on, and with `NVSW_PILA_CERO=1`.
+    pub fn with_stack_uncleared<R>(
+        &mut self,
+        size: u32,
+        f: impl FnOnce(&mut Engine, Ptr) -> R,
+    ) -> R {
+        let thread = self.thread_index();
+        let need = u64::from(size.max(1)).div_ceil(8) * 8 + u64::from(FRAME_GAP);
+        let room = match self.guest_stacks.get(thread) {
+            Some(&Some((base, top))) if u64::from(top - base) >= need => Some((base, top)),
+            _ => None,
+        };
+        let plain = !frames_uncleared()
+            || self.mem.block_check_on()
+            || self.call_trace.is_some()
+            || self.typed_keeps_frames();
+        let Some((base, top)) = room.filter(|_| !plain) else {
+            return self.with_stack(size, f);
+        };
+        let block = top - need as u32;
+        self.guest_stacks[thread] = Some((base, block));
+        let r = f(self, Ptr::new(block));
+        if let Some(Some(stack)) = self.guest_stacks.get_mut(thread) {
+            stack.1 = top;
+        }
+        r
+    }
+
     /// Whether this is the current guarded stack local of exactly `size` bytes.
     pub(crate) fn is_top_checked_local(&self, addr: u32, size: u32) -> bool {
         self.checked_stack_top == Some((self.thread_index(), addr, size))
@@ -1932,6 +1963,13 @@ impl Engine {
         self.mem.zero(block, bytes as u32);
         (block, top)
     }
+}
+
+/// Whether [`Engine::with_stack_uncleared`] leaves its frames as they are: on the console unless `NVSW_PILA_CERO=1`.
+fn frames_uncleared() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    cfg!(any(target_os = "horizon", test))
+        && *ON.get_or_init(|| !std::env::var("NVSW_PILA_CERO").is_ok_and(|v| v.trim() == "1"))
 }
 
 /// `NV_BLOCK_CHECK`, read once: `free` or `store` (whether every store is checked), with
@@ -2265,6 +2303,27 @@ mod tests {
 
     /// A stop unwinding through locals leaves the stack's top lowered; the catcher's mark puts
     /// it back, so the next local is where it was before the stop.
+    #[test]
+    fn an_uncleared_frame_is_the_same_place_with_its_old_bytes() {
+        let mut e = Engine::new();
+        let first = e.with_stack(0x40, |e, a| {
+            e.mem.write(a.addr(), &[0x5a; 0x40]);
+            a.addr()
+        });
+        let inner = e.with_stack_uncleared(0x40, |e, a| {
+            assert_eq!(a.addr(), first);
+            assert_eq!(e.mem.u32(a.addr() + 0x3c), 0x5a5a_5a5a);
+            // A frame opened inside lies below it, zeroed.
+            e.with_stack(8, |e, b| {
+                assert_eq!(e.mem.u32(b.addr()), 0);
+                b.addr()
+            })
+        });
+        assert!(inner < first);
+        // Its place is given back.
+        assert_eq!(e.with_stack(0x40, |_, a| a.addr()), first);
+    }
+
     #[test]
     fn a_caught_stop_gives_its_locals_back_through_the_mark() {
         let mut e = Engine::new();

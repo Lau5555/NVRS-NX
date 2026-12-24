@@ -3096,3 +3096,13 @@ por defecto en la b252 (`=0` lo apaga). Con el ritmo queda como la b249 sin él 
 - b253 (sin compilar para la consola): con el candado de caras tomado por otro hilo, el principal deja las cargas para el cuadro siguiente,
   700 ms como mucho (`NVSW_CARAS_ESPERA=0` lo apaga; línea `[caras253]`). Y `tirones.txt` nombra el comando y la entrada más largos del
   hilo de dibujo. Si un tirón largo no trae ninguno de 5 ms o más, al hilo le faltó el procesador.
+- b253, pelea (perfil de la b250, 227 ms por cuadro; sin compilar ni medir en la consola):
+  - Marcas de impactos en cuerpos (`00685ef0`, 8,2 ms): cada vértice en una pasada (`magic/decal_project.rs`) en vez de ocho llamadas;
+    igual bit a bit en 2 millones de vértices al azar, lo que sale de los flotantes normales va por el camino viejo. Los pesos de los
+    huesos, sin una llamada por elemento (2,2 ms). `00683c10` (mallas sin partes) queda como estaba.
+  - Choques de Havok: `with_stack` limpiaba 2 a 12 KB por llamada (el exe no limpia su pila); `with_stack_uncleared` en
+    `process_agent`, `hk_agent1n_machine_process` y `collide_island_narrow_phase_continuous`, con las fichas chicas todavía a cero.
+    `NVSW_PILA_CERO=1` lo apaga. Espera: 1 a 2 ms de los 146 del hilo 32.
+  - El hilo 31 está quieto 215 de 227 ms mientras el 32 hace la física y el principal lo espera 80. Repartir los choques entre los dos
+    sería lo grande, pero comparten asignador, avisos y listas de contactos: no empezar sin el perfil completo del 32
+    (`serie-b252-perfil.sh`; el de la b250 sólo guardó 40 funciones de ese hilo).

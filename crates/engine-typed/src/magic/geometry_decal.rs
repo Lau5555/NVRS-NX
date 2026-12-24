@@ -1067,7 +1067,6 @@ const EH_VECTOR_CONSTRUCT: u32 = 0x00ec_782f;
 const PARTITION_CONSTRUCT: u32 = 0x00a8_1ba0;
 const PARTITION_DESTRUCT: u32 = 0x00a8_1bd0;
 const BONE_CONSTRUCT: u32 = 0x00a8_4c90;
-const WEIGHT_CONSTRUCT: u32 = 0x00a8_4c60;
 const POINT_ZERO: u32 = 0x011f_426c;
 const HALF_DOUBLE: u32 = 0x0101_1588;
 const TWO_FIFTY_SIX: u32 = 0x0102_31d8;
@@ -1114,17 +1113,11 @@ fn allocate_weights(e: &mut Engine, count: u32) -> u32 {
     if block == 0 {
         return 0;
     }
-    typed_call!(
-        crate::dispatch::FAMILY,
-        0x0040_1050,
-        crate::dispatch::math::construct_array(
-            e,
-            crate::word_as(block),
-            crate::word_as(8u32),
-            crate::word_as(count),
-            crate::word_as(WEIGHT_CONSTRUCT)
-        )
-    );
+    // The constructor (`00a84c60`) stores a zero half word and nothing else: here without a call for each (a body's
+    // bones times its vertices of them, a quarter of an impact's time on the console).
+    for i in 0..(count as i32).max(0) as u32 {
+        e.mem.set_u16(block.wrapping_add(i * 8), 0);
+    }
     block
 }
 
@@ -1513,9 +1506,40 @@ pub fn fn_00685ef0(e: &mut Engine, this: Ptr) {
         let inner = local(0x1b0);
         let half: f64 = e.global(HALF_DOUBLE);
         let two_fifty_six: f64 = e.global(TWO_FIFTY_SIX);
+        // Main's precision, to the nearest, and the exe's constants: a vertex in one go ([`super::decal_project`]).
+        let in_one_go = {
+            let e = &*e;
+            let floats = |at: u32| move |i: usize| e.mem.f32(at.wrapping_add(4 * i as u32));
+            let k = super::decal_project::Projection {
+                rotation: std::array::from_fn(floats(transform)),
+                translation: std::array::from_fn(floats(transform + 0x24)),
+                scale: e.mem.f32(transform + 0x30),
+                projection: std::array::from_fn(floats(projection)),
+                origin: std::array::from_fn(floats(POINT_ZERO)),
+                direction: std::array::from_fn(floats(local_vector)),
+                size: e.mem.f32(base + 0x50),
+            };
+            let main = engine_core::x87::control_word() & 0x0f00 == 0;
+            (main && half == 0.5 && two_fifty_six == 256.0 && k.sound()).then_some(k)
+        };
         let mut vertex: i32 = 0;
         while vertex < vertex_count as i32 {
             let v = vertex as u32;
+            if let Some(k) = &in_one_go {
+                let read = |e: &Engine, at: u32| -> [f32; 3] {
+                    std::array::from_fn(|i| e.mem.f32(at.wrapping_add(4 * i as u32)))
+                };
+                let position = read(e, positions.wrapping_add(v * 0xc));
+                let normal = read(e, normals.wrapping_add(v * 0xc));
+                if let Some(words) = k.vertex(position, normal) {
+                    let to = projected.wrapping_add(v * 0xc);
+                    for (i, w) in (0u32..).zip(words) {
+                        e.mem.set_u32(to.wrapping_add(4 * i), w.to_bits());
+                    }
+                    vertex += 1;
+                    continue;
+                }
+            }
             copy_point(e, POINT_ZERO, outer);
             copy_point(e, positions.wrapping_add(v * 0xc), point);
             copy_point(e, normals.wrapping_add(v * 0xc), normal);

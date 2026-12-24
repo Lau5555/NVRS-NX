@@ -492,7 +492,9 @@ pub(in crate::havok) fn copy_float(e: &mut Engine, from: u32, to: u32) {
 /// 10, 12 and 14 resolve the bodies' transform shapes first (`00cfe1d0`) and go on as 2, 4 or 6.
 /// The other types do nothing. This family's agents run directly.
 pub fn process_agent(e: &mut Engine, entry: Ptr, ctx: Ptr, output: Ptr) {
-    e.with_stack(0x7c0, |e, frame| {
+    e.with_stack_uncleared(0x7c0, |e, frame| {
+        // The input record; the shapes' records and transforms from +0x1a0 on are written before they are read.
+        e.mem.zero(frame.addr(), 0x1a0);
         process_entry(
             e,
             frame.addr() + 0x20,
