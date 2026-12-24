@@ -2897,3 +2897,10 @@ El relevamiento de la b229 (`claude-b229-ini-casino-1420/escena.txt`) dice qué 
 - **Arreglo:** no se suelta más esa sesión. Sin compilar ni probar. En versiones anteriores: `NVSW_SALTYNX=0`; sin elegirlo, viene apagado.
 - Por qué 13 de 13 no lo vio: es cerca de 1 de cada 50, y la falla provocada sólo simulaba la del sonido.
 
+
+### Reparto entre núcleos en el casino con la b242 · Claude · 24/12
+
+- **Esqueletos** (`NV_PAR_BONES=on`, 2 hilos; `claude-b242-esqueletos-0010`, dos pasadas de cada una): sin diferencia fuera del ruido en los últimos tres tramos
+  (+9,6 % con otra cantidad de dibujos, -0,2 % y -1,4 %). Queda apagado.
+- **Visibilidad** (`NV_PAR_RENDER=1`, 2 hilos; `claude-b242-visibilidad-0029`): caminando 2,13 y 2,71 FPS contra 20,69 de la única pasada de base. Queda apagado.
+  Descarta que el giro de las esperas explicara el 1 FPS de la b207: la b242 lo sacó y sigue unas 8 a 10 veces más lento. Causa sin encontrar.
