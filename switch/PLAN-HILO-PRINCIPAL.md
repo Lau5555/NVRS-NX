@@ -3088,6 +3088,10 @@ el sonido pesa más que en la de b250; estimado grueso, menos de 10 % del cuadro
 - **[Viblivion](https://github.com/new-coke/viblivion)** (sin licencia, sólo referencia): Oblivion. `8b0eff58e` (23/12) junta el final de las cargas, el pasto y el
   LOD en el hueco en que el hilo de dibujo está libre; `6521ad249` pone el hilo de dibujo por encima de los de carga.
 
+- **[skyrim_decomp](https://github.com/Mudcrab-Team/skyrim_decomp)** (mayormente CC0; algunas unidades GPL, MIT o de otra licencia: mirar la cabecera): Skyrim SE de PC 1.7.104,
+  70,4 % de las funciones y 28,7 % de los bytes (24/12). Muchos nombres son conjeturas. Para leer: `bssystem/JobThread_ebde40.*` (un hilo busca trabajos
+  del mismo tipo que otro tiene en espera), `JobList*`, `bsmain/`, `bshavok/`, `skyrim/ai/ProcessLists*`. Las direcciones no son las de la versión de Switch.
+
 ### b253 (24/12, sin compilar para la consola): el mezclador de sonido por tramos
 
 - Perfil de pelea de la b250: `bs_audio_manager_update` 39 ms de 227 por cuadro en el principal, 15 de ellos
