@@ -3082,6 +3082,19 @@ por cuadro que ahora. b252 contra b251: +5 a +23 % en la grande y -11 % en `horm
   autor; necesita NPDM, no pedido). Compilar un sombreador presta prioridad sólo si espera el hilo que dibuja (su 591).
 - Presa (cow 18 10): las fotos de PC no miran hacia ella; las paredes estiradas siguen sin comparar.
 
+### Qué decide la duración del cuadro en una pelea (perfil de la b250, 24/12)
+
+- El principal larga los hilos 31 y 32 (`008c78c0`), dibuja (28,8) y actualiza el sonido (39,0) mientras trabajan, y espera (80) antes de
+  los scripts. Cuadro = hilo 32 (146) + lo del principal antes de largarlo y después de esperarlo (~81).
+- **En la pelea grande, ahorrar en sonido o dibujo sólo alarga la espera.** Cuadra con la b250: sonido suelto, +24 % en la chica y nada en la
+  grande. Las mejoras de sonido de la b253 valen para peleas chicas y para fuera de la pelea.
+- Lo que sí acorta la grande: el paso de física (128 del 32) y lo de después de la espera, `0086f6a0`, 40 ms: huesos 14,7, proyectiles e
+  impactos 12,9 (las marcas de la b253 están acá), nodos en cola 4,6, cola de tareas 4,3, cadáveres 3,5.
+- La espera viene de `NV_SCRIPTS_AFTER_AI_TASKS` (nv-rs), no del exe. No quitarla: sin ella un script y el paso de física pisan sin candado
+  la cuenta de operaciones del mundo de Havok.
+- `NV_PAR_BONES=on` sólo se midió con pocos personajes. Los huesos se mueven cuando los hilos 31 y 32 ya terminaron: con 16
+  personajes puede servir. A medir en pelea con la b252 (`serie-b252-pelea2.sh`), sin compilar.
+
 ### Guía de rendimiento de FNV (performance.moddinglinked.com, leída entera el 24/12)
 
 - **Ya lo tenemos:** índice de celdas para todos los archivos (`NV_CELL_OFFSETS`), zlib nuevo (`native_inflate`), texturas sin copia en
