@@ -949,6 +949,32 @@ pub fn apply_stage_states(e: &mut Engine, this: Ptr<StageStateCache>, stage: u32
     0
 }
 
+/// Whether the stage's cache has an address mode (U or V, the first two sampler slots; bank D before C, as
+/// [`apply_sampler_states`] reads them) other than the one the device was last given for `stage` (Switch, b253).
+#[inline]
+pub(crate) fn address_differs(e: &Engine, this: Ptr<StageStateCache>, stage: u32) -> bool {
+    type C = StageStateCache;
+    let target = Ptr::<NiDX9RenderState>::new(e.global::<u32>(STATE_TARGET));
+    if target.is_null() || this.is_null() {
+        return false;
+    }
+    (0..2u32).any(|slot| {
+        let value = if e.global::<u8>(elem_addr(this, C::abSetD, slot, 1)) != 0 {
+            e.global::<u32>(elem_addr(this, C::auiValuesD, slot, 4))
+        } else if e.global::<u8>(elem_addr(this, C::abSetC, slot, 1)) != 0 {
+            e.global::<u32>(elem_addr(this, C::auiValuesC, slot, 4))
+        } else {
+            return false;
+        };
+        let state = e.global::<u32>(SAMPLER_STATE_OF_SLOT.wrapping_add(slot * 4));
+        slot_of(e, SAMPLER_SLOT_OF_STATE, state, 5).is_some_and(|s| {
+            let at = stage.wrapping_mul(5).wrapping_add(s);
+            let cached = elem_addr(target, NiDX9RenderState::auiSamplerStates, at, 8);
+            capture::own_at::<u32>(e, cached) != value
+        })
+    })
+}
+
 // Typed from 00e892d0
 /// `thiscall(cache, stage)`: the same for the five sampler slots (bank D before C) through slot 0xcc.
 /// Answers 0.

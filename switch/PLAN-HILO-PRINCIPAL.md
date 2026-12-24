@@ -3072,3 +3072,14 @@ por defecto en la b252 (`=0` lo apaga). Con el ritmo queda como la b249 sin él 
   en `tirones.txt` («most of it … in …»).
 - 187 y 60 ms: el principal espera el candado de caras (`011d5a9c`) mientras un hilo de carga arma una cabeza y lee la SD sin soltarlo.
 - 174 y 118 ms: `OnIdle` espera a otro hilo del juego.
+
+### Mods de Stewie, leídos en su fuente 10.05 (24/12; sin licencia: sólo como referencia, nada copiado)
+
+- **Los «inlines»** (varios, caminos, guardado, menús, tipos, actores, sonido, scripts, dibujo) recortan llamadas del x86 sin optimizar.
+  Acá esas funciones ya son Rust compilado. *Engine Optimizations* viene sólo como DLL y su menú lista esos mismos grupos.
+- **Repetición de texturas (b253, sin compilar):** `00e7eb00` sale antes si la textura es la misma, aunque quede el modo de repetición
+  de otra superficie; se ve como franjas estiradas. Teníamos el mismo error (`render/stage.rs`). `NVSW_REPETICION=0` lo apaga y
+  `[repeticion253]` cuenta cuántas veces pasa. **Hipótesis a probar con fotos:** las rocas de la presa (cow 18 10) y la mancha del terreno.
+- **Imágenes de menú (b253, sin compilar):** una ruta con `/` no se encontraba en la paleta y se buscaba en la SD en cada actualización.
+- **Descartados por ahora:** lista de cambios de proceso (menos de 1 ms en la pelea); la música por cuadro no aparece en el perfil.
+- **Hallado de paso:** en la pelea de la b250 las calcomanías proyectadas (impactos) cuestan ~8 ms por cuadro. A mirar.

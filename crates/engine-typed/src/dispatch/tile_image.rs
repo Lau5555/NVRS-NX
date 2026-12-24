@@ -193,6 +193,14 @@ pub fn resolve_path(e: &mut Engine, path: Ptr, scale: Ptr, _unused_2: u32, buffe
             e.call(INTERLOCKED_INCREMENT, &args![start + 4]);
         }
         e.mem.set_u32(texture.addr(), start);
+        // Switch (b253): the palette's names have `\\`; a menu's path with `/` was never found there and its file was
+        // looked for on the SD at each update (**not 1:1**; the behaviour of a fix in lStewieAl's Tweaks).
+        #[cfg(target_os = "horizon")]
+        typed_call!(
+            crate::crt::FAMILY,
+            0x00aa_2a00,
+            crate::crt::ni_path::standardize(e, buffer)
+        );
         let handle = fixed_string(e, buffer.addr());
         typed_call!(
             crate::render::FAMILY,

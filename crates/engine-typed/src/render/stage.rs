@@ -80,6 +80,35 @@ pub fn bind(e: &mut Engine, this: Ptr<TextureStage>, force: u8) -> bool {
     bind_now(e, this, force)
 }
 
+/// Switch (b253), on the console unless `NVSW_REPETICION=0`: the texture is the one last bound to the stage, but the
+/// device still has another surface's address modes. The original leaves them (**not 1:1**): a texture that should
+/// repeat is then drawn with its border stretched. The behaviour, not the code, of a fix in lStewieAl's Tweaks.
+#[cfg(target_os = "horizon")]
+fn address_left_over(e: &Engine, this: Ptr<TextureStage>, stage: u32) -> bool {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static TIMES: AtomicU64 = AtomicU64::new(0);
+    if !*ON.get_or_init(|| !std::env::var("NVSW_REPETICION").is_ok_and(|v| v.trim() == "0")) {
+        return false;
+    }
+    let cache = e.get(this, TextureStage::pStateCache);
+    if !state::address_differs(e, cache, stage) {
+        return false;
+    }
+    // One line at the first, then at each power of four: whether it happens, without filling the log.
+    let n = TIMES.fetch_add(1, Ordering::Relaxed) + 1;
+    if n.is_power_of_two() && n.trailing_zeros() % 2 == 0 {
+        eprintln!("[repeticion253] {n} texturas con la repeticion de otra superficie (etapa {stage})");
+    }
+    true
+}
+
+#[cfg(not(target_os = "horizon"))]
+#[inline(always)]
+fn address_left_over(_: &Engine, _: Ptr<TextureStage>, _: u32) -> bool {
+    false
+}
+
 /// [`bind`]'s work (a kept draw record makes the call again: the texture last bound to the stage and the texture's
 /// device object are those of the moment, not of the build).
 #[inline(always)]
@@ -87,7 +116,7 @@ fn bind_now(e: &mut Engine, this: Ptr<TextureStage>, force: u8) -> bool {
     let stage = e.get(this, TextureStage::m_uiStage);
     let texture = e.get(this, TextureStage::m_pkTexture);
     let shadow = SHADOWED_TEXTURES.wrapping_add(stage.wrapping_mul(4));
-    if force == 0 && texture == e.global::<u32>(shadow) {
+    if force == 0 && texture == e.global::<u32>(shadow) && !address_left_over(e, this, stage) {
         return true;
     }
     e.set_global(shadow, texture);
