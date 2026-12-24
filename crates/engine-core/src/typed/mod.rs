@@ -437,6 +437,41 @@ impl State {
 pub const DIRECT_CALLS_STEP: bool =
     cfg!(not(target_os = "horizon")) || option_env!("NVSW_TURNOS_DIRECTOS").is_some();
 
+/// Whether a `typed_call!` of a family that is on by default is a Rust call without asking the engine
+/// ([`always_direct`]). Switch, b254: in the console's build, where the test (a load, a bit and a branch, with the
+/// call by address behind it) stood at each of its 150,000 or so sites. There `NV_TYPED` can't turn those families
+/// off and a call trace doesn't see their direct calls ([`switch_on`] says so in the log).
+/// `NVSW_PREGUNTAR_NATIVAS=1` when building puts the test back.
+pub const DIRECT_WITHOUT_ASKING: bool =
+    cfg!(target_os = "horizon") && option_env!("NVSW_PREGUNTAR_NATIVAS").is_none();
+
+/// The families [`always_direct`] takes: the 54 past their gate on the console (`[typed] familias encendidas`).
+/// The others (`io_tasks` 60, `bs_core` 61, `bs_audio` 62, and numbers no family has) go on asking.
+const ALWAYS_ON: FamilyBits = 0x0fff_feff_5fff_bfe7;
+
+/// Whether the call of `family` at `addr` is direct on every engine of the console: the family is on by default
+/// and nothing is ever registered over `addr`. The addresses named here are the ones something is registered over
+/// among those a `typed_call!` names (`switch/scripts/perf/revisar_nativas.py` finds them): the host's inflate
+/// (`host::native_inflate`), the in-memory files' read and seek (`host::game_file`), Havok's add-reference
+/// (`NV_HAVOK_REFS`) and the fade node's three calls a parallel walk logs (`NV_PAR_RENDER`). Both arguments are
+/// constants at a call site, so this leaves no code there.
+#[inline(always)]
+const fn always_direct(family: FamilyId, addr: u32) -> bool {
+    ALWAYS_ON & family.bit() != 0
+        && !matches!(
+            addr,
+            0x00b4_3fe0
+                | 0x00b4_4000
+                | 0x00b4_5db0
+                | 0x00b0_0590
+                | 0x00b0_0650
+                | 0x00c9_0510
+                | 0x00b6_3500
+                | 0x00b6_3090
+                | 0x00b6_bb30
+        )
+}
+
 impl Engine {
     /// Whether a [`typed_call!`](crate::typed_call) of `family` at `addr` is a Rust call now. In a
     /// play or release build one load and one test, and `addr` isn't read. A build with debug
@@ -450,6 +485,10 @@ impl Engine {
     pub fn typed_direct(&self, family: FamilyId, addr: u32) -> bool {
         #[cfg(any(test, feature = "test-support"))]
         self.typed.asked_direct.set(true);
+        // Switch (b254): nothing at all for the families that are always on.
+        if DIRECT_WITHOUT_ASKING && always_direct(family, addr) {
+            return true;
+        }
         // Switch (b204): one load and one test for a family with nothing registered over it. In a
         // build with debug assertions every call goes on to [`Engine::typed_direct_checked`].
         if !cfg!(debug_assertions) && self.typed.plain & family.bit() != 0 {
@@ -813,6 +852,12 @@ fn switch_on(e: &mut Engine, on: &[(&Family, Mode)]) {
         on.len(),
         allowed
     );
+    if DIRECT_WITHOUT_ASKING && ALWAYS_ON & !allowed != 0 {
+        eprintln!(
+            "[typed] apagadas {:#018x}, pero esta build las llama en directo igual (NVSW_PREGUNTAR_NATIVAS=1 al compilar)",
+            ALWAYS_ON & !allowed
+        );
+    }
     e.typed.dual = dual;
     e.typed.moved = moved;
     e.typed.freed = freed;
@@ -972,6 +1017,25 @@ macro_rules! typed_call {
     (@slice inline, $e:ident, $addr:expr) => {};
     (@caller step, $e:ident) => { $e };
     (@caller inline, $e:ident) => { $e.inline_helper() };
+}
+
+#[cfg(test)]
+mod always_direct_tests {
+    use super::{always_direct, FamilyId};
+
+    /// Switch (b254): the families on by default go direct but at the addresses something replaces; the ones off by
+    /// default, and the numbers no family has, still ask.
+    #[test]
+    fn only_the_families_always_on_skip_the_question() {
+        assert!(always_direct(FamilyId::new(9), 0x0040_1000));
+        assert!(always_direct(FamilyId::new(43), 0x0046_12e0));
+        for addr in [0x00b4_3fe0, 0x00b4_4000, 0x00b4_5db0, 0x00b6_3500, 0x00c9_0510] {
+            assert!(!always_direct(FamilyId::new(9), addr), "{addr:08x}");
+        }
+        for off in [3, 4, 14, 29, 31, 40, 60, 61, 62, 63] {
+            assert!(!always_direct(FamilyId::new(off), 0x0040_1000), "{off}");
+        }
+    }
 }
 
 #[cfg(test)]

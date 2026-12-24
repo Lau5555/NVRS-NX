@@ -844,6 +844,22 @@ const _: fn() = || {
     movable::<Mem>();
 };
 
+/// Whether a plain guest store asks for the store diagnostics (`Mem::store_diag`: the write watch, the block
+/// check's store mode, the race census, the store track, the store log). Switch, b254: not in the console's build,
+/// where none runs in play and the test sat before each of the store sites of the native code. What needs the
+/// watch says so there and stays off ([`store_watch_missing`]). `NVSW_VIGILAR_ESCRITURAS=1` when building puts
+/// it back.
+pub const STORE_WATCH: bool =
+    cfg!(not(target_os = "horizon")) || option_env!("NVSW_VIGILAR_ESCRITURAS").is_some();
+
+/// Whether this build lacks the watch `what` needs, said once a use in the log.
+pub fn store_watch_missing(what: &str) -> bool {
+    if !STORE_WATCH {
+        eprintln!("[mem] {what}: esta build no vigila las escrituras (NVSW_VIGILAR_ESCRITURAS=1 al compilar)");
+    }
+    !STORE_WATCH
+}
+
 /// `m` locked; a lock a panic left poisoned is taken as it is (a diagnostic's findings: the panic
 /// stops the run anyway).
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -1549,6 +1565,7 @@ impl Mem {
             alloc_threads: HashMap::new(),
             freed_threads: HashMap::new(),
         }));
+        let store = store && !store_watch_missing("block check de escrituras");
         self.check_store = store;
         self.store_diag |= store;
         self.other_diag |= store;
@@ -2064,6 +2081,9 @@ impl Mem {
     /// Diagnostic, not game behaviour: the race census ([`crate::race_census`]) counts every
     /// store from now on, writing its report to `path`. Stepped threads only.
     pub fn enable_race_census(&mut self, path: String) {
+        if store_watch_missing("NV_RACE_CENSUS") {
+            return;
+        }
         self.race = Some(Box::new(crate::race_census::RaceCensus::new(path)));
         self.store_diag = true;
         self.other_diag = true;
@@ -2078,7 +2098,7 @@ impl Mem {
         if let Some(t) = &self.track {
             return Some(t.clone());
         }
-        if self.shared.is_some() {
+        if self.shared.is_some() || store_watch_missing("NV_CULL_COMPACT") {
             return None;
         }
         let t = std::sync::Arc::new(track::Track::new());
@@ -2420,6 +2440,8 @@ impl Mem {
             return;
         }
         self.unwatch(start);
+        // Without the watch it still sees the bulk writes, the zeroing and the frees.
+        store_watch_missing("watch de memoria");
         let w = self.watch.get_or_insert_with(|| {
             Box::new(Watch {
                 ranges: BTreeMap::new(),
@@ -3570,7 +3592,8 @@ impl Mem {
         }
         // One test for both diagnostics (the write watch, the block check's store mode), so a
         // normal run pays a single predictable branch per store.
-        if self.store_diag {
+        // Switch (b254): not in the console's build ([`STORE_WATCH`]).
+        if STORE_WATCH && self.store_diag {
             return self.store_watched(a, b);
         }
         debug_assert!(N <= 8);
