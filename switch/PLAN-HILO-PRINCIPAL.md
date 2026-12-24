@@ -3047,6 +3047,11 @@ escribió nada en las celdas: nunca hubo 8 cargas en curso ni por terminar, así
 **`NVSW_STICK_FRESCO=1` con el ritmo de la b251 (salón, ABBA):** 198 y 200 ms contra 220 y 231, peor 214 contra 264, mismos FPS (18,0 y 22,2): prendido
 por defecto en la b252 (`=0` lo apaga). Con el ritmo queda como la b249 sin él y con los cuadros parejos.
 
+**Pelea b251 / b252 / `NVSW_FISICA_PASOS=2` (ABBA; b251 con una sola pasada entera).** Pasos 3 → 2, dos pasadas cada uno: tiros grande 4,33 → 4,71,
+granadas 4,76/4,54/4,29 → 5,80/6,90/5,61, giro grande 5,14 → 7,10, después 10,8 → 15,1 FPS (ahí la b252 dio 7,3 y 14,3), giro chico 10,7 → 10,3
+(una pasada contra dos), tras la carga igual (38,6 y 38,4). **No se enciende solo:** por debajo de 30 FPS los objetos y cuerpos avanzan hasta un tercio menos
+por cuadro que ahora. b252 contra b251: +5 a +23 % en la grande y -11 % en `hormigas-tiros`, contra una sola pasada: no concluye.
+
 ### b253 (24/12, sin compilar para la consola): el mezclador de sonido por tramos
 
 - Perfil de pelea de la b250: `bs_audio_manager_update` 39 ms de 227 por cuadro en el principal, 15 de ellos
