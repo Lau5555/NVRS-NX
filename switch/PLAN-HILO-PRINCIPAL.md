@@ -2928,6 +2928,25 @@ hace con las celdas de hoy y **la cámara de la captura** (`CachedDraw::range_ca
 Misma partida: encendida desde el menú rápido en la presentación 4501, a la misma cantidad de dibujos (~465) bajó de 26 a 9–14 FPS y la cola pasó de 5 a
 50–99 ms. Con otra vista, 19–20 FPS hasta el final. Es un agregado de nv-rs, no del juego original. Quedó guardada en `settings.ini`.
 
+### Quién tiene la memoria · 24/12
+
+Partida de Lauty con la b248 (5 minutos): libre 1225 → 384 MiB de 3011. Con el registro se explica esto del uso final (2627):
+
+| Dueño | MiB |
+|---|---:|
+| Ventana de memoria del juego (`mem.rs`, `LOW` 1 GiB + `HIGH` 32 MiB), apartada entera al arrancar | 1056 |
+| Texturas | 196 |
+| Espejos de lectura (`Device::kept`): copia de cada nivel por si el juego la relee | 170 |
+| Búferes y su copia | 121 |
+| Sin explicar | ~1080 |
+
+- De los ~840 MiB que creció, texturas, búferes y espejos son ~420. El resto no tiene dueño conocido.
+- **b250:** `memoria_por_duenio` escribe cada 600 cuadros lo de deko3d (`dkp_live`), los sonidos guardados y hasta dónde llegó la ventana del juego.
+- **Candidatos, después de ver esos números:** no guardar el espejo de las texturas comprimidas y releerlas de la GPU si el juego las pide
+  (`d3d9device::stage` corta el programa si no puede leer, así que tiene que ser seguro); achicar la ventana de 1 GiB sólo si sobra (con 768 MiB murió la b143).
+
+**Meta de calidad (Lauty, 24/12): el perfil medio de PC.** Primero combate y memoria. Después, de a uno y midiendo: anisotrópico 8x, árboles, pasto, sombras y reflejos.
+
 ### Cierre por memoria jugando con la b241 · Claude · 24/12
 
 A los 24 minutos de partida el proceso terminó en `rust_oom`: `sin memoria: pedi 9572282 B`, cuadro 31718. Pila: `bsaudiomanager::update_sound` →

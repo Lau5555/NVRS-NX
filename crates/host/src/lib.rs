@@ -74,6 +74,8 @@ pub mod uncap;
 /// registra en `compat::STOP_SOUND`, que `userAppExit` llama con el sistema de archivos montado.
 #[cfg(target_os = "horizon")]
 pub use engine_platform::stop_sound_for_exit;
+/// Switch (b250): what the game's sounds take, for the log.
+pub use engine_platform::dsound::kept_bytes as sound_kept_bytes;
 #[cfg(target_os = "horizon")]
 pub use engine_platform::vorbisfile::timing as ogg_timing;
 #[cfg(target_os = "horizon")]

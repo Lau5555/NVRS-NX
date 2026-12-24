@@ -2302,6 +2302,16 @@ fn with_voice(e: &mut Engine, at: u32, f: impl FnOnce(&mut Voices, u32)) {
     }
 }
 
+/// Switch (b250): the sounds the buffers keep and their bytes, for the log's memory line.
+pub fn kept_bytes(e: &Engine) -> (usize, u64) {
+    let _kernel = engine_core::real_threads::kernel_guard(e);
+    let samples = &state_ref!(e).sound.samples;
+    (
+        samples.len(),
+        samples.values().map(|kept| kept.len() as u64).sum(),
+    )
+}
+
 /// Tells the output where the game's clock is now (`Pace`); called at every sound call that
 /// reads the clock or changes a voice.
 pub fn tick(e: &mut Engine) {

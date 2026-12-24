@@ -239,7 +239,7 @@ fn soltar_reserva() {
 /// El bloque de `scripts/patch.py` con el que se compiló: `log.txt` dice cuál corre, para no
 /// mirar la corrida de un build viejo creyendo que es la última.
 #[cfg(target_os = "horizon")]
-const PARCHE: u32 = 249;
+const PARCHE: u32 = 250;
 
 /// Bloque 73: la memoria de transferencia de nvdrv (`__nx_nv_transfermem_size`, weak en libnx con
 /// 8 MiB). nvservices guarda ahí lo de cada handle de nvmap, y deko3d hace un `DkMemBlock` por
@@ -650,6 +650,28 @@ fn sha_del_nro() -> String {
         }
     }
     format!("{} ({total} B)", h.hex())
+}
+
+/// b250: quién tiene la memoria. La partida del 24/12 con la b248 bajó de 1225 a 384 MiB libres en cinco minutos y
+/// los números que había (texturas, búferes y espejos de lectura, en `NV_D3D9 wgpu: memoria`) explican la mitad.
+#[cfg(target_os = "horizon")]
+fn memoria_por_duenio(e: &engine_core::Engine, frame: u64) -> String {
+    unsafe extern "C" {
+        fn dkp_live(out: *mut u64);
+    }
+    let mut placa = [0u64; 2];
+    // SAFETY: `dkp_live` (`wgpu-dk/native/bridge.c`) escribe dos números y sólo lee contadores.
+    unsafe { dkp_live(placa.as_mut_ptr()) };
+    let (sonidos, bytes) = host::sound_kept_bytes(e);
+    format!(
+        "[nvhost] b250: memoria{}; placa {} MiB en {} bloques; sonidos {} MiB en {sonidos}; ventana del juego: tope {} MiB, por dar {} MiB (frame {frame})",
+        heap_libre(),
+        placa[1] >> 20,
+        placa[0],
+        bytes >> 20,
+        e.mem.heap_top() >> 20,
+        e.mem.heap_available() >> 20,
+    )
 }
 
 /// Bloque 168: lo que le queda libre al heap de newlib, para la línea del 115. El kernel cuenta
@@ -2300,6 +2322,8 @@ fn main() {
         // (una pausa entre frames, sin tocar la SD; por defecto 0).
         if frames % log_cada == 0 {
             log(&format!("[nvhost] frame {frames}"));
+            #[cfg(target_os = "horizon")]
+            log(&memoria_por_duenio(&game.engine, frames));
             // b233: el pase del turno entre el juego y este bucle, promedio por cuadro.
             #[cfg(target_os = "horizon")]
             if tirones.is_some() {
