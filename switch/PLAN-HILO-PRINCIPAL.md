@@ -3052,6 +3052,9 @@ granadas 4,76/4,54/4,29 → 5,80/6,90/5,61, giro grande 5,14 → 7,10, después 
 (una pasada contra dos), tras la carga igual (38,6 y 38,4). **No se enciende solo:** por debajo de 30 FPS los objetos y cuerpos avanzan hasta un tercio menos
 por cuadro que ahora. b252 contra b251: +5 a +23 % en la grande y -11 % en `hormigas-tiros`, contra una sola pasada: no concluye.
 
+**`NVSW_RITMO_GPU=propio` (b252, salón, ABBA): descartado.** Quieto 15,4 contra 18,1 FPS (ambas pasadas de cada uno iguales), girando 21,4 contra 22,1, y
+el mando empeora: 220 y 223 ms contra 200 y 198. Queda `=1`. En el salón lo que falta es GPU: esperar de otra forma no baja el retraso.
+
 ### b253 (24/12, sin compilar para la consola): el mezclador de sonido por tramos
 
 - Perfil de pelea de la b250: `bs_audio_manager_update` 39 ms de 227 por cuadro en el principal, 15 de ellos
