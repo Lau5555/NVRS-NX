@@ -41,6 +41,28 @@ pub fn hk_cpu_job_thread_pool_clear_timer_data(e: &mut Engine, this: Ptr) {
     }
 }
 
+/// The working memory of a pool thread: main's size (`00c68230` gives main 0x60000; an AI thread has 0x16800).
+const WORKING_MEMORY: u32 = 0x0006_0000;
+
+/// Gives the calling pool thread's `router` what `AITaskThread::OnStartup` (`008c9d70`) gives an AI thread's: the
+/// thread's memory (+0x10) as the allocator of +0xc and +0x18 (the solver allocator the router got has no buffer in
+/// this game), and a block of its own as the stack at +0 (cursor), +4 (base) and +8 (end). Answers the block, 0 when
+/// the router already had a stack.
+fn give_working_memory(e: &mut Engine, router: u32) -> u32 {
+    if e.mem.u32(router + 4) != 0 {
+        return 0;
+    }
+    let memory = e.mem.u32(router + 0x10);
+    e.mem.set_u32(router + 0xc, memory);
+    e.mem.set_u32(router + 0x18, memory);
+    let block = e.vcall(memory, 4, &args![WORKING_MEMORY]).u32();
+    e.mem.set_u32(router, block);
+    e.mem.set_u32(router + 4, block);
+    e.mem
+        .set_u32(router + 8, block.wrapping_add(WORKING_MEMORY));
+    block
+}
+
 // Typed from 00d2cfb0
 pub fn hk_worker_thread_func(e: &mut Engine, thread: Ptr) -> u32 {
     let r = thread.addr();
@@ -72,6 +94,13 @@ pub fn hk_worker_thread_func(e: &mut Engine, thread: Ptr) -> u32 {
             0x00cb_b930,
             crate::havok::lifecycle::hk_base_system_init_thread(e, crate::word_as(router))
         );
+        // Switch (`NVSW_FISICA_HILOS=1`): the game makes Havok's memory with a thread stack size of 0 and gives main
+        // and its AI threads theirs by hand. It never starts these threads, so nobody gives them one.
+        let block = if crate::havok::shared_step::enabled() {
+            give_working_memory(e, router)
+        } else {
+            0
+        };
         if e.mem.i32(shared + 0x10) > 0 {
             let stream = monitor_stream(e);
             let size = e.mem.u32(shared + 0x10);
@@ -127,6 +156,13 @@ pub fn hk_worker_thread_func(e: &mut Engine, thread: Ptr) -> u32 {
                 0x00d0_4380,
                 crate::havok::lifecycle::hk_semaphore_acquire(e, crate::word_as(r + 0x24))
             );
+        }
+        if block != 0 {
+            let memory = e.mem.u32(router + 0x10);
+            e.vcall(memory, 8, &args![block, WORKING_MEMORY]);
+            for word in [0u32, 4, 8] {
+                e.mem.set_u32(router + word, 0);
+            }
         }
         engine_core::typed_call!(
             crate::havok::FAMILY,

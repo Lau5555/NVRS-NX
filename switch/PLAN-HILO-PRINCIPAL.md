@@ -3266,3 +3266,18 @@ que recortar:** queda repartir (`NVSW_FISICA_HILOS`) o dar menos pasos (`NVSW_FI
 
 **Pruebas de `engine-core` (`typed::`):** 159 pasan y 2 fallan, igual que sin el cambio (`families_past_31…`, `families_after_a_setup…`): esperan que registrar encima
 apague la familia entera, y desde el bloque 32 sólo sale esa dirección. Falta actualizarlas.
+
+## b253 medida · 24/12 · la configuración normal terminó todas sus pasadas
+
+Dos pasadas de cada build, partida 17, reloj de fábrica. Memoria libre mínima 806 MiB, chip 46,6 °C.
+
+- **Celdas:** norte 25,6 → 25,5 FPS; oeste 23,0 → 22,8: igual. Cuadros de más de 100 ms: 2 → 4 y 7 → 12 (sumando dos pasadas); tirones anotados 41 y 43 → 55 y 50.
+  **Los tirones al cruzar no mejoraron y pueden ser algo más.** `[caras253]`: las cargas esperan 220–660 ms a una cara.
+- **Pelea, fuera del ruido:** tiroteo chico 6,3 → 7,6; giro chico 8,9 → 10,5 (la b252 con una sola pasada); hormigas antes 17,2 → 18,9; hormigas a tiros 7,3 → 8,6.
+  **Dentro del ruido:** hormigas giro, pelea grande (4,3 → 4,4) y granadas. La pelea no se repite igual: casi todos los tramos acaban en otra posición.
+- **`NVSW_REPETICION`:** `[repeticion253]` no salió nunca en la represa y las fotos con y sin son equivalentes. La roca estirada sigue: **su causa es otra**.
+- **Sonido:** sin comprobar de oído.
+- **`NVSW_FISICA_HILOS=1` (apagada) se cae al cargar la partida:** `write to unmapped memory at 00002080`, en `00d93ba0`, hilo del grupo de Havok. El juego crea la memoria
+  de Havok con pila de hilo 0 (`00c68230`) y se la da a mano al principal (0x60000) y a los de IA (0x16800, `008c9d70`); a los del grupo, nadie. `0x2080` son sus
+  dos listas de 0x1000 y un bloque de 0x80 contados desde cero. **Hecho para la b254:** `give_working_memory` les da lo mismo que a los de IA. Sin compilar ni medir;
+  puede haber más fallos detrás de éste.
