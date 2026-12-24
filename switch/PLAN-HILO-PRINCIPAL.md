@@ -3083,3 +3083,13 @@ por defecto en la b252 (`=0` lo apaga). Con el ritmo queda como la b249 sin él 
 - **Imágenes de menú (b253, sin compilar):** una ruta con `/` no se encontraba en la paleta y se buscaba en la SD en cada actualización.
 - **Descartados por ahora:** lista de cambios de proceso (menos de 1 ms en la pelea); la música por cuadro no aparece en el perfil.
 - **Hallado de paso:** en la pelea de la b250 las calcomanías proyectadas (impactos) cuestan ~8 ms por cuadro. A mirar.
+
+### Partida del usuario con la b251 (24/12, 22 min, exterior de noche, sin cierres)
+
+- 17,9 FPS de media jugando (59 % del tiempo entre 12 y 18). La anterior (b248) dio 21,6, pero **no se comparan**: otro lugar, más pelea y
+  más ajustes gráficos (distancias 6/4/4, pasto a 3000).
+- **Pop-in: se corrige lo dicho con la b251 en `ruta-celdas`.** Acá las cargas sí se amontonan: 58 veces, hasta 450 por terminar y 35 s (549
+  cuadros) en vaciarse. El principal las termina con 1 a 3 ms por cuadro, así que a 16 FPS avanza mucho menos que a 60. Ya existe
+  `NVSW_CARGA_RITMO=1` (reparte según el tiempo del cuadro): medirlo donde se amontonan, con FPS y tiempo de vaciado.
+- 542 ms por el candado de caras (`011d5a9c`), 458 de ellos esperando a que otro hilo lea la SD.
+- Tres de 995, 1472 y 1875 ms: el hilo de dibujo en «trabajo propio», sin causa conocida. Dos guardados, de 1,1 y 2,3 s.
