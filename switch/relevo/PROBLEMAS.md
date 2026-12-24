@@ -62,7 +62,7 @@ espera. En la pelea grande el cuadro dura lo del hilo 32 (146 ms) más lo que el
 Tres núcleos disponibles y uno solo ocupado de verdad. En la b241, el casino gasta 22,8 ms en dibujar, 14,4 en la escena y 14,0 en decidir qué se ve, de un
 cuadro de 50. El perfil propio es plano: ninguna función pasa del 2 %, así que **no hay una función mágica para optimizar**.
 
-- `NV_PAR_BONES` no ganó. `NV_PAR_RENDER=1` baja a 2–3 FPS y **nadie sabe por qué**: explicarlo es un buen encargo.
+- `NV_PAR_BONES` no ganó. `NV_PAR_RENDER=1` baja a 2–3 FPS: muy probable, un aviso escrito a la SD en cada reparto (arreglo para la b254, sin comprobar; ver el final de `../PLAN-HILO-PRINCIPAL.md`).
 - **Sin intentar:** preparar un cuadro mientras se dibuja el anterior. Es lo que más podría dar y lo más riesgoso.
 - El cuarto núcleo necesita un NPDM propio. No está pedido: consultar antes.
 - PGO queda para cuando una build pase todas las pruebas, con permiso del usuario.
@@ -111,7 +111,7 @@ SD quita algunos de los largos, no sube los FPS.
 ## Por dónde empezar sin consola
 
 1. Leer `havok/` buscando copias, búsquedas lineales y trabajo repetido por par de choque (punto 1).
-2. Explicar por qué `NV_PAR_RENDER=1` se hunde (punto 2).
+2. Hacer que el principal también camine tareas en `NV_PAR_RENDER` (`caller_swap` se niega desde el 20/12).
 3. Diseñar, sin escribir código todavía, un cuadro solapado: qué datos comparten el principal y el dibujo (punto 2).
 4. Seguir en el código el camino de un guardado y ver qué escribe el hilo principal (punto 3).
 

@@ -395,17 +395,22 @@ impl State {
                 // dirección a la familia entera (`dispatch`: 206 funciones). Límite: una llamada de
                 // Rust a Rust sin `typed_call!` a ese miembro no ve lo registrado.
                 if bit & (self.dual | self.moved | self.freed) == 0 {
-                    if !self.overridden.contains(&addr) {
+                    // Se avisa una vez por dirección y por motor: los ayudantes de `NV_PAR_RENDER` las instalan
+                    // en cada reparto, y en la consola cada aviso son varias escrituras a la SD.
+                    let first = !self.overridden.contains(&addr);
+                    if first {
                         self.overridden.push(addr);
                     }
                     self.overridden_fams |= bit;
                     self.settle();
                     let k = overridden_slot(addr);
                     self.overridden_filter[k >> 6] |= 1 << (k & 63);
-                    eprintln!(
-                        "[typed] {addr:08x} registrado encima: sólo esa dirección va por dirección (familia {})",
-                        bit.trailing_zeros()
-                    );
+                    if first {
+                        eprintln!(
+                            "[typed] {addr:08x} registrado encima: sólo esa dirección va por dirección (familia {})",
+                            bit.trailing_zeros()
+                        );
+                    }
                     return;
                 }
                 // Switch (bloque 30): qué registro apaga una familia entera (va a stderr.txt).

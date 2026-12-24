@@ -3248,3 +3248,21 @@ video de la introducción (un dibujo por cuadro), no un límite de FPS.
 - No hay pelea ni salón en esta partida, y es otra versión del juego: no sirve para decir cuál port va mejor en esos lugares.
 - Para copiar la idea (no el código): un renglón cada 10 s con 1 % peor, cuadro más largo, GPU media y retraso del mando hasta la GPU terminada.
 - Paneles de desarrollo con L+R y la cruceta: arriba datos, derecha opciones, abajo consola (lee y cambia opciones por nombre), izquierda logros.
+
+## Por qué se hunde `NV_PAR_RENDER=1` · 24/12 · causa muy probable, sin comprobar en la consola
+
+- En cada reparto, cada ayudante instala tres funciones (`00b63500`, `00b63090`, `00b6bb30`, `par.rs::install_logging`). `typed::State::replaced` avisaba con
+  `eprintln!` **cada vez** (agregado nuestro, bloque 32): 7 escrituras por aviso, 42 por reparto con dos ayudantes, sin búfer y a la SD, con el principal esperando.
+- **Por qué no se veía:** `stderr` va a `stderr.txt` sólo hasta que abre deko3d; después, a `deko3d-stderr.txt`, que cada arranque pisa y esas series no guardaron.
+- **Por qué empezó después:** esas tres son nativas (y avisan) desde el 20/12 (`f841f05ee`, `d5c8c8051`). b39 (15/12): 9,4–10,7 FPS contra 10,9. b207: 1,0.
+- **Hecho para la b254:** se avisa una vez por dirección y por motor. Comprobar: `deko3d-stderr.txt` con 6 avisos como mucho, y los FPS.
+- **Lo que queda:** desde esa misma fecha `caller_swap` se niega (`would_disable_family`) y **el principal no camina ninguna tarea: sólo espera** a los ayudantes. Para
+  ganar algo tiene que participar: permitirlo en familias en modo `on` y, al reponer, sacar la dirección de `overridden` y rehacer el filtro.
+- **Sin prometer:** cuando andaba (b32–b39) tampoco ganaba. Entonces esperaba girando y mandaba otra cosa; ahora duerme (b242) y «qué se ve» son 14 de 50 ms en el casino.
+
+**Hilo 32 (física), perfil completo de la b252:** ocupado 46 %. De eso, Havok 73 % repartido en muchas funciones (la mayor, 2,7 %), llamadas 6 %, candados y TLS 4 %,
+poner en cero 4 % (la b253 ya quita los marcos grandes). Choque contra mallas (`bv_tree_process`) un tercio; la consulta al árbol, 10 %. **No hay un gasto suelto
+que recortar:** queda repartir (`NVSW_FISICA_HILOS`) o dar menos pasos (`NVSW_FISICA_PASOS`).
+
+**Pruebas de `engine-core` (`typed::`):** 159 pasan y 2 fallan, igual que sin el cambio (`families_past_31…`, `families_after_a_setup…`): esperan que registrar encima
+apague la familia entera, y desde el bloque 32 sólo sale esa dirección. Falta actualizarlas.
