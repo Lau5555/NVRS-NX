@@ -3002,3 +3002,11 @@ radio menor a 600 que lleva 20 cuadros sin verse aparece entero si ya está dent
 los cuadros de 60 FPS que duró el anterior, de 1 a 3 ms (`NVSW_CARGA_RITMO`, encendido; `=0` lo apaga), y anota cada pila en `stderr.txt`
 (`[carga250] N cargas por terminar, listas en X ms`). Otras diferencias con `medium.ini` que adelantan o acortan: `fTreeLoadDistance` 0 contra
 25000, `fBlockLoadDistanceLow` 25000 contra 50000, `fSplitDistanceMult` 0,75 contra 1, `fLightLODStartFade` 200 contra 1000, `fSpecularLODStartFade` 200 contra 500, hierba 0 contra 3000.
+
+**b249 medida (24/12):** Textures2 sin comprimir: +1,0 % y +1,2 % en celdas, tirones iguales: no se usa. Terreno: ocho vistas del lago sin la mancha
+gris (falta la orilla misma). Mando en el salón: 200 y 211 ms como está, 195 y 194 con `NVSW_STICK_FRESCO=1`, 208 y 210 con dos imágenes (que además
+pierde 12 a 17 % de FPS): el retraso está en la cola de la GPU, no en la lectura.
+
+**Ritmo de los cuadros (b251, sin medir):** quieto en el salón los cuadros duran 36, 36, 90 y 60 ms en ciclo (55 de media, la GPU). Nada frenaba al
+procesador salvo el anillo de comandos lleno. `dkp_present` espera ahora a que la GPU termine el cuadro anterior (`NVSW_RITMO_GPU=1`; `0` lo apaga,
+2 y 3 dan más margen). Se espera cuadros parejos y menos retraso; los FPS medios no deberían cambiar. Medir con `ruta-mando-salon.txt`.

@@ -57,7 +57,17 @@ static bool gpu_wait_unlocked = true;
 // copia desde la última Full, cuando se invalida la L2 o al cerrar la grabación (antes del fence).
 // `DKP_BARRIER=full` vuelve a Full siempre.
 static bool barrier_always_full = false;
+// b251: how many whole frames may wait behind the one the GPU draws (dkp_present). Without a limit the CPU ran ahead
+// until the gpfifo ring was full and then stopped for a frame and a half: standing still in a saloon the frames
+// took 36, 36, 90 and 60 ms over and over (55 of GPU), and a stick's turn took 200 ms to show. `NVSW_RITMO_GPU=0`: no
+// limit, as before.
+static uint32_t frames_ahead = 1;
 static void read_chunk_pool_limit(void) {
+    const char *r = getenv("NVSW_RITMO_GPU");
+    if (r && *r)
+        frames_ahead = (uint32_t)strtoul(r, NULL, 10);
+    if (frames_ahead > 3)
+        frames_ahead = 3;
     const char *b = getenv("DKP_BARRIER");
     if (b && *b)
         barrier_always_full = strcmp(b, "full") == 0;
@@ -225,6 +235,10 @@ typedef struct {
         uint32_t entries;
     } kicks[kick_slots];
     uint32_t kick_head, kick_count, kick_entries;
+    // The last kickoff of the last frames presented, by the frame's number (queue_lock; frames_ahead).
+    DkFence frame_fences[4];
+    bool frame_pending[4];
+    uint32_t frames_presented;
 } Context;
 
 typedef struct {
@@ -2162,10 +2176,29 @@ bool dkp_present(void *ptr, int slot) {
     Context *ctx = swapchain->ctx;
     mutexLock(&ctx->queue_lock);
     bool ok = queue_healthy_locked(ctx);
+    bool wait = false;
+    DkFence earlier;
+    memset(&earlier, 0, sizeof(earlier));
     if (ok) {
         dkQueuePresentImage(ctx->queue, swapchain->native, slot);
         ok = queue_healthy_locked(ctx);
     }
+    if (ok && frames_ahead) {
+        // The frame's last kickoff says when the GPU is past it; none left: it already is.
+        const uint32_t at = ctx->frames_presented % 4;
+        ctx->frame_pending[at] = ctx->kick_count != 0;
+        if (ctx->kick_count)
+            ctx->frame_fences[at] = ctx->kicks[(ctx->kick_head + ctx->kick_count - 1) % kick_slots].fence;
+        const uint32_t before = (ctx->frames_presented + 4 - frames_ahead) % 4;
+        wait = ctx->frame_pending[before];
+        if (wait)
+            earlier = ctx->frame_fences[before];
+        ctx->frame_pending[before] = false;
+        ++ctx->frames_presented;
+    }
     mutexUnlock(&ctx->queue_lock);
+    // Without the lock, as wait_room_unlocked (a DkFence is a value). A GPU that takes longer only loses the pace.
+    if (wait)
+        dkFenceWait(&earlier, 250000000);
     return ok;
 }
