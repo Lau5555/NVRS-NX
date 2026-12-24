@@ -1552,6 +1552,36 @@ pub enum Entry<'a> {
     Scene(&'a [u8]),
 }
 
+impl Entry<'_> {
+    /// The entry's name, for the hitch log.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Entry::RenderStates(..) => "RenderStates",
+            Entry::StageStates(..) => "StageStates",
+            Entry::SamplerStates(..) => "SamplerStates",
+            Entry::Textures(..) => "Textures",
+            Entry::Shader { .. } => "Shader",
+            Entry::Layout { .. } => "Layout",
+            Entry::Streams(..) => "Streams",
+            Entry::Indices(..) => "Indices",
+            Entry::Constants { .. } => "Constants",
+            Entry::Viewport(..) => "Viewport",
+            Entry::Scissor(..) => "Scissor",
+            Entry::ClipPlane { .. } => "ClipPlane",
+            Entry::Draw { .. } => "Draw",
+            Entry::DrawIndexed { .. } => "DrawIndexed",
+            Entry::DrawUp { .. } => "DrawUp",
+            Entry::Target { .. } => "Target",
+            Entry::DepthStencil(..) => "DepthStencil",
+            Entry::Clear { .. } => "Clear",
+            Entry::StretchRect { .. } => "StretchRect",
+            Entry::QueryIssue { .. } => "QueryIssue",
+            Entry::Words { .. } => "Words",
+            Entry::Scene(..) => "Scene",
+        }
+    }
+}
+
 /// Little-endian words in a byte slice.
 #[derive(Clone, Copy, Debug)]
 pub struct Words<'a>(&'a [u8]);

@@ -1514,6 +1514,8 @@ impl Drop for Threaded {
 fn carry_out(chunk: &Chunk, backend: &mut dyn Backend, check: bool, hash: &mut u64) -> Reply {
     let mut encoded = Vec::new();
     let mut last = Reply::None;
+    let timing = crate::hitch::timing();
+    let mut mark = if timing { crate::hitch::mark() } else { 0 };
     for i in 0..chunk.len() {
         let cmd = chunk.get(i);
         if check {
@@ -1521,7 +1523,15 @@ fn carry_out(chunk: &Chunk, backend: &mut dyn Backend, check: bool, hash: &mut u
             wire::encode(&cmd, &mut encoded);
             *hash = wire::hash(*hash, &encoded);
         }
-        last = backend.execute(cmd);
+        if timing {
+            let name = cmd.name();
+            last = backend.execute(cmd);
+            let now = crate::hitch::mark();
+            crate::hitch::note_command(name, now.saturating_sub(mark));
+            mark = now;
+        } else {
+            last = backend.execute(cmd);
+        }
     }
     if chunk.check.is_some_and(|recorded| recorded != *hash) {
         panic!("NV_D3D9_STREAM_CHECK: the commands carried out differ from the commands recorded");

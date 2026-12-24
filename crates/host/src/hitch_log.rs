@@ -236,6 +236,9 @@ pub struct Frame {
     /// The render thread's and the queue thread's longest blocking call of the frame, with its time (ns)
     /// (`engine_platform::stream_hitch::take_longest`).
     pub longest_calls: [Option<(engine_platform::stream_hitch::Call, u64)>; 2],
+    /// The render thread's longest command and longest packet entry of 5 ms or more
+    /// (`engine_platform::stream_hitch::take_longest_command`).
+    pub longest_commands: [Option<engine_platform::stream_hitch::Longest>; 2],
     /// The game's frame tail split at its marks (`engine_core::stage_time::take_tail`): printed when the tail is
     /// [`TAIL_SPLIT_MS`] or more.
     pub tail: Option<engine_core::stage_time::Tail>,
@@ -777,6 +780,11 @@ impl Frame {
         let longest = self.longest_calls_words(TENTH_MS);
         if !longest.is_empty() {
             l += &format!(", the longest call {longest}");
+        }
+        for (c, w) in self.longest_commands.iter().zip(["command", "entry"]) {
+            if let Some(c) = c {
+                l += &format!(", the longest {w} {} {:.1} ms", c.name, ms(c.ns));
+            }
         }
         Some(l)
     }
@@ -1816,6 +1824,7 @@ impl HitchLog {
         };
         let longest_task = engine_core::hitch::take_longest_task();
         let longest_calls = engine_platform::stream_hitch::take_longest();
+        let longest_commands = engine_platform::stream_hitch::take_longest_command();
         // Taken every frame (its drains are the frame's), after `take_stages` passed the host's mark.
         let tail = engine_core::stage_time::take_tail();
         // The host's time that ended at this frame's `OnIdle`, taken every frame too.
@@ -1888,6 +1897,7 @@ impl HitchLog {
             hibernating,
             longest_task,
             longest_calls,
+            longest_commands,
             tail,
             host_gap,
             left_out,

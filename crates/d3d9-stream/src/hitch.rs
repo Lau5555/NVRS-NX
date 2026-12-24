@@ -414,6 +414,73 @@ pub fn take_longest() -> [Option<(Call, u64)>; 2] {
     })
 }
 
+/// The CPU's counter in nanoseconds, for the marks between commands: a register read on the console (19.2 MHz), so
+/// that thousands of marks a frame cost next to nothing.
+#[inline]
+pub fn mark() -> u64 {
+    #[cfg(all(target_os = "horizon", target_arch = "aarch64"))]
+    {
+        let t: u64;
+        // SAFETY: reads the counter register, which user code may read on this system.
+        unsafe { std::arch::asm!("mrs {}, cntpct_el0", out(reg) t, options(nomem, nostack)) };
+        (u128::from(t) * 625 / 12) as u64
+    }
+    #[cfg(not(all(target_os = "horizon", target_arch = "aarch64")))]
+    {
+        static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+        nanos(START.get_or_init(Instant::now).elapsed())
+    }
+}
+
+/// The longest single thing the render thread carried out: a command, or an entry of a native section's packets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Longest {
+    pub name: &'static str,
+    pub ns: u64,
+}
+
+/// A command or an entry shorter than this is not named.
+pub const NAMED_NS: u64 = 5_000_000;
+
+/// The frame's longest command and longest entry ([`note_command`], [`note_entry`]).
+static LONGEST_COMMAND: std::sync::Mutex<[Option<Longest>; 2]> = std::sync::Mutex::new([None; 2]);
+
+#[cold]
+fn keep_longest(which: usize, name: &'static str, ns: u64) {
+    let mut kept = LONGEST_COMMAND
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if kept[which].map_or(true, |k| k.ns < ns) {
+        kept[which] = Some(Longest { name, ns });
+    }
+}
+
+/// A command of the game's took `ns` on the render thread.
+#[inline]
+pub fn note_command(name: &'static str, ns: u64) {
+    if ns >= NAMED_NS {
+        keep_longest(0, name, ns);
+    }
+}
+
+/// An entry of a native section's packets took `ns` on the render thread (its command, `Packets`, holds many).
+#[inline]
+pub fn note_entry(name: &'static str, ns: u64) {
+    if ns >= NAMED_NS {
+        keep_longest(1, name, ns);
+    }
+}
+
+/// The longest command and the longest entry since the last take; none of [`NAMED_NS`] or more: `None`. A frame
+/// whose commands were slow with neither named was slow all along: the thread did not have its core.
+pub fn take_longest_command() -> [Option<Longest>; 2] {
+    std::mem::take(
+        &mut *LONGEST_COMMAND
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    )
+}
+
 /// Told when a thread starts (`1` a reply, `2` the frames in flight at `Present`, `3` room in the queue) and ends (`0`)
 /// a wait for the render thread: the engine notes it for the thread, so a thread that waits for the platform's lock
 /// while this one holds it can say what the holder was waiting for (installed by the platform layer).

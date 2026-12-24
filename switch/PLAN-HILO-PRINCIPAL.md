@@ -3093,3 +3093,6 @@ por defecto en la b252 (`=0` lo apaga). Con el ritmo queda como la b249 sin él 
   `NVSW_CARGA_RITMO=1` (reparte según el tiempo del cuadro): medirlo donde se amontonan, con FPS y tiempo de vaciado.
 - 542 ms por el candado de caras (`011d5a9c`), 458 de ellos esperando a que otro hilo lea la SD.
 - Tres de 995, 1472 y 1875 ms: el hilo de dibujo en «trabajo propio», sin causa conocida. Dos guardados, de 1,1 y 2,3 s.
+- b253 (sin compilar para la consola): con el candado de caras tomado por otro hilo, el principal deja las cargas para el cuadro siguiente,
+  700 ms como mucho (`NVSW_CARAS_ESPERA=0` lo apaga; línea `[caras253]`). Y `tirones.txt` nombra el comando y la entrada más largos del
+  hilo de dibujo. Si un tirón largo no trae ninguno de 5 ms o más, al hilo le faltó el procesador.

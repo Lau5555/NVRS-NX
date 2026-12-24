@@ -3156,6 +3156,7 @@ fn the_render_threads_frame_is_counted_before_main_stops_waiting_for_it() {
         .unwrap_or_else(|e| e.into_inner());
     hitch::set_on(true);
     let _ = hitch::take_longest();
+    let _ = hitch::take_longest_command();
     let mut s = Stream::threaded(
         Box::new(SlowSubmit {
             submit: Duration::from_millis(30),
@@ -3183,6 +3184,11 @@ fn the_render_threads_frame_is_counted_before_main_stops_waiting_for_it() {
     let (call, ns) = render.expect("the render thread's longest call");
     assert_eq!(call, hitch::Call::Submit);
     assert!(ns >= 30_000_000, "{ns}");
+    // The command it was in, by name (5 ms or more).
+    let [command, _] = hitch::take_longest_command();
+    let command = command.expect("the render thread's longest command");
+    assert_eq!(command.name, "Present");
+    assert!(command.ns >= 50_000_000, "{}", command.ns);
     // Main is not one of the timed threads.
     assert!(!hitch::timing());
     s.finish();

@@ -24,6 +24,7 @@ use super::{
     ffp, render_state_changed, sampler_state_changed, Arc, Device, Element, Obj, Viewport, A2M0,
     A2M1, RS_POINTSIZE,
 };
+use d3d9_stream::hitch;
 use d3d9_stream::native::{entries, Entry};
 use d3d9_stream::Handle;
 
@@ -51,11 +52,14 @@ impl Device {
     /// block (see the module documentation).
     pub(crate) fn packets(&mut self, chunk: &[u8]) {
         let mut changed = Changed::default();
+        let timing = hitch::timing();
+        let mut mark = if timing { hitch::mark() } else { 0 };
         for entry in entries(chunk) {
             let Ok(entry) = entry else {
                 self.warn("a native packet that cannot be read: the rest of its chunk is skipped");
                 break;
             };
+            let name = if timing { entry.name() } else { "" };
             match entry {
                 Entry::RenderStates(w) => {
                     for [s, v] in w.groups::<2>() {
@@ -229,6 +233,11 @@ impl Device {
                     self.port_words(state, &matrix);
                 }
                 Entry::Scene(bytes) => self.native_scene(bytes),
+            }
+            if timing {
+                let now = hitch::mark();
+                hitch::note_entry(name, now.saturating_sub(mark));
+                mark = now;
             }
         }
         self.hand_over_native(&changed);

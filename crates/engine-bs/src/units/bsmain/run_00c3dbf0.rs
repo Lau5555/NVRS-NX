@@ -285,6 +285,65 @@ fn play_pace(_: u32, _: u32) -> u32 {
     PLAY_PACE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Tries the face generation lock (`0044b130` on `011d5a9c`, the depth counted up when taken) and gives it back.
+const FACE_LOCK_TRY: u32 = 0x0065_2160;
+const FACE_LOCK_LEAVE: u32 = 0x0065_2190;
+
+/// The longest time in play main leaves the loads' finishes for a later frame while another thread holds the face
+/// generation lock, in ms (0: never).
+pub const FACE_WAIT_MOST_MS: u64 = 700;
+
+/// Whether this frame leaves the finishes for later: the lock is `held` by another thread, and main has not been
+/// leaving them for `most` ms already. `since`: when it began (none while the lock is free), in the clock of `now`.
+/// Past the limit the finishes run (and wait, as the game does) until the lock is seen free again.
+pub fn leave_for_later(since: &mut Option<u64>, held: bool, now: u64, most: u64) -> bool {
+    if !held {
+        *since = None;
+        return false;
+    }
+    now.saturating_sub(*since.get_or_insert(now)) < most
+}
+
+/// Switch (b253): a loading thread that builds a head (`QueuedHead::Run`, `0043ecb0`) holds the face generation lock
+/// all along, its SD reads included; the finish of a character's reference on main then waited for it (388 and
+/// 542 ms in the user's session of 24/12). The finishes can wait for a frame: the game itself leaves them for the
+/// next one when its time is up. Off with `NVSW_CARAS_ESPERA=0`.
+#[cfg(target_os = "horizon")]
+fn faces_being_made(e: &mut Engine) -> bool {
+    use std::time::Instant;
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    static SINCE: std::sync::Mutex<Option<u64>> = std::sync::Mutex::new(None);
+    if !*ON.get_or_init(|| std::env::var("NVSW_CARAS_ESPERA").map_or(true, |v| v.trim() != "0")) {
+        return false;
+    }
+    // Exactly 1 is the lock taken (the exe's own test, which counts its depth up only then).
+    let held = e.call(FACE_LOCK_TRY, &args![]).u8() != 1;
+    if !held {
+        e.call(FACE_LOCK_LEAVE, &args![]);
+    }
+    let now = START.get_or_init(Instant::now).elapsed().as_millis() as u64;
+    let mut since = SINCE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let began = *since;
+    let later = leave_for_later(&mut since, held, now, FACE_WAIT_MOST_MS);
+    if let (Some(began), None) = (began, *since) {
+        if now - began >= 100 {
+            eprintln!(
+                "[caras253] las cargas esperaron {} ms a que se armara una cara",
+                now - began
+            );
+        }
+    }
+    later
+}
+
+#[cfg(not(target_os = "horizon"))]
+fn faces_being_made(_: &mut Engine) -> bool {
+    false
+}
+
 /// Forgets `e`'s run's backlog: for an engine that drove [`fn_00c3dbf0_play_budget`] and goes (a test's), since a
 /// later engine can get its kernel's address.
 pub fn play_budget_forget(e: &Engine) {
@@ -332,6 +391,9 @@ pub fn fn_00c3dbf0_play_budget(e: &mut Engine, this: Ptr) -> bool {
         || e.mem.u32(this.addr().wrapping_add(MODE)) != MODE_SIX
     {
         return fn_00c3dbf0(e, this);
+    }
+    if faces_being_made(e) {
+        return true;
     }
     let queue = e.mem.u32(this.addr().wrapping_add(QUEUE));
     let queued = if queue == 0 {
@@ -410,6 +472,19 @@ mod tests {
     use super::*;
 
     type Log = std::rc::Rc<std::cell::RefCell<Vec<(u32, Vec<u32>)>>>;
+
+    #[test]
+    fn finishes_wait_for_a_face_only_so_long() {
+        let mut since = None;
+        assert!(!leave_for_later(&mut since, false, 5, 700));
+        assert!(leave_for_later(&mut since, true, 10, 700));
+        assert!(leave_for_later(&mut since, true, 709, 700));
+        // The limit: they run, and go on running until the lock is free.
+        assert!(!leave_for_later(&mut since, true, 710, 700));
+        assert!(!leave_for_later(&mut since, true, 2_000, 700));
+        assert!(!leave_for_later(&mut since, false, 2_010, 700));
+        assert!(leave_for_later(&mut since, true, 2_020, 700));
+    }
 
     const RUN: u32 = 0x00ee_0100;
     const PREPARE: u32 = 0x00ee_0200;
