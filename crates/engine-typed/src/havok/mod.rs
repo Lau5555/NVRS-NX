@@ -276,6 +276,7 @@ pub mod scene_attributes;
 pub(crate) mod sdk;
 pub mod serialization_and_statistics;
 pub mod serialized_blocks;
+pub mod shared_step;
 pub mod shape_queries_and_streams;
 pub mod shape_resources;
 pub mod shapes;

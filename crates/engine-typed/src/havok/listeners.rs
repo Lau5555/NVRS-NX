@@ -343,12 +343,14 @@ fn notify_world(e: &mut Engine, world: Ptr, offset: u32, callback: Callback, arg
         _ => Receiver::Reload,
     };
     let list = world.addr().wrapping_add(offset);
-    let mut index = e.mem.i32(list + SIZE).wrapping_sub(1);
-    while index >= 0 {
-        notify_at(e, list, index, callback, args, receiver);
-        index -= 1;
-    }
-    typed_call!(FAMILY, 0x00d0_0370, compact_world_list(e, Ptr::new(list)));
+    super::shared_step::with_listeners(e, |e| {
+        let mut index = e.mem.i32(list + SIZE).wrapping_sub(1);
+        while index >= 0 {
+            notify_at(e, list, index, callback, args, receiver);
+            index -= 1;
+        }
+        typed_call!(FAMILY, 0x00d0_0370, compact_world_list(e, Ptr::new(list)));
+    });
 }
 
 fn notify_entity(e: &mut Engine, entity: Ptr, callback: Callback) {
@@ -361,12 +363,14 @@ fn notify_entity(e: &mut Engine, entity: Ptr, callback: Callback) {
 
 fn notify_collision(e: &mut Engine, entity: Ptr, callback: Callback, event: u32) {
     let list = entity.addr() + COLLISION_LIST;
-    notify_short(e, list, callback, event);
-    typed_call!(
-        FAMILY,
-        0x00cf_f9b0,
-        compact_collision_list(e, Ptr::new(list)); inline
-    );
+    super::shared_step::with_listeners(e, |e| {
+        notify_short(e, list, callback, event);
+        typed_call!(
+            FAMILY,
+            0x00cf_f9b0,
+            compact_collision_list(e, Ptr::new(list)); inline
+        );
+    });
 }
 
 fn notify_constraint(e: &mut Engine, owner: u32, callback: Callback, instance: u32) {

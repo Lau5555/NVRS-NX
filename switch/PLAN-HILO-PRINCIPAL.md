@@ -3106,3 +3106,19 @@ por defecto en la b252 (`=0` lo apaga). Con el ritmo queda como la b249 sin él 
   - El hilo 31 está quieto 215 de 227 ms mientras el 32 hace la física y el principal lo espera 80. Repartir los choques entre los dos
     sería lo grande, pero comparten asignador, avisos y listas de contactos: no empezar sin el perfil completo del 32
     (`serie-b252-perfil.sh`; el de la b250 sólo guardó 40 funciones de ese hilo).
+
+### Física en dos hilos y pose de los lejanos · b253 · Claude · 24/12
+
+Pedidas por el usuario. Las dos van **apagadas de fábrica** y **sin medir**: el código está escrito, probado por
+partes en la PC y sin compilar entero (va al CI).
+
+- **`NVSW_FISICA_HILOS=1`**: usa la simulación en varios hilos que Havok ya trae en el ejecutable (`iSimType` 4),
+  con un hilo auxiliar (`iNumThreads:HAVOK`, 1 de fábrica). nv-rs la tenía bloqueada porque los avisos de choque
+  (sonidos, daño, impactos) correrían en dos hilos a la vez. `havok/shared_step.rs` les pone un candado
+  reentrante con espera máxima de 200 ms; si se vence, sigue sin él y lo escribe (`[fisica253]`).
+  La prueba de nv-rs con cajas da hasta 7 mm de diferencia contra el paso normal: no es idéntica bit a bit.
+  Mirar: caídas, cadáveres, sonidos y daño por choque, cuelgues. Las acciones (`applyAction`) corren sin candado.
+- **`NVSW_POSE_LEJOS=1`**: a más de 3000 unidades (43 m; la mira telescópica acerca), o fuera de la imagen y a más
+  de 1000, un personaje toma su pose cuadro por medio. Tiempos, sonidos, golpes y movimiento siguen en cada
+  cuadro. La marca de pendiente se borra al saltear: si queda puesta, el hilo de IA mueve los huesos mientras el
+  principal los dibuja. Techo: parte de los 6-7 ms de `0096c970`; en interiores casi nada. Cuenta: `[pose253]`.

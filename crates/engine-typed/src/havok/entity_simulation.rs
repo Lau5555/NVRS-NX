@@ -2085,7 +2085,15 @@ pub fn bhk_multithreaded_system_acquire_mt_resources(e: &mut Engine, this: Ptr, 
     const UI_MT_RESOURCE_OWNER: u32 = 0xc;
     const FRAME_BYTES: u32 = 4;
     let current = e.call(0x00fd_f1d0, &args![]).u32();
-    if e.mem.u32(this.byte_add(UI_MT_RESOURCE_OWNER).addr()) != current {
+    let owner = e.mem.u32(this.byte_add(UI_MT_RESOURCE_OWNER).addr());
+    if owner != 0 && owner != current && super::shared_step::enabled() {
+        // The step runs on the AI thread in play and on main around a load: the pool is the same for both. Making
+        // it again (two threads ended and made) each time the stepping thread changes would be a hitch.
+        e.mem
+            .set_u32(this.byte_add(UI_MT_RESOURCE_OWNER).addr(), current);
+        return;
+    }
+    if owner != current {
         e.with_stack(FRAME_BYTES, |e, local| {
             e.mem.set_u32(local.addr(), current);
             e.inline_helper()

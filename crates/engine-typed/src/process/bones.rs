@@ -470,6 +470,113 @@ pub fn parallel_update_animation_scenegraph(e: &mut Engine, this: Ptr) {
     });
 }
 
+// ----- far actors every other frame (Switch b253, `NVSW_POSE_LEJOS=1`; [`super::pose_rate`]) ------
+
+/// The animations whose pose waited in the last pass.
+static OWED: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+static POSE_FRAME: AtomicU32 = AtomicU32::new(0);
+static POSES_WAITED: AtomicU64 = AtomicU64::new(0);
+
+fn poses_wait() -> bool {
+    #[cfg(target_os = "horizon")]
+    {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ON.get_or_init(|| std::env::var("NVSW_POSE_LEJOS").is_ok_and(|v| v.trim() == "1"))
+    }
+    #[cfg(not(target_os = "horizon"))]
+    false
+}
+
+/// One pass's view, its number and the animations left without their pose in the last one and in this one.
+struct Turns {
+    view: super::pose_rate::View,
+    frame: u32,
+    before: Vec<u32>,
+    now: Vec<u32>,
+}
+
+impl Turns {
+    /// `None` with the switch off or without a camera (what was owed is then taken by the next marked update).
+    fn begin(e: &mut Engine) -> Option<Self> {
+        if !poses_wait() {
+            return None;
+        }
+        // The scene graph's camera (+0xac): its world rotation's column 0 is the look axis, its frustum's right
+        // side (+0xe0) the tangent of half the view.
+        let root = typed_call!(
+            crate::game_update::FAMILY,
+            0x0045_c670,
+            crate::game_update::readers::world_root(e)
+        );
+        let camera = if root == 0 { 0 } else { e.mem.u32(root + 0xac) };
+        if camera == 0 {
+            return None;
+        }
+        let view = super::pose_rate::View {
+            position: [0x8c, 0x90, 0x94].map(|at| e.mem.f32(camera + at)),
+            look: [0x68, 0x74, 0x80].map(|at| e.mem.f32(camera + at)),
+            half_width: e.mem.f32(camera + 0xe0),
+        };
+        let before = std::mem::take(
+            &mut *OWED
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        Some(Self {
+            view,
+            frame: POSE_FRAME.fetch_add(1, Relaxed),
+            before,
+            now: Vec::new(),
+        })
+    }
+
+    /// Whether the actor's pose waits for the next pass. One that waited in the last pass never does, and gets its
+    /// pending mark back, so its update runs even when its animation was not advanced again.
+    fn waits(&mut self, e: &mut Engine, actor: u32, animation: u32) -> bool {
+        let owed = self.before.contains(&animation);
+        let pending = e.mem.u8(animation) & FLAG_PENDING != 0;
+        if owed {
+            if !pending {
+                e.call(FLAG_SET, &args![animation, 1u32, u32::from(FLAG_PENDING)]);
+            }
+            return false;
+        }
+        if !pending || super::pose_rate::has_turn(actor, self.frame) || actor == e.mem.u32(PLAYER) {
+            return false;
+        }
+        let node = e.vcall(actor, SLOT_GET_NODE, &args![]).u32();
+        if node == 0 {
+            return false;
+        }
+        let place = [0x8c, 0x90, 0x94].map(|at| e.mem.f32(node + at));
+        if !super::pose_rate::may_wait(&self.view, place) {
+            return false;
+        }
+        // The mark must not stay: an AI thread that finds it set would move the bones itself, while main draws them.
+        e.call(FLAG_SET, &args![animation, 0u32, u32::from(FLAG_PENDING)]);
+        self.now.push(animation);
+        true
+    }
+
+    fn end(self) {
+        let waited = self.now.len() as u64;
+        *OWED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = self.now;
+        let before = POSES_WAITED.fetch_add(waited, Relaxed);
+        if self.frame != 0 && self.frame.is_power_of_two() && self.frame >= 256 {
+            println!(
+                "[pose253] {} poses esperaron un cuadro en {} pasadas",
+                before + waited,
+                self.frame
+            );
+        }
+    }
+}
+
+/// `PlayerCharacter`'s singleton.
+const PLAYER: u32 = 0x011d_ea3c;
+
 /// The translation's loop over `first..last`.
 fn serial_loop(
     e: &mut Engine,
@@ -480,6 +587,7 @@ fn serial_loop(
     scrap: u32,
     slot: u32,
 ) {
+    let mut turns = Turns::begin(e);
     let mut index = first;
     while index < last {
         let actor = array_object(e, array, index);
@@ -487,7 +595,12 @@ fn serial_loop(
             let animation = e.vcall(actor, SLOT_ANIMATION, &[]).u32();
             if animation != 0 {
                 let mut updated = true;
-                if tasklets {
+                if turns
+                    .as_mut()
+                    .is_some_and(|turns| turns.waits(e, actor, animation))
+                {
+                    updated = false;
+                } else if tasklets {
                     e.mem.set_u32(slot, animation);
                     typed_call!(
                         crate::ai::FAMILY,
@@ -512,6 +625,9 @@ fn serial_loop(
             }
         }
         index = index.wrapping_add(1);
+    }
+    if let Some(turns) = turns {
+        turns.end();
     }
 }
 

@@ -213,6 +213,8 @@ pub fn bhk_world_set_update_mode(e: &mut Engine, mode: u32) {
     const GLOBAL_WORLD_MODE: u32 = 0x011a_fe5c;
     let value = match mode {
         0 => 1u32,
+        // Switch b253 (`NVSW_FISICA_HILOS=1`): Havok's step shared with its pool.
+        _ if super::shared_step::enabled() => 3,
         _ => VALUE,
     };
     e.mem.set_u32(GLOBAL_WORLD_MODE, value);
