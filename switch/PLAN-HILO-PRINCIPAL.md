@@ -3103,6 +3103,23 @@ el sonido pesa más que en la de b250; estimado grueso, menos de 10 % del cuadro
 - Se traduce en: (1) la física del 32 (`NVSW_FISICA_HILOS`, b253); (2) huesos en tandas chicas, con el principal ayudando (`NV_PAR_BONES` ya reparte;
   falta una pelea repetible). Las listas de dibujo en paralelo: `NV_PAR_RENDER` empeora mucho (b242: 2,1–2,7 FPS contra 20,7). No hace falta copiar su sistema.
 
+### Base de dibujo (deko3d) contra renut · 24/12 · sólo leído, nada cambiado ni medido
+
+Comparado `bridge.c` + `wgpu-dk` con `plume_deko3d*` de renut (`5c5e409`) y el código de deko3d. Por qué importa: la GPU sola tarda 32–49 ms por cuadro (b207)
+y en `ruta-cargas` de b252 hay lugares donde el hilo de dibujo espera 41–49 ms (`sync` de `perf.txt`).
+1. **Compresión de los destinos (`NVSW_COMPRESION`, apagada, nunca medida).** renut comprime color y profundidad. Nuestro interruptor también comprime la
+   profundidad pero no la descomprime antes de leerla como textura (falta `dkCmdBufResolveDepthValues`): separar color y profundidad, empezar por color.
+2. **Todas las barreras son `Full` con L2.** `ejecutar.rs::barrera` pide siempre `L2Cache`, y con eso `begin` elige `Full`: el ahorro del bloque 132 no actúa
+   nunca acá. ~18 por cuadro. renut: pasada → textura = `Fragments` + `Image`; cómputo = `Primitives`; `Full` sólo con copias.
+   `riesgos.rs` ya sabe qué se escribió y cómo: que diga también qué barrera hace falta.
+3. **Un bloque de memoria de shaders por pipeline.** 2.292 pipelines, 286 programas; cada pipeline copia los suyos. Por eso `NVSW_BIND_DIFF` da 0 de 411.801
+   «con los shaders ya atados», y son más de la mitad de los ~3.800 bloques vivos. renut: bloques de 16 MiB compartidos.
+4. **Pasada previa de profundidad (`NVSW_PREVIA_Z=2`)**: ya hecha, −3,6 ms de GPU en el salón; faltan fotos y repetirla donde mande la GPU.
+5. Constantes y vértices: `Vec` → intermedio → copia de la GPU (~750 KiB por cuadro). renut escribe directo en memoria que la GPU lee. Poco tiempo hoy
+   (`subidas` 0,3 ms, `envio` 4,4), pero cada copia obliga a una barrera `Full`.
+- Igual o ya resuelto: Zcull encendido, alto de bloque (89), posiciones de MSAA, factor de alfa, uam de renut, estados por diferencia. `tiledCache`
+  está apagado también en renut. Sacar wgpu (E3) sigue sin ser lo primero.
+
 ### b253 (24/12, sin compilar para la consola): el mezclador de sonido por tramos
 
 - Perfil de pelea de la b250: `bs_audio_manager_update` 39 ms de 227 por cuadro en el principal, 15 de ellos
