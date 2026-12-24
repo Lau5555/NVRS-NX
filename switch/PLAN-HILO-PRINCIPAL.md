@@ -2852,3 +2852,18 @@ no figuraban: pasaban de largo sin contarse. En el perfil de la b241 eran 3,1 de
 **Probado en la PC:** 13 de 13 pruebas de `extract.rs`, `moved.rs` y `skinned.rs` en un banco con piezas de reemplazo (`~/.cache/banco-extract`: revisa tipos y
 préstamos sin compilar `engine-typed`), y 5 de 5 de `native_scene`. **Falta la consola:** `NVSW_ESCENA_COMPROBAR=20` (compara sólo la primera parte), captura de
 personajes y tiempo contra `NVSW_PIEL_PLANTILLA=0`.
+
+### Las luces que se funden y los reflejos según la distancia · b246 · Claude · 24/12
+
+La b246 contiene la b245, cuya CI (51498679046) se canceló para no compilar dos veces lo mismo.
+
+**Corrección:** la b243 no resuelve todos los "luz inestable" del casino. Las pasadas `0x154` a `0x177` guardaban sus luces enteras en la firma, así que cualquier
+parpadeo o movimiento volvía a capturar. En el tramo del cuadro 900 de `escena-b242.txt`, `0x172`, `0x15a`, `0x166` y `0x16c` son 28 de los 58 dibujos de siempre.
+El resto (`0x132`, `0x0d0`, `0x0c9`...) sí es de la b243.
+
+- **Luces:** esas pasadas multiplican el color de cada luz por el desvanecido del objeto (`light_setup`, slot `+0x10c`). Ahora el color va con el dibujo ya
+  multiplicado y el lugar se sigue como en las demás. Con una luz direccional en la lista, el desvanecido sigue en la firma; con una clase de desvanecido
+  propio, todo queda como antes.
+- **Reflejos (`0x244` a `0x24b`):** la distancia sólo llega a la cuarta palabra de la fila de ambiente (alfa por desvanecido); va con `ONLY_ALPHA`. Eran 4 a 7 capturas
+  por cuadro. Los que además multiplican por la luminancia no se siguen: la fila no coincide al capturar.
+- `NVSW_FUNDIDO_PLANTILLA=0` apaga las dos cosas. Banco: 13 de 13. **Falta medir** contra el interruptor y con `NVSW_ESCENA_COMPROBAR=20`.

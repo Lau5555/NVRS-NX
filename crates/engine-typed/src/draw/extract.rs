@@ -473,7 +473,7 @@ struct AlphaRow {
     /// The pixel register of the ambient row, with `sent`.
     register: u16,
     sent: bool,
-    /// The row's fourth word is the alpha itself, with nothing else in it.
+    /// The row's fourth word is the alpha itself, with nothing else in it (a shine's: times [`shine_fade`]).
     plain: bool,
     /// The row also went where it isn't followed.
     lost: bool,
@@ -493,6 +493,17 @@ impl AlphaRow {
     /// Whether a draw with another alpha is this capture's with that alpha in its row.
     fn follows(&self) -> bool {
         self.plain && !self.lost
+    }
+}
+
+/// The fourth word of a draw's ambient row: a shine (0x244 to 0x24b) fades its alpha by its distance, `fade`
+/// being [`shine_fade`]'s.
+fn alpha_word(pass_type: u32, alpha_bits: u32, fade: u32) -> f32 {
+    let alpha = f32::from_bits(alpha_bits);
+    if (0x244..=0x24b).contains(&pass_type) {
+        alpha * f32::from_bits(fade)
+    } else {
+        alpha
     }
 }
 
@@ -1515,7 +1526,20 @@ where
         } else {
             prop_dist_34
         };
-        let points = point_lights(pass_type, prop_flags, prop_flags2);
+        // Switch (b239): the fade goes in the directional lights' rows; the passes 0x154 to 0x177 fade the lights'
+        // colours by it too.
+        let known_fade = if follows_moves() && !unlit_shader && shader_prop != 0 {
+            super::setups::fade_now(e, shader_prop, prop_flags, prop_flags2)
+        } else {
+            None
+        };
+        let fade = known_fade.unwrap_or(1.0);
+        let fades_lights = (0x154..=0x177).contains(&pass_type);
+        let points = match point_lights(pass_type, prop_flags, prop_flags2) {
+            // (A property with a fade of its own: its lights can't be made here.)
+            PointLights::Colours if fades_lights && known_fade.is_none() => PointLights::Whole,
+            points => points,
+        };
 
         let extra_sig = if pass_type == 0x230 {
             let mut h = 0xcbf2_9ce4_8422_2325u64;
@@ -1566,18 +1590,15 @@ where
                 hash_darkness_and_material(e, light_sig, state, shader_prop, globals.hdr_on);
             (light_sig, colour_sig, place_sig, sun_info)
         };
-        // Switch (b239): the fade goes in the directional lights' rows; these passes fade the lights' colours
-        // by it too.
-        let fade = if follows_moves() && !unlit_shader && shader_prop != 0 {
-            super::setups::fade_now(e, shader_prop, prop_flags, prop_flags2).unwrap_or(1.0)
+        // Switch (b246): a faded point light's colour goes with the draw; a directional one's doesn't.
+        let (light_sig, colour_sig) = if !fades_lights {
+            (light_sig, colour_sig)
+        } else if points == PointLights::Colours && only_point_lights(e, light_count, light_list) {
+            (light_sig, mix(colour_sig, fade.to_bits()))
         } else {
-            1.0
+            (mix(light_sig, fade.to_bits()), colour_sig)
         };
-        let light_sig = if (0x154..=0x177).contains(&pass_type) {
-            mix(light_sig, fade.to_bits())
-        } else {
-            light_sig
-        };
+        let light_fade = if fades_lights { fade } else { 1.0 };
         let mut place = read_world_transform(e, geom_addr, geom_span);
         let own = place.1;
         if skinned.is_some() {
@@ -1653,7 +1674,8 @@ where
                         (alpha_bits, fade_bits),
                     )
                     || c.prop_word_30 != prop_word_30
-                    || c.prop_dist_34 != prop_dist_34
+                    || (c.prop_dist_34 != prop_dist_34
+                        && !(follows_fades() && c.alpha_row.follows()))
                     || c.tex_sig != tex_sig
                     || c.extra_sig != extra_sig
                     || c.alpha_prop_flags != alpha_prop_flags
@@ -1693,14 +1715,17 @@ where
                         globals.hdr_on,
                         c.colour_reg,
                         c.colour_rows,
+                        light_fade,
                     )
                 };
                 let (alpha_row, old) = (c.alpha_row, (c.alpha_bits, c.fade_bits));
+                let old_dist = c.prop_dist_34;
                 st.colours_followed += u64::from(c.colour_sig != colour_sig);
                 st.moves_followed += u64::from(moved.is_some());
-                st.alphas_followed += u64::from(old != (alpha_bits, fade_bits));
-                if old.0 != alpha_bits && alpha_row.sent {
-                    let row = [f32::from_bits(alpha_bits); 4];
+                st.alphas_followed +=
+                    u64::from(old != (alpha_bits, fade_bits) || old_dist != prop_dist_34);
+                if (old.0 != alpha_bits || old_dist != prop_dist_34) && alpha_row.sent {
+                    let row = [alpha_word(pass_type, alpha_bits, prop_dist_34); 4];
                     moved
                         .get_or_insert_with(Vec::new)
                         .push((alpha_row.register | ONLY_ALPHA, row));
@@ -2222,7 +2247,9 @@ where
             // The row as the draw left it: something else may have written it since.
             let left = super::capture::own_at::<u32>(e, ADDR_AMBIENT_ROW + 0xc);
             let mut alpha_row = STATE.with(|s| s.borrow().captured_alpha);
-            alpha_row.lost |= is_fc_fd || (alpha_row.sent && left != alpha_bits);
+            alpha_row.lost |= is_fc_fd
+                || (alpha_row.sent
+                    && left != alpha_word(pass_type, alpha_bits, prop_dist_34).to_bits());
             let entry = CachedDraw {
                 template_id,
                 parts,
@@ -2881,6 +2908,15 @@ fn follows_alpha() -> bool {
     *ON.get_or_init(|| !std::env::var("NVSW_ALFA_PLANTILLA").is_ok_and(|v| v.trim() == "0"))
 }
 
+/// Switch (b246), `NVSW_FUNDIDO_PLANTILLA=0`: the passes that fade their lights (0x154 to 0x177) and a shine whose
+/// distance's fade changes are captured again, as before.
+fn follows_fades() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        follows_moves() && !std::env::var("NVSW_FUNDIDO_PLANTILLA").is_ok_and(|v| v.trim() == "0")
+    })
+}
+
 /// Switch (b245), `NVSW_PIEL_PLANTILLA=0`: the skinned draws go the plain way, as before. Their lights follow the
 /// camera through [`moved_light_rows`], so they need [`follows_moves`].
 pub(crate) fn follows_skins() -> bool {
@@ -2963,8 +2999,16 @@ enum PointLights {
     Apart,
 }
 
-/// How a pass of `pass_type`, with its property's two flag words, uses its point lights. Whole: the ones
-/// that fade a light by the property (0x154 to 0x177), and the shines (0x244 to 0x24b) that take a
+/// Whether every light of a pass's list is a point light.
+fn only_point_lights(e: &Engine, count: u32, list: u32) -> bool {
+    (0..count.min(16)).all(|i| {
+        let light = e.mem.u32(list.wrapping_add(4 * i));
+        light != 0 && e.mem.u32(light.wrapping_add(0xf4)) & 0xff != 0
+    })
+}
+
+/// How a pass of `pass_type`, with its property's two flag words, uses its point lights. The ones that fade a
+/// light by the property (0x154 to 0x177) have the fade in its colour (b246). Whole: the shines (0x244 to 0x24b) that take a
 /// luminance and the first light (`shader::geometry::ambient_emittance`: second flags 0x8000, first
 /// without 0x20000).
 fn point_lights(pass_type: u32, flags: u32, flags2: u32) -> PointLights {
@@ -2972,7 +3016,8 @@ fn point_lights(pass_type: u32, flags: u32, flags2: u32) -> PointLights {
         0x244..=0x24b if follows_shines() && (flags2 & 0x8000 == 0 || flags & 0x2_0000 != 0) => {
             PointLights::Apart
         }
-        0x0fc | 0x0fd | 0x154..=0x177 | 0x230 | 0x244..=0x24b => PointLights::Whole,
+        0x154..=0x177 if !follows_fades() => PointLights::Whole,
+        0x0fc | 0x0fd | 0x230 | 0x244..=0x24b => PointLights::Whole,
         _ if follows_lights() => PointLights::Colours,
         _ => PointLights::Whole,
     }
@@ -2990,7 +3035,7 @@ fn shine_fade(e: &Engine, property: u32, flags: u32, flags2: u32, distance: u32)
 }
 
 /// The colour rows of a pass's point lights, from `register` on and `rows` at most, as
-/// `lighting::light_setup` makes them.
+/// `lighting::light_setup` makes them; `fade`: what the pass fades them by.
 fn point_light_colours(
     e: &Engine,
     (count, list): (u32, u32),
@@ -2998,6 +3043,7 @@ fn point_light_colours(
     hdr_on: bool,
     register: u16,
     rows: u8,
+    fade: f32,
 ) -> LightColours {
     let mut out = LightColours::default();
     let scale = e.global::<f32>(shader_prop.wrapping_add(0x6c));
@@ -3028,7 +3074,7 @@ fn point_light_colours(
         };
         out.rows[out.len] = (
             register.wrapping_add(u16::try_from(i).unwrap_or(0)),
-            [r, g, b, alpha],
+            [r * fade, g * fade, b * fade, alpha],
         );
         out.len += 1;
     }
@@ -3276,13 +3322,20 @@ mod extract_tests {
             (h, c, p)
         };
         let before = sigs(&e);
-        let row = point_light_colours(&e, (1, list), property, true, 3, 2);
+        let row = point_light_colours(&e, (1, list), property, true, 3, 2, 1.0);
         assert_eq!(
             (row.len, row.rows[0]),
             (1, (3, [0.8 * 2.0 * 0.5, 0.0, 0.0, 0.75]))
         );
-        let row = point_light_colours(&e, (1, list), property, false, 3, 2);
+        let row = point_light_colours(&e, (1, list), property, false, 3, 2, 1.0);
         assert_eq!(row.rows[0].1[0], 0.8 * 0.5);
+        // Faded, but for what isn't colour.
+        let row = point_light_colours(&e, (1, list), property, false, 3, 2, 0.5);
+        assert_eq!(row.rows[0].1, [0.8 * 0.5 * 0.5, 0.0, 0.0, 0.75]);
+        assert!(only_point_lights(&e, 1, list));
+        e.mem.set_u32(pass_light + 0xf4, 0x100);
+        assert!(!only_point_lights(&e, 1, list));
+        e.mem.set_u32(pass_light + 0xf4, 1);
         e.mem.set_f32(light + LIGHT_DIMMER_OFF, 1.0);
         let dimmer = sigs(&e);
         assert_eq!(before.0, dimmer.0);
@@ -3424,7 +3477,11 @@ mod extract_tests {
         assert_eq!(point_lights(0x248, 0, 0), PointLights::Apart);
         assert_eq!(point_lights(0x248, 0, 0x8000), PointLights::Whole);
         assert_eq!(point_lights(0x248, 0x2_0000, 0x8000), PointLights::Apart);
-        assert_eq!(point_lights(0x160, 0, 0), PointLights::Whole);
+        assert_eq!(point_lights(0x160, 0, 0), PointLights::Colours);
+        let [one, half] = [1.0f32, 0.5].map(f32::to_bits);
+        assert_eq!(alpha_word(0x248, half, half), 0.25);
+        assert_eq!(alpha_word(0x116, half, 0), 0.5);
+        assert_eq!(alpha_word(0x24b, one, half), 0.5);
         assert_eq!(point_lights(0x116, 0, 0), PointLights::Colours);
     }
 

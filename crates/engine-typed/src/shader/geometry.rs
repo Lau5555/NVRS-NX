@@ -1428,8 +1428,10 @@ fn ambient_emittance_now(e: &mut Engine, property: Ptr, rendering: Ptr, block: P
     let pass_type = capture::own_at::<u32>(e, RENDERING_PASS_TYPE);
     if crate::draw::extract::is_capturing() {
         // Switch (b244): what a template may put there again by itself.
-        let plain =
-            mode != 8 && pass_type.wrapping_sub(0x244) > 7 && e.global::<u8>(WHITE_AMBIENT) == 0;
+        // (b246: a shine's too, times its distance's fade, but in shader mode 10.)
+        let plain = mode != 8
+            && (pass_type.wrapping_sub(0x244) > 7 || mode != 10)
+            && e.global::<u8>(WHITE_AMBIENT) == 0;
         crate::draw::extract::note_alpha_row(plain);
     }
     if pass_type.wrapping_sub(0x244) > 7 || mode == 10 {
