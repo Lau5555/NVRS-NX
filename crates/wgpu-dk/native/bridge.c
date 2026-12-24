@@ -59,13 +59,17 @@ static bool gpu_wait_unlocked = true;
 static bool barrier_always_full = false;
 // b251: how many whole frames may wait behind the one the GPU draws (dkp_present). Without a limit the CPU ran ahead
 // until the gpfifo ring was full and then stopped for a frame and a half: standing still in a saloon the frames
-// took 36, 36, 90 and 60 ms over and over (55 of GPU), and a stick's turn took 200 ms to show. `NVSW_RITMO_GPU=0`: no
-// limit, as before.
+// took 36, 36, 90 and 60 ms over and over (55 of GPU). With 1 they take 55 each (b251), but a stick's turn shows 20 ms
+// later (225 against 204). `NVSW_RITMO_GPU=0`: no limit, as before. `=propio`: none waits, a present waits for its own
+// frame (b252, to measure: a frame less between the stick and the screen, if the GPU isn't left idle).
 static uint32_t frames_ahead = 1;
+static bool frames_paced = true;
 static void read_chunk_pool_limit(void) {
     const char *r = getenv("NVSW_RITMO_GPU");
-    if (r && *r)
+    if (r && *r) {
         frames_ahead = (uint32_t)strtoul(r, NULL, 10);
+        frames_paced = frames_ahead != 0 || strcmp(r, "propio") == 0;
+    }
     if (frames_ahead > 3)
         frames_ahead = 3;
     const char *b = getenv("DKP_BARRIER");
@@ -2183,7 +2187,7 @@ bool dkp_present(void *ptr, int slot) {
         dkQueuePresentImage(ctx->queue, swapchain->native, slot);
         ok = queue_healthy_locked(ctx);
     }
-    if (ok && frames_ahead) {
+    if (ok && frames_paced) {
         // The frame's last kickoff says when the GPU is past it; none left: it already is.
         const uint32_t at = ctx->frames_presented % 4;
         ctx->frame_pending[at] = ctx->kick_count != 0;

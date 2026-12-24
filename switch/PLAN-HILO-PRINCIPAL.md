@@ -3038,3 +3038,8 @@ línea: `Mem::u32x4`, `f32x4` y sus escrituras (dos accesos de ocho bytes, en l�
 **`HAVOK:fMaxTime=0.0333` en pelea (b250, ABBA, dos pasadas): descartado.** Pelea chica -11 y -22 %, grande -13 y -23 %, después de la grande 5,8 contra
 15,1 FPS (ambas pasadas); hormigas entre igual y -9 %. Fuera de la pelea, igual. Con tres pasos igual por cuadro, cada uno sale más caro. Queda por medir
 `NVSW_FISICA_PASOS` (b252) y las lecturas de a cuatro.
+
+**Ritmo de los cuadros medido (b251, ABBA):** quieto en el salón el salto medio entre un cuadro y el siguiente baja de 27 y 28 ms a 5 y 6, y el 95 % de
+93 a 61 ms, con los mismos FPS (18,0). Girando 21,8 contra 22,8 FPS (7 % más dibujos); celdas igual al norte y -2,4 % al oeste. Los tirones de las celdas siguen.
+El retraso del mando no baja: 225 y 224 ms contra 197 y 211. `NVSW_RITMO_GPU=propio` (b252) espera el propio cuadro, a medir. `[carga251]` no
+escribió nada en las celdas: nunca hubo 8 cargas en curso ni por terminar, así que las lecturas tampoco explican el pop-in.
