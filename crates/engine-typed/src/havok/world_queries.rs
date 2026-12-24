@@ -1780,6 +1780,24 @@ pub fn bhk_memory_allocator_block_alloc(e: &mut Engine, _this: Ptr, size: u32) -
     Ptr::new(aligned)
 }
 
+/// The most physics steps a frame takes: the game's 3. Switch (b252), to measure: `NVSW_FISICA_PASOS=1` or `2`. Under
+/// 20 FPS a frame always takes them all, 42 ms each in a big fight, and is slower for it; with `HAVOK:fMaxTime` at
+/// 0.0333 two steps move the world further than three of 0.016.
+fn most_steps() -> u32 {
+    #[cfg(target_os = "horizon")]
+    {
+        static MOST: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+        *MOST.get_or_init(|| {
+            std::env::var("NVSW_FISICA_PASOS")
+                .ok()
+                .and_then(|v| v.trim().parse().ok())
+                .map_or(3, |v: u32| v.clamp(1, 3))
+        })
+    }
+    #[cfg(not(target_os = "horizon"))]
+    3
+}
+
 // Typed from 00c66760
 pub fn bhk_world_accumulate_step(e: &mut Engine, delta: u32, single_step: u8, forced: u8) {
     let d = x87_load32(delta);
@@ -1801,7 +1819,7 @@ pub fn bhk_world_accumulate_step(e: &mut Engine, delta: u32, single_step: u8, fo
         e.set_global(STEP_DELTA, x87_store32(max_delta));
         x87_load32(e.global::<u32>(STEP_DELTA))
     };
-    let max_steps: u32 = if single_step == 0 { 3 } else { 1 };
+    let max_steps: u32 = if single_step == 0 { most_steps() } else { 1 };
 
     match e.global::<u32>(STEP_MODE) {
         0 => {
