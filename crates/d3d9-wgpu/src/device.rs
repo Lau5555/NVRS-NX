@@ -1681,6 +1681,8 @@ pub struct Device {
     /// game last gave them (`UploadSurface`) or `GetRenderTargetData` wrote them.
     keeps: Map<Handle, Vec<Handle>>,
     kept: Map<Handle, Vec<u8>>,
+    /// Switch (b250): where the compressed ones are kept.
+    mirrors: Mirrors,
     /// La telemetría de `perf.txt` ([`Perf`]): una línea cada 120 frames de juego.
     perf: Perf,
     /// Which texture or surface each kept level belongs to: a level's surface the game releases on
@@ -2589,6 +2591,7 @@ impl Device {
             header_atoc: false,
             keeps: Map::default(),
             kept: Map::default(),
+            mirrors: mirrors(),
             perf: Perf::default(),
             level_owner: Map::default(),
             counting: None,
@@ -3546,12 +3549,16 @@ impl Device {
         };
         // The stream carries whole levels (`UploadSurface`, checked when read); one shorter all
         // the same changes only the bytes it carries, so the rest still reads back.
+        let mirrors = self.mirrors;
         if self.kept.contains_key(&surface) {
-            let level = self.surface_of(surface).map_or(0, |s| {
+            let (level, on_gpu) = self.surface_of(surface).map_or((0, false), |s| {
                 let (row, rows) = format::level_layout(&s.format, s.width, s.height);
-                (row * rows) as usize
+                ((row * rows) as usize, readable_blocks(&s))
             });
-            if let Some(bytes) = self.kept.get_mut(&surface) {
+            // (b250: a whole compressed level is on the GPU as the game gave it: read from there if asked.)
+            if mirrors == Mirrors::OnGpu && on_gpu && level != 0 && data.len() == level {
+                self.kept.insert(surface, Vec::new());
+            } else if let Some(bytes) = self.kept.get_mut(&surface) {
                 if bytes.len() < data.len().max(level) {
                     bytes.resize(data.len().max(level), 0);
                 }
@@ -3622,6 +3629,9 @@ impl Device {
         } else {
             let bytes = bytes.into_owned();
             self.on_queue(move |queue| write(queue, &bytes));
+        }
+        if mirrors == Mirrors::Check {
+            self.check_mirror(surface, data);
         }
     }
 
@@ -11944,11 +11954,121 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
 
     /// `ReadSurface`: the bytes of a managed or system-memory level as the backend keeps them
     /// (`size` of them, rows packed); none for another level or another size.
-    pub(crate) fn read_surface(&self, surface: Handle, size: u32) -> Option<Vec<u8>> {
-        self.kept
-            .get(&surface)
-            .filter(|b| b.len() == size as usize)
-            .cloned()
+    pub(crate) fn read_surface(&mut self, surface: Handle, size: u32) -> Option<Vec<u8>> {
+        let kept = self.kept.get(&surface)?;
+        if kept.len() == size as usize {
+            return Some(kept.clone());
+        }
+        if !kept.is_empty() || self.mirrors != Mirrors::OnGpu {
+            return None;
+        }
+        let s = self.surface_of(surface)?;
+        if !readable_blocks(&s) {
+            return None;
+        }
+        let bytes = self.read_blocks(&s).filter(|b| b.len() == size as usize);
+        static READ: AtomicU64 = AtomicU64::new(0);
+        let n = READ.fetch_add(1, Ordering::Relaxed) + 1;
+        if n.is_power_of_two() || bytes.is_none() {
+            eprintln!(
+                "NV_D3D9 wgpu: b250: {n} niveles comprimidos releídos de la GPU (el último {}x{}, {})",
+                s.width,
+                s.height,
+                if bytes.is_some() { "bien" } else { "NO SE PUDO: va en cero" }
+            );
+        }
+        // (The game's lock ends the run without an answer: a black level is better.)
+        Some(bytes.unwrap_or_else(|| vec![0; size as usize]))
+    }
+
+    /// Switch (b250): the blocks of a compressed level as the GPU holds them, rows packed: the bytes the game gave
+    /// ([`readable_blocks`]). Waits for the GPU.
+    fn read_blocks(&mut self, s: &Arc<Surf>) -> Option<Vec<u8>> {
+        let tex = s.tex.clone()?;
+        let (row, rows) = format::level_layout(&s.format, s.width, s.height);
+        self.end_pass();
+        let pitch = row.div_ceil(256) * 256;
+        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: u64::from(pitch) * u64::from(rows),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        self.encoder().copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &tex.texture,
+                mip_level: s.level,
+                origin: wgpu::Origin3d {
+                    x: 0,
+                    y: 0,
+                    z: s.layer,
+                },
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(pitch),
+                    rows_per_image: Some(rows),
+                },
+            },
+            wgpu::Extent3d {
+                width: s.width.div_ceil(4) * 4,
+                height: s.height.div_ceil(4) * 4,
+                depth_or_array_layers: 1,
+            },
+        );
+        self.flush();
+        self.sync();
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        let _ = hitch::timed(hitch::Call::GpuWait, || {
+            self.device.poll(wgpu::PollType::wait_indefinitely())
+        });
+        let mut out = Vec::with_capacity((row * rows) as usize);
+        {
+            let data = buffer.slice(..).get_mapped_range().ok()?;
+            for y in 0..rows {
+                let at = (y * pitch) as usize;
+                out.extend_from_slice(&data[at..at + row as usize]);
+            }
+        }
+        buffer.unmap();
+        Some(out)
+    }
+
+    /// `NVSW_ESPEJOS=comprobar`: the level just uploaded, read back from the GPU and compared with the bytes given,
+    /// for the first of each size and format; the bytes are kept as always.
+    fn check_mirror(&mut self, surface: Handle, data: &[u8]) {
+        let Some(s) = self.surface_of(surface) else {
+            return;
+        };
+        let (row, rows) = format::level_layout(&s.format, s.width, s.height);
+        if !readable_blocks(&s) || data.len() != (row * rows) as usize {
+            return;
+        }
+        static SEEN: Mutex<(Vec<(u32, u32, u32)>, u32)> = Mutex::new((Vec::new(), 0));
+        {
+            let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+            let kind = (s.format.d3d, s.width, s.height);
+            if seen.0.contains(&kind) {
+                return;
+            }
+            seen.0.push(kind);
+        }
+        let same = self.read_blocks(&s).is_some_and(|read| read == data);
+        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        seen.1 += u32::from(!same);
+        eprintln!(
+            "NV_D3D9 wgpu: b250: espejo {:#x} {}x{} nivel {}: {} ({} clases, {} distintas)",
+            s.format.d3d,
+            s.width,
+            s.height,
+            s.level,
+            if same { "igual" } else { "DISTINTO" },
+            seen.0.len(),
+            seen.1
+        );
     }
 
     /// The pixels of a level as wgpu holds them, rows packed (a multisampled surface resolved
@@ -13749,6 +13869,29 @@ pub struct CardFacts {
     pub bc: bool,
     /// `FLOAT32_BLENDABLE`.
     pub float32_blendable: bool,
+}
+
+/// Switch (b250): where the bytes of a compressed level stay for a game that reads it back. They were kept twice,
+/// here and on the GPU: 170 MB after five minutes of play. `NVSW_ESPEJOS=gpu`: only there. `=comprobar`: twice,
+/// and compared. Anything else: twice, as before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mirrors {
+    Kept,
+    Check,
+    OnGpu,
+}
+
+fn mirrors() -> Mirrors {
+    match std::env::var("NVSW_ESPEJOS").as_deref().map(str::trim) {
+        Ok("gpu") => Mirrors::OnGpu,
+        Ok("comprobar") => Mirrors::Check,
+        _ => Mirrors::Kept,
+    }
+}
+
+/// Whether the GPU holds the level's blocks byte for byte as the game gives them, and can copy them out.
+fn readable_blocks(s: &Surf) -> bool {
+    s.format.gpu_block() && s.samples <= 1 && s.tex.is_some()
 }
 
 /// The sample counts of 1 to 16 a device of these `features` keeps as asked for `target`

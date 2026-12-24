@@ -2945,6 +2945,12 @@ Partida de Lauty con la b248 (5 minutos): libre 1225 → 384 MiB de 3011. Con el
 - **Candidatos, después de ver esos números:** no guardar el espejo de las texturas comprimidas y releerlas de la GPU si el juego las pide
   (`d3d9device::stage` corta el programa si no puede leer, así que tiene que ser seguro); achicar la ventana de 1 GiB sólo si sobra (con 768 MiB murió la b143).
 
+**Espejos de lectura en la GPU · b250.** `NVSW_ESPEJOS=gpu`: un nivel comprimido (DXT) ya no se guarda dos veces; si el juego lo relee, se copia de la GPU
+(`Device::read_blocks`). Espera a la GPU, así que una lectura cuesta un tirón: el registro cuenta cuántas hay («niveles comprimidos releídos»). Si la copia falla,
+el nivel va en cero con aviso, en vez de cortar el programa. `NVSW_ESPEJOS=comprobar`: guarda como siempre y compara el primero de cada formato y tamaño.
+Sin la variable, todo como antes. En la PC (Vulkan): los tres modos iguales en DXT1, DXT3 y DXT5 hasta 1×1, y 102 de 102 pruebas del crate.
+**Orden en la consola:** primero `comprobar` y ver «0 distintas»; recién después `gpu`.
+
 **Meta de calidad (Lauty, 24/12): el perfil medio de PC.** Primero combate y memoria. Después, de a uno y midiendo: anisotrópico 8x, árboles, pasto, sombras y reflejos.
 
 ### Cierre por memoria jugando con la b241 · Claude · 24/12

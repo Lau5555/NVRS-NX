@@ -1951,6 +1951,66 @@ fn get_render_target_data_and_read_surface_give_the_pixels_back() {
     ));
 }
 
+/// Switch (b250): a compressed level reads back as the game gave it, whether its bytes are kept here or only on the
+/// GPU: every level down to 1 by 1, sides that are not whole blocks, and one written again.
+#[test]
+fn compressed_levels_read_back_wherever_they_are_kept() {
+    for mode in ["", "comprobar", "gpu"] {
+        let Some(mut g) = Gpu::with_env(2, 1, &[("NVSW_ESPEJOS", mode)]) else {
+            return;
+        };
+        let mut texture = 0x5000u32;
+        for (name, block) in [(b"DXT1", 8u32), (b"DXT3", 16), (b"DXT5", 16)] {
+            for (width, height) in [(64u32, 32u32), (12, 20), (4, 4)] {
+                texture += 0x100;
+                let count = 32 - width.max(height).leading_zeros();
+                let handles: Vec<u32> = (1..=count).map(|k| texture + k).collect();
+                let levels: Vec<u8> = handles.iter().flat_map(|h| h.to_le_bytes()).collect();
+                g.run(Cmd::CreateTexture {
+                    device: DEVICE,
+                    texture,
+                    levels: Data::Bytes(&levels),
+                    width,
+                    height,
+                    usage: 0,
+                    format: u32::from_le_bytes(*name),
+                    pool: 1,
+                });
+                for turn in 0..2u32 {
+                    let sizes: Vec<(u32, u32, Vec<u8>)> = (0..count)
+                        .map(|k| {
+                            let row = (width >> k).max(1).div_ceil(4) * block;
+                            let rows = (height >> k).max(1).div_ceil(4);
+                            let byte = |i: u32| (i * 37 + k * 11 + turn * 101 + block) as u8;
+                            (row, rows, (0..row * rows).map(byte).collect())
+                        })
+                        .collect();
+                    for (&surface, (row, rows, data)) in handles.iter().zip(&sizes) {
+                        g.run(Cmd::UploadSurface {
+                            surface,
+                            row: *row,
+                            rows: *rows,
+                            data: Data::Bytes(data),
+                        });
+                    }
+                    for (&surface, (row, rows, data)) in handles.iter().zip(&sizes) {
+                        let size = row * rows;
+                        match g.run(Cmd::ReadSurface { surface, size }) {
+                            Reply::Bytes(Some(b)) => {
+                                assert_eq!(
+                                    &b, data,
+                                    "{mode} {name:?} {width}x{height} {surface:#x}"
+                                );
+                            }
+                            other => panic!("{mode} {surface:#x}: {other:?}"),
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Direct3D 9 refuses `GetRenderTargetData` of a multisampled render target
 /// (`D3DERR_INVALIDCALL`, measured on the real one here): the destination keeps what it had.
 #[test]
