@@ -284,18 +284,62 @@ fn load_float(e: &Engine, source: u32) -> f64 {
 
 /// `InterlockedIncrement` of an object's reference count at `+4`.
 fn add_ref(e: &mut Engine, object: u32) {
-    e.call(INTERLOCKED_INCREMENT, &args![object.wrapping_add(4)]);
+    engine_core::sync_direct::interlocked_increment(e, object.wrapping_add(4));
 }
 
 /// The inline `NiPointer` release: `InterlockedDecrement` of the count at `+4` and, when it
 /// reaches zero, the object's `DeleteThis` (virtual slot 4).
 fn release(e: &mut Engine, object: u32) {
-    if e.call(INTERLOCKED_DECREMENT, &args![object.wrapping_add(4)])
-        .u32()
-        == 0
-    {
+    if engine_core::sync_direct::interlocked_decrement(e, object.wrapping_add(4)) == 0 {
         e.vcall(object, SLOT_DELETE_THIS, &args![]);
     }
+}
+
+/// `NiDefaultAVObjectPalette::GetAVObject`, the palettes' own slot 0x8c.
+const DEFAULT_PALETTE_GET_AV_OBJECT: u32 = 0x00a2_ee00;
+
+/// Whether `palette`'s slot 0x8c holds the default palette's look-up. Switch (b256): asked once a sequence, so the
+/// look-up of each of its bones is a Rust call ([`palette_object`]). Changing a weapon re-aims every sequence of the
+/// player's two animations twice, about 100 ms in all.
+fn is_direct_palette(e: &Engine, palette: u32) -> bool {
+    palette != 0
+        && e.mem
+            .u32(e.mem.u32(palette).wrapping_add(SLOT_GET_AV_OBJECT))
+            == DEFAULT_PALETTE_GET_AV_OBJECT
+}
+
+/// The palette's object for the name `tag` points to (virtual slot 0x8c).
+fn palette_object(e: &mut Engine, palette: u32, direct: bool, tag: u32) -> u32 {
+    if direct {
+        typed_call!(
+            FAMILY,
+            0x00a2_ee00,
+            super::controller_manager::default_av_object_palette_get_av_object(
+                e,
+                Ptr::new(palette),
+                Ptr::new(tag)
+            )
+        )
+    } else {
+        e.vcall(palette, SLOT_GET_AV_OBJECT, &args![tag]).u32()
+    }
+}
+
+/// The first of the `count` words at `table` that is `value`. Switch (b256): read 64 at a time, not one by one.
+fn word_index(e: &Engine, table: u32, count: u16, value: u32) -> Option<u16> {
+    let mut bytes = [0u8; 256];
+    let value = value.to_le_bytes();
+    let mut from = 0u16;
+    while from < count {
+        let words = (count - from).min(64);
+        let part = &mut bytes[..usize::from(words) * 4];
+        e.mem.read(table.wrapping_add(u32::from(from) * 4), part);
+        if let Some(at) = part.chunks_exact(4).position(|word| word == value) {
+            return Some(from + at as u16);
+        }
+        from += words;
+    }
+    None
 }
 
 /// The inline `NiPointer::operator=` for the pointer stored at `slot`: when the new pointer
@@ -1498,6 +1542,7 @@ pub fn fn_00a31910(
     }
     let mut counter = 0u32;
     bip01_name(e);
+    let direct = is_direct_palette(e, palette);
     if e.get(this, NiControllerSequence::m_uiArraySize) != 0 {
         let mut position = 0u32;
         let mut item_offset = 0u32;
@@ -1511,7 +1556,7 @@ pub fn fn_00a31910(
             let handle = e.mem.u32(tag.wrapping_add(8));
             if handle != empty {
                 if names_transform_controller(e, handle) {
-                    let object = e.vcall(palette, SLOT_GET_AV_OBJECT, &args![tag]).u32();
+                    let object = palette_object(e, palette, direct, tag);
                     if object != 0 {
                         let accum_root = e.get(this, NiControllerSequence::m_pkAccumRoot).addr();
                         let owner = e.get(this, NiControllerSequence::m_pkOwner).addr();
@@ -1554,70 +1599,37 @@ pub fn fn_00a31910(
 /// (`+8`) is the slot's 0x30-byte interpolator of the controller's array (`+0x34`), flag 1 of its
 /// `+0xc` set.
 fn link_transform_item(e: &mut Engine, transform_controller: u32, object: u32, item: u32) {
-    let old_controller = e
-        .call(
-            OBJECT_NET_GET_CONTROLLER,
-            &args![object, NI_TRANSFORM_CONTROLLER_RTTI],
+    let old_controller = typed_call!(
+        crate::scene::FAMILY,
+        0x00a5_c570,
+        crate::scene::passes::get_controller(
+            e,
+            Ptr::new(object),
+            Ptr::new(NI_TRANSFORM_CONTROLLER_RTTI)
         )
-        .u32();
+    )
+    .addr();
     let slot_count = e.mem.u16(transform_controller.wrapping_add(0x3c));
     let invalid = e.mem.u16(INVALID_INDEX);
-    let mut slot: Option<u16> = None;
-    let mut position = 0u16;
-    if slot_count != 0 {
-        let table = e.mem.u32(transform_controller.wrapping_add(0x38));
-        loop {
-            if e.mem
-                .u32(table.wrapping_add(u32::from(position).wrapping_mul(4)))
-                == object
-            {
-                if position != invalid {
-                    e.mem.set_u32(
-                        table.wrapping_add(u32::from(position).wrapping_mul(4)),
-                        object,
-                    );
-                    let flags = e.mem.u32(object.wrapping_add(0x30));
-                    e.mem.set_u32(object.wrapping_add(0x30), flags | 0x80);
-                    slot = Some(position);
-                }
-                break;
-            }
-            position = position.wrapping_add(1);
-            if position >= e.mem.u16(transform_controller.wrapping_add(0x3c)) {
-                break;
-            }
-        }
+    if slot_count == 0 {
+        return;
     }
-    if slot.is_none() {
-        if slot_count == 0 {
-            return;
-        }
-        let table = e.mem.u32(transform_controller.wrapping_add(0x38));
-        let mut position = 0u16;
-        loop {
-            if e.mem
-                .u32(table.wrapping_add(u32::from(position).wrapping_mul(4)))
-                == 0
-            {
-                e.mem.set_u32(
-                    table.wrapping_add(u32::from(position).wrapping_mul(4)),
-                    object,
-                );
-                let flags = e.mem.u32(object.wrapping_add(0x30));
-                e.mem.set_u32(object.wrapping_add(0x30), flags | 0x80);
-                if position == invalid {
-                    return;
-                }
-                slot = Some(position);
-                break;
-            }
-            position = position.wrapping_add(1);
-            if position >= e.mem.u16(transform_controller.wrapping_add(0x3c)) {
-                return;
-            }
-        }
+    let table = e.mem.u32(transform_controller.wrapping_add(0x38));
+    let slot = match word_index(e, table, slot_count, object).filter(|&at| at != invalid) {
+        Some(at) => at,
+        None => match word_index(e, table, slot_count, 0) {
+            Some(at) => at,
+            None => return,
+        },
+    };
+    e.mem
+        .set_u32(table.wrapping_add(u32::from(slot).wrapping_mul(4)), object);
+    let flags = e.mem.u32(object.wrapping_add(0x30));
+    e.mem.set_u32(object.wrapping_add(0x30), flags | 0x80);
+    if slot == invalid {
+        return;
     }
-    let slot = u32::from(slot.unwrap_or(0));
+    let slot = u32::from(slot);
     let object_name = e.mem.u32(object.wrapping_add(8));
     if object_name != e.mem.u32(BIP01_NAME_STATIC) {
         engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_c480, crate::nimain::object_net::remove_controller(e, crate::word_as(object), crate::word_as(old_controller)); registers object, old_controller);
