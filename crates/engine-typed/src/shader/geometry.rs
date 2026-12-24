@@ -1426,6 +1426,12 @@ fn ambient_emittance_now(e: &mut Engine, property: Ptr, rendering: Ptr, block: P
         capture::set_own_at(e, ROWS + 0xc, alpha);
     }
     let pass_type = capture::own_at::<u32>(e, RENDERING_PASS_TYPE);
+    if crate::draw::extract::is_capturing() {
+        // Switch (b244): what a template may put there again by itself.
+        let plain =
+            mode != 8 && pass_type.wrapping_sub(0x244) > 7 && e.global::<u8>(WHITE_AMBIENT) == 0;
+        crate::draw::extract::note_alpha_row(plain);
+    }
     if pass_type.wrapping_sub(0x244) > 7 || mode == 10 {
         return;
     }

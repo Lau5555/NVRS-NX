@@ -9,8 +9,8 @@
 use super::{Device, DrawPacket, Handle};
 use d3d9_stream::scene::{
     DynamicBindings, ExtractedScene, FrameSceneData, PixelConstant, SceneOp, DRAW_DIR_LIGHT0,
-    DRAW_HAS_TRANSFORM, DRAW_PASS_244, DRAW_PASS_FC, DYN_WORLD_3_ROWS, NONE_REG, SUN_COLOR_VALID,
-    SUN_DIR_VALID, VERTEX_REGISTER,
+    DRAW_HAS_TRANSFORM, DRAW_PASS_244, DRAW_PASS_FC, DYN_WORLD_3_ROWS, NONE_REG, ONLY_ALPHA,
+    SUN_COLOR_VALID, SUN_DIR_VALID, VERTEX_REGISTER,
 };
 use std::sync::Arc;
 
@@ -214,7 +214,12 @@ impl Device {
         let t = &tpl.packet;
         if t.block.key != p.block.key {
             if t.block.key.states == p.block.key.states {
-                c.anotar(pasada, "clave del pipeline sin contar estados".into(), [0.0; 4], [1.0; 4]);
+                c.anotar(
+                    pasada,
+                    "clave del pipeline sin contar estados".into(),
+                    [0.0; 4],
+                    [1.0; 4],
+                );
             }
             for (k, (a, b)) in (t.block.key.states.iter())
                 .zip(&p.block.key.states)
@@ -222,8 +227,12 @@ impl Device {
                 .filter(|(_, (a, b))| a != b)
             {
                 // La mezcla no cuenta con ella apagada en los dos: queda la de otro dibujo.
-                let mezcla = [super::rs::SRCBLEND, super::rs::DESTBLEND, super::rs::BLENDOP]
-                    .contains(&super::PIPELINE_STATES[k]);
+                let mezcla = [
+                    super::rs::SRCBLEND,
+                    super::rs::DESTBLEND,
+                    super::rs::BLENDOP,
+                ]
+                .contains(&super::PIPELINE_STATES[k]);
                 let apagada = |x: &DrawPacket| {
                     x.block.key.states[super::key_state(super::rs::ALPHABLENDENABLE)] == 0
                 };
@@ -597,7 +606,12 @@ pub(crate) fn apply_dynamic_constants(
         if dyn_bind.flags & DYN_WORLD_3_ROWS != 0 {
             for (r, row) in (0u16..3).zip(rows.chunks_exact(4)) {
                 let row = std::array::from_fn(|k| row[k]);
-                write_reg_vec4(vsf, vsf_limit, dyn_bind.world_vs_reg.saturating_add(r), &row);
+                write_reg_vec4(
+                    vsf,
+                    vsf_limit,
+                    dyn_bind.world_vs_reg.saturating_add(r),
+                    &row,
+                );
             }
         } else {
             write_reg_mat4(vsf, vsf_limit, dyn_bind.world_vs_reg, &rows);
@@ -971,6 +985,12 @@ fn write_constant(
     if c.register & VERTEX_REGISTER != 0 {
         write_reg_vec4(vsf, vsf_limit, c.register & !VERTEX_REGISTER, &c.value);
         0
+    } else if c.register & ONLY_ALPHA != 0 {
+        let at = usize::from(c.register & !ONLY_ALPHA) * 16 + 12;
+        if at + 4 <= psf_limit.min(psf.len()) {
+            psf[at..at + 4].copy_from_slice(&c.value[3].to_le_bytes());
+        }
+        1
     } else {
         write_reg_vec4(psf, psf_limit, c.register, &c.value);
         1
@@ -990,6 +1010,15 @@ fn write_reg_mat4(bank: &mut [u8; 4096], limit: usize, reg: u16, m: &[f32; 16]) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn put_alpha(vsf: &mut [u8; 4096], psf: &mut [u8; 4096]) -> usize {
+        let c = PixelConstant {
+            draw: 0,
+            register: ONLY_ALPHA | 19,
+            value: [0.5; 4],
+        };
+        write_constant((vsf, 4096), (psf, 4096), &c)
+    }
 
     fn read_vec4(bank: &[u8; 4096], reg: u16) -> [f32; 4] {
         let base = usize::from(reg) * 16;
@@ -1223,5 +1252,8 @@ mod tests {
         assert_eq!([put(VERTEX_REGISTER | 26), put(19)], [0, 1]);
         assert_eq!(read_vec4(&vsf, 26), [1.0, 2.0, 3.0, 4.0]);
         assert_eq!(read_vec4(&psf, 19), [1.0, 2.0, 3.0, 4.0]);
+        psf[19 * 16 + 12..20 * 16].copy_from_slice(&9.0f32.to_le_bytes());
+        assert_eq!(put_alpha(&mut vsf, &mut psf), 1);
+        assert_eq!(read_vec4(&psf, 19), [1.0, 2.0, 3.0, 0.5]);
     }
 }

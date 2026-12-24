@@ -19,7 +19,7 @@ use crate::shader::layout::{NiDX9Renderer, NiGeometry, NiGeometryData, NiPropert
 use d3d9_stream::scene::{
     DynamicBindings, ExtractedScene, FrameSceneData, PixelConstant, SceneOp, DRAW_ALPHA,
     DRAW_DIR_LIGHT0, DRAW_HAS_TRANSFORM, DRAW_PASS_244, DRAW_PASS_FC, DRAW_STATIC_OPAQUE,
-    DYN_WORLD_3_ROWS, NONE_REG, SUN_COLOR_VALID, SUN_DIR_VALID,
+    DYN_WORLD_3_ROWS, NONE_REG, ONLY_ALPHA, SUN_COLOR_VALID, SUN_DIR_VALID,
 };
 use engine_core::native_renderer::{self, BailoutReason};
 use engine_core::ptr::Ptr;
@@ -238,6 +238,8 @@ struct DrawKey {
 #[derive(Clone, Copy)]
 struct CachedDraw {
     template_id: u32,
+    /// Switch (b244): where the property's alpha went, so that a change of it goes with the draw.
+    alpha_row: AlphaRow,
     model_data: u32,
     buffer_data: u32,
     shader_prop: u32,
@@ -285,6 +287,50 @@ struct ShaderStat {
     misses: u64,
     bailouts: u64,
     ns: u64,
+}
+
+/// Switch (b244): where a property's alpha (+0x28) goes in a capture's constants, as
+/// `geometry::ambient_emittance` leaves it: the fourth word of the ambient row.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct AlphaRow {
+    /// The pixel register of the ambient row, with `sent`.
+    register: u16,
+    sent: bool,
+    /// The row's fourth word is the alpha itself, with nothing else in it.
+    plain: bool,
+    /// The row also went where it isn't followed.
+    lost: bool,
+}
+
+impl AlphaRow {
+    /// `count` rows sent from `data` on.
+    fn note(&mut self, pixel: bool, register: u16, data: u32, count: u32) {
+        if self.sent || !pixel || count != 1 || data != ADDR_AMBIENT_ROW {
+            self.lost = true;
+            return;
+        }
+        self.register = register;
+        self.sent = true;
+    }
+
+    /// Whether a draw with another alpha is this capture's with that alpha in its row.
+    fn follows(&self) -> bool {
+        self.plain && !self.lost
+    }
+}
+
+/// Whether a property with this alpha and fade is blended whatever its alpha property says
+/// (`accumulator::set_blend_of`), which is all a draw takes from the fade (+0x2c). NaN as the exe: not below.
+fn fades(alpha_bits: u32, fade_bits: u32) -> bool {
+    1.0 > f32::from_bits(alpha_bits) || 1.0 > f32::from_bits(fade_bits)
+}
+
+/// Whether a draw captured with `old` (alpha and fade) can't be drawn with `new` from its template.
+fn alpha_breaks(row: &AlphaRow, follow: bool, old: (u32, u32), new: (u32, u32)) -> bool {
+    if old == new {
+        return false;
+    }
+    !follow || fades(old.0, old.1) != fades(new.0, new.1) || (old.0 != new.0 && !row.follows())
 }
 
 #[derive(Clone, Copy, Default)]
@@ -338,6 +384,7 @@ struct ExtractState {
     /// Whether the capture under way sent a constant not in [`ADDR_LIGHTLESS`].
     captured_lit: bool,
     captured_rows: LightRows,
+    captured_alpha: AlphaRow,
     next_template_id: u32,
     last_destroy_gen: u64,
     cache: FastMap<DrawKey, CachedDraw>,
@@ -370,6 +417,8 @@ struct ExtractState {
     colours_followed: u64,
     /// Switch (b239): draws given their light rows again, their object having moved.
     moves_followed: u64,
+    /// Switch (b244): draws given their alpha or fade without a capture.
+    alphas_followed: u64,
 }
 
 impl Default for ExtractState {
@@ -386,6 +435,7 @@ impl Default for ExtractState {
             captured_colours: (0, false),
             captured_lit: false,
             captured_rows: LightRows::default(),
+            captured_alpha: AlphaRow::default(),
             next_template_id: 1,
             last_destroy_gen: 0,
             cache: FastMap::default(),
@@ -407,6 +457,7 @@ impl Default for ExtractState {
             light_changes: [0; LIGHT_CHANGES.len()],
             colours_followed: 0,
             moves_followed: 0,
+            alphas_followed: 0,
         }
     }
 }
@@ -525,8 +576,12 @@ pub(crate) fn note_constant_upload(program_type: u32, register: u32, data: u32, 
             captured_colours: colours,
             captured_lit: lit,
             captured_rows: light_rows,
+            captured_alpha: alpha,
             ..
         } = &mut *st;
+        if (ADDR_AMBIENT_ROW..ADDR_AMBIENT_ROW + 0x10).contains(&data) {
+            alpha.note(is_pixel, reg, data, count);
+        }
         *lit |= !ADDR_LIGHTLESS.contains(&data);
         if (ADDR_LIGHT_COLOURS..ADDR_LIGHT_COLOURS + 0x80).contains(&data)
             && !(is_pixel && data == ADDR_LIGHT_COLOURS)
@@ -578,6 +633,12 @@ pub(crate) fn note_constant_upload(program_type: u32, register: u32, data: u32, 
             _ => {}
         }
     });
+}
+
+/// Switch (b244): `geometry::ambient_emittance` made the ambient row for the capture under way; `plain`: its fourth
+/// word is the property's alpha as it is.
+pub(crate) fn note_alpha_row(plain: bool) {
+    STATE.with(|s| s.borrow_mut().captured_alpha.plain = plain);
 }
 
 thread_local! {
@@ -747,6 +808,7 @@ pub fn end_world(e: &mut Engine) {
             let followed = (
                 std::mem::take(&mut st.colours_followed),
                 std::mem::take(&mut st.moves_followed),
+                std::mem::take(&mut st.alphas_followed),
             );
             st.property_changes = [0; PROPERTY_FIELDS.len()];
             st.stats_by_vtable.clear();
@@ -781,9 +843,10 @@ pub fn end_world(e: &mut Engine) {
         );
         let _ = write!(
             t,
-            "\n  luces seguidas: {:.1} por cuadro; objetos movidos: {:.1}",
+            "\n  luces seguidas: {:.1} por cuadro; objetos movidos: {:.1}; alfa seguido: {:.1}",
             per(followed.0),
-            per(followed.1)
+            per(followed.1),
+            per(followed.2)
         );
         for (field, count) in PROPERTY_FIELDS.iter().zip(changes).filter(|(_, n)| *n > 0) {
             let _ = write!(t, "\n  propiedad {field}: {:.1} por cuadro", per(count));
@@ -1302,8 +1365,12 @@ where
                 if c.shader_prop != shader_prop
                     || c.prop_flags != prop_flags
                     || c.prop_flags2 != prop_flags2
-                    || c.alpha_bits != alpha_bits
-                    || c.fade_bits != fade_bits
+                    || alpha_breaks(
+                        &c.alpha_row,
+                        follows_alpha() && !unlit_shader,
+                        (c.alpha_bits, c.fade_bits),
+                        (alpha_bits, fade_bits),
+                    )
                     || c.prop_word_30 != prop_word_30
                     || c.prop_dist_34 != prop_dist_34
                     || c.tex_sig != tex_sig
@@ -1326,7 +1393,7 @@ where
                 let sort_bucket_key = c.sort_bucket_key;
                 let draw_flags = c.draw_flags;
                 let (rot, pos_scale) = place;
-                let moved = if c.light_rows.any()
+                let mut moved = if c.light_rows.any()
                     && (c.place != place || c.fade != fade || c.place_sig != place_sig)
                 {
                     moved_light_rows(e, (light_count, light_list), &c.light_rows, &place, fade)
@@ -1347,7 +1414,15 @@ where
                     )
                 };
                 st.colours_followed += u64::from(c.colour_sig != colour_sig);
+                let (alpha_row, old) = (c.alpha_row, (c.alpha_bits, c.fade_bits));
                 st.moves_followed += u64::from(moved.is_some());
+                st.alphas_followed += u64::from(old != (alpha_bits, fade_bits));
+                if old.0 != alpha_bits && alpha_row.sent {
+                    let row = [f32::from_bits(alpha_bits); 4];
+                    moved
+                        .get_or_insert_with(Vec::new)
+                        .push((alpha_row.register | ONLY_ALPHA, row));
+                }
                 if check_every() != 0 {
                     st.check_count += 1;
                     if st.check_count % check_every() == 0 {
@@ -1655,6 +1730,7 @@ where
                 st.captured_colours = (0, false);
                 st.captured_lit = false;
                 st.captured_rows = LightRows::default();
+                st.captured_alpha = AlphaRow::default();
             });
             submit_op(
                 e,
@@ -1738,8 +1814,13 @@ where
                 draw_flags |= DRAW_DIR_LIGHT0;
             }
             let sort_bucket_key = build_sort_key(is_alpha, pass_type, shader, buffer);
+            // The row as the draw left it: something else may have written it since.
+            let left = super::capture::own_at::<u32>(e, ADDR_AMBIENT_ROW + 0xc);
+            let mut alpha_row = STATE.with(|s| s.borrow().captured_alpha);
+            alpha_row.lost |= is_fc_fd || (alpha_row.sent && left != alpha_bits);
             let entry = CachedDraw {
                 template_id,
+                alpha_row,
                 model_data: data_addr,
                 buffer_data: buffer,
                 shader_prop,
@@ -2379,6 +2460,13 @@ fn follows_shines() -> bool {
     *ON.get_or_init(|| !std::env::var("NVSW_REFLEJOS_PLANTILLA").is_ok_and(|v| v.trim() == "0"))
 }
 
+/// Switch (b244), `NVSW_ALFA_PLANTILLA=0`: a lit draw whose property's alpha or fade changes is captured again, as
+/// before.
+fn follows_alpha() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("NVSW_ALFA_PLANTILLA").is_ok_and(|v| v.trim() == "0"))
+}
+
 /// Switch (b235), `NVSW_CARTELES_PLANTILLA=0`: the unlit draws (signs, neons, screens) go the plain way, as
 /// before.
 fn follows_signs() -> bool {
@@ -2792,6 +2880,29 @@ mod extract_tests {
         e.mem.set_f32(light + LIGHT_POS_X_OFF, 5.0);
         assert_eq!(apart(&e, 1).0, near.0);
         assert_ne!(apart(&e, 1).1, near.1);
+    }
+
+    /// A fading draw keeps its template while it stays blended (or not) and its alpha's row is known.
+    #[test]
+    fn a_fade_keeps_the_template_until_the_blending_changes() {
+        let [one, half, less] = [1.0f32, 0.5, 0.25].map(f32::to_bits);
+        let mut row = AlphaRow {
+            plain: true,
+            ..AlphaRow::default()
+        };
+        row.note(true, 1, ADDR_AMBIENT_ROW, 1);
+        assert!(row.follows() && row.sent && row.register == 1);
+        assert!(!alpha_breaks(&row, true, (half, one), (less, one)));
+        assert!(!alpha_breaks(&row, true, (one, half), (one, less)));
+        assert!(alpha_breaks(&row, true, (one, one), (half, one)));
+        assert!(alpha_breaks(&row, true, (one, half), (one, one)));
+        assert!(alpha_breaks(&row, false, (half, one), (less, one)));
+        // Sent twice, or made of more than the alpha: the fade alone is followed.
+        row.note(false, 4, ADDR_AMBIENT_ROW, 1);
+        assert!(alpha_breaks(&row, true, (half, one), (less, one)));
+        assert!(!alpha_breaks(&row, true, (one, half), (one, less)));
+        assert!(!AlphaRow::default().follows());
+        assert!(!fades(f32::NAN.to_bits(), one));
     }
 
     /// An unlit draw's signature follows its material and texture; one whose texture moves has none.

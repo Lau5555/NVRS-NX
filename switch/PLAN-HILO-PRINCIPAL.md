@@ -2811,3 +2811,19 @@ funcionamiento (b242 y b243 siguen sin medir).
 **Orden propuesto.** 1) perfil limpio de b241; 2) `NVSW_GPU=460m` si Lauty acepta, y prioridad del principal; 3) b243 y b242; 4) fase B
 (dibujo del cuadro N mientras corre la lógica de N+1): es el único bloque del tamaño que falta. Los prototipos 42–43 y 63–67 fallaron por
 estado compartido y porque el ayudante tardaba el doble sin dibujo nativo; las plantillas de extracción cambian ese punto de partida.
+
+### Un objeto que se desvanece no rehace el dibujo · b244 · Claude · 24/12
+
+Perfil del casino con la b241 (`claude-b241-perfil-casino-2349`, hilo 6, llevado a 50 ms; inclusivo, se solapan): dibujos 16,1 ms, de los que
+12,4 siguen en el camino de siempre (`render_pass_reference`); esqueletos 5,5; visibilidad 4,4; audio 4,4; con piel (`render_skinned`) 3,1.
+
+La plantilla se comparaba con el alfa (+28) y el desvanecido (+2c) exactos, así que un objeto que aparece o se va se capturaba de nuevo en cada
+cuadro (~93 µs). En los dibujos de `ShadowLightShader`:
+
+- el desvanecido sólo decide si hay mezcla (`accumulator::set_blend_of`, menor que 1); su valor no va a ninguna constante;
+- el alfa decide lo mismo y además es la cuarta palabra de la fila `011fa0c0` (`geometry::ambient_emittance`).
+
+**b244:** la plantilla compara si hay mezcla y no los valores, y el alfa nuevo va con el dibujo (`ONLY_ALPHA`: sólo la cuarta palabra; el color
+de la fila es de la plantilla). Se captura como antes si la fila no es el alfa solo (`0x244`–`0x24b`, modo 8, ambiente blanco, `0xfc`/`0xfd`) o
+fue a otro lado, y en los carteles. `NVSW_ALFA_PLANTILLA=0` lo apaga; `escena.txt` cuenta «alfa seguido». Pruebas de la PC: la regla suelta y
+las cinco de `native_scene`. **Falta la consola:** `NVSW_ESCENA_COMPROBAR=20` y velocidad.
