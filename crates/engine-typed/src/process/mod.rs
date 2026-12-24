@@ -45,7 +45,6 @@ pub mod array;
 pub mod bones;
 pub mod forget;
 pub mod levels;
-pub mod pose_rate;
 pub mod update;
 
 /// This family's bit: what each `typed_call!` of it names.
