@@ -3281,3 +3281,24 @@ Dos pasadas de cada build, partida 17, reloj de fábrica. Memoria libre mínima 
   de Havok con pila de hilo 0 (`00c68230`) y se la da a mano al principal (0x60000) y a los de IA (0x16800, `008c9d70`); a los del grupo, nadie. `0x2080` son sus
   dos listas de 0x1000 y un bloque de 0x80 contados desde cero. **Hecho para la b254:** `give_working_memory` les da lo mismo que a los de IA. Sin compilar ni medir;
   puede haber más fallos detrás de éste.
+
+## La base del ejecutable, revisada · 24/12 · leído en la b252/b253 y sus perfiles; nada de esto medido en consola
+
+- **Lista de funciones calientes vencida.** `switch/config/orden-funciones.txt` era del 16/12: de 3.547 nombres quedaban 658 y cubrían el 27 % del principal y el
+  11 % del hilo 32. Hoy el 95 % del tiempo activo cae en 1.853 funciones, repartidas en 2.026 páginas de 4 KB; juntas entran en unas 964 (la TLB de segundo nivel del A57
+  tiene 1.024 entradas). **Hecho para la b254:** lista nueva con pelea, casino y celdas (`switch/scripts/perf/orden_perfiles.py`), 8.469 funciones, 11,5 MB, 95 % de las
+  muestras. Sólo cambia el enlazado. **Ojo:** en el bloque 34 ordenar no ganó nada solo; hay que rehacerla cada tanto porque los nombres cambian.
+- **Relleno en el código caliente:** `.text` volvió a 143 MB (112 en el bloque 37, cuando achicarlo dio 10,1 → 10,9 FPS). En las 1.900 funciones más usadas, cerca del
+  25 % de las instrucciones son la prueba de ventana de cada lectura o escritura y su camino de reserva. En **tiempo directo** es menos: 3,4 % del principal y 5,2 %
+  del hilo 32 (pelea, b252). Lo que cueste en caché de instrucciones no está medido.
+
+**Orden propuesto (cada paso con su medida):**
+1. **Sin vigilancia de escrituras en la consola.** `Mem::store` prueba `store_diag` siempre; sólo lo encienden diagnósticos y `NV_CULL_COMPACT=on|check` (descartado; el `=1`
+   del entorno es apagado). Que sea falso al compilar para Horizon y que esos diagnósticos digan que no están.
+2. **Llamadas nativas sin prueba.** Hay 143.687 `typed_call!` con dirección fija; de las 118 direcciones que la consola registra encima, sólo 3 las nombra alguno
+   (`00b43fe0`, `00b44000`, `00b45db0`), más las 3 de `NV_PAR_RENDER`. `typed_direct` puede ser verdadero al compilar salvo en esa lista. Antes: confirmar qué familias están
+   apagadas (bits 3, 4, 14, 29, 31, 40 y 43) y avisar fuerte si se registra encima una que no esté.
+3. **Lectura sin prueba de ventana.** Pide juntar la ventana alta (`0x7E000000`) con la baja y proteger la primera página, para que un puntero malo falle en el procesador en
+   vez de comprobarse. Más riesgo: un puntero malo podría caer en memoria del host y arruinarla en silencio.
+4. **Cuadros solapados** (fase B): sigue siendo lo que más puede dar al aire libre, y lo más riesgoso.
+5. **Hipótesis, sin comprobar:** instalado como programa propio en vez de NRO, el código podría ir en páginas de 2 MB, y permitiría pedir el cuarto núcleo.
