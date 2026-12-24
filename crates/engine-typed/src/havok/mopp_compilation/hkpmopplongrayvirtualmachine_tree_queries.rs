@@ -594,7 +594,7 @@ fn crossing(a: f32, b: f32) -> f32 {
 }
 
 fn lanes(e: &Engine, at: u32) -> [f32; 4] {
-    [0, 4, 8, 12].map(|offset| e.mem.f32(at + offset))
+    e.mem.f32x4(at)
 }
 
 fn shorten_to_hit(e: &mut Engine, this: u32, state: u32, segment: u32) -> [f32; 4] {
@@ -615,9 +615,7 @@ fn shorten_to_hit(e: &mut Engine, this: u32, state: u32, segment: u32) -> [f32; 
 }
 
 fn store_lanes(e: &mut Engine, at: u32, values: [f32; 4]) {
-    for (lane, value) in (0u32..).zip(values) {
-        e.mem.set_f32(at + 4 * lane, value);
-    }
+    e.mem.set_f32x4(at, values);
 }
 
 fn wide(value: f32) -> f64 {

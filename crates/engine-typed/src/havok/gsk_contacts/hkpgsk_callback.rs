@@ -19,12 +19,7 @@ pub(in crate::havok) fn monitor_record(e: &mut Engine, label: u32) {
 }
 
 pub(super) fn st(e: &mut Engine, at: u32, v: Vec4) {
-    for (i, lane) in v.into_iter().enumerate() {
-        e.mem.set_f32(
-            at + 4 * u32::try_from(i).expect("index fits in a game word"),
-            lane,
-        );
-    }
+    e.mem.set_f32x4(at, v);
 }
 
 const MONITOR_SLOT: u32 = 0x0126_835c;

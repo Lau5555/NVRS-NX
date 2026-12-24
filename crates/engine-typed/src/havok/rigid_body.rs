@@ -1229,7 +1229,7 @@ pub fn rigid_body_cinfo_construct(e: &mut Engine, this: Ptr) -> Ptr {
     for lane in [0u32, 4, 8, 12] {
         e.mem.set_u32(me.wrapping_add(0x10).wrapping_add(lane), 0);
     }
-    let vector = [0u32, 4, 8, 12].map(|lane| e.mem.u32(CINFO_ROTATION_VECTOR.wrapping_add(lane)));
+    let vector = e.mem.u32x4(CINFO_ROTATION_VECTOR);
     for (lane, word) in (0u32..).zip(vector) {
         e.mem
             .set_u32(me.wrapping_add(0x20).wrapping_add(4 * lane), word);

@@ -42,10 +42,7 @@ fn add_lanes(a: Vec4, b: Vec4) -> Vec4 {
 type Vec4 = [f32; 4];
 
 pub(in crate::havok) fn load_vec(e: &Engine, address: u32) -> Vec4 {
-    std::array::from_fn(|lane| {
-        e.mem
-            .f32(address + 4 * u32::try_from(lane).expect("index fits in a game word"))
-    })
+    e.mem.f32x4(address)
 }
 
 fn mul(a: Vec4, b: Vec4) -> Vec4 {
@@ -53,12 +50,7 @@ fn mul(a: Vec4, b: Vec4) -> Vec4 {
 }
 
 pub(in crate::havok) fn store_vec(e: &mut Engine, address: u32, vector: Vec4) {
-    for (lane, value) in vector.into_iter().enumerate() {
-        e.mem.set_f32(
-            address + 4 * u32::try_from(lane).expect("index fits in a game word"),
-            value,
-        );
-    }
+    e.mem.set_f32x4(address, vector);
 }
 
 // Typed from 00db4180

@@ -24,13 +24,11 @@ const SLOT_DIMENSIONS: u32 = 0x2c;
 const SLOT_SUPPORTING_VERTEX: u32 = 0x38;
 
 fn load(e: &Engine, at: u32) -> Vec4 {
-    [0u32, 4, 8, 12].map(|lane| e.mem.f32(at.wrapping_add(lane)))
+    e.mem.f32x4(at)
 }
 
 fn store(e: &mut Engine, at: u32, v: Vec4) {
-    for (lane, value) in (0u32..).zip(v) {
-        e.mem.set_f32(at.wrapping_add(4 * lane), value);
-    }
+    e.mem.set_f32x4(at, v);
 }
 
 fn copy16(e: &mut Engine, from: u32, to: u32) {

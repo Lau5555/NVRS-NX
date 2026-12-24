@@ -5,12 +5,7 @@ use engine_core::prelude::*;
 const ONE: u32 = 0x3f80_0000;
 
 pub(super) fn store_words(e: &mut Engine, addr: u32, words: [u32; 4]) {
-    for (lane, word) in words.into_iter().enumerate() {
-        e.mem.set_u32(
-            addr + 4 * u32::try_from(lane).expect("index fits in a game word"),
-            word,
-        );
-    }
+    e.mem.set_u32x4(addr, words);
 }
 
 type Vec4 = [f32; 4];

@@ -1644,7 +1644,7 @@ fn load(e: &Engine, addr: u32) -> f64 {
 }
 
 fn load_bits(e: &Engine, addr: u32) -> [u32; 4] {
-    std::array::from_fn(|lane| e.mem.u32(addr + 4 * u32::try_from(lane).unwrap()))
+    e.mem.u32x4(addr)
 }
 
 fn loop_ends(e: &Engine, edge_loop: u32) -> (u32, u32) {
@@ -2394,10 +2394,7 @@ fn store(e: &mut Engine, addr: u32, value: f64) {
 }
 
 fn store_bits(e: &mut Engine, addr: u32, v: [u32; 4]) {
-    for (lane, value) in v.into_iter().enumerate() {
-        e.mem
-            .set_u32(addr + 4 * u32::try_from(lane).unwrap(), value);
-    }
+    e.mem.set_u32x4(addr, v);
 }
 
 fn store_center_and_extents(e: &mut Engine, shape: u32, low: Vec4, high: Vec4) {

@@ -36,7 +36,7 @@ fn is_negative(bits: u32) -> bool {
     f32::from_bits(bits) < 0.0
 }
 fn read_quaternion(e: &Engine, quat: Ptr) -> [u32; 4] {
-    [0, 4, 8, 12].map(|offset| e.mem.u32(quat.addr() + offset))
+    e.mem.u32x4(quat.addr())
 }
 const ABS_MASK: u32 = 0x0101_7d10;
 const STATIC_40: (u32, u32) = (0x0126_ef94, 0x0126_ef90);

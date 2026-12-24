@@ -81,12 +81,7 @@ pub(in crate::havok) fn push_word_with(
 }
 
 pub(in crate::havok) fn store_lanes(e: &mut Engine, address: u32, lanes: Lanes) {
-    for (index, lane) in lanes.into_iter().enumerate() {
-        e.mem.set_u32(
-            address.wrapping_add(4 * u32::try_from(index).expect("index fits in a game word")),
-            lane,
-        );
-    }
+    e.mem.set_u32x4(address, lanes);
 }
 
 const CAPACITY_MASK: u32 = 0x3fff_ffff;

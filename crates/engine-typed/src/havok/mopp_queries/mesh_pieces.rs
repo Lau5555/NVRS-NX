@@ -11,7 +11,7 @@ fn piece(e: &mut Engine, mesh: u32, index: u32, buffer: u32) -> u32 {
     child(e, e.mem.u32(mesh + 32), e.mem.u32(mesh + 36), index, buffer)
 }
 fn copy_vertex(e: &mut Engine, src: u32, dst: u32) {
-    let words = [0, 4, 8, 12].map(|i| e.mem.u32(src + i));
+    let words = e.mem.u32x4(src);
     for (offset, word) in [0, 4, 8, 12].into_iter().zip(words) {
         e.mem.set_u32(dst + offset, word);
     }

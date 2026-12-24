@@ -284,7 +284,7 @@ fn lanes_min(a: Lanes, b: Lanes) -> Lanes {
 }
 
 fn load_lanes(e: &Engine, address: u32) -> Lanes {
-    [0, 4, 8, 12].map(|offset| e.mem.f32(address + offset))
+    e.mem.f32x4(address)
 }
 
 fn rotate_vector(e: &Engine, vector: Lanes, quaternion: Lanes) -> Lanes {
@@ -300,12 +300,7 @@ fn rotate_vector(e: &Engine, vector: Lanes, quaternion: Lanes) -> Lanes {
 }
 
 fn store_lanes(e: &mut Engine, address: u32, lanes: Lanes) {
-    for (lane, value) in lanes.into_iter().enumerate() {
-        e.mem.set_f32(
-            address + 4 * u32::try_from(lane).expect("index fits in a game word"),
-            value,
-        );
-    }
+    e.mem.set_f32x4(address, lanes);
 }
 
 fn sum_xyz(product: Lanes) -> f32 {

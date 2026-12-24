@@ -6,12 +6,7 @@ fn blend(mask: [u32; 4], value: Vec4, old: [u32; 4]) -> [u32; 4] {
 }
 
 fn store_bits(e: &mut Engine, at: u32, bits: [u32; 4]) {
-    for (i, word) in bits.into_iter().enumerate() {
-        e.mem.set_u32(
-            at + 4 * u32::try_from(i).expect("index fits in a game word"),
-            word,
-        );
-    }
+    e.mem.set_u32x4(at, bits);
 }
 
 fn add4(a: Vec4, b: Vec4) -> Vec4 {
@@ -19,7 +14,7 @@ fn add4(a: Vec4, b: Vec4) -> Vec4 {
 }
 
 fn load_bits(e: &Engine, at: u32) -> [u32; 4] {
-    [0, 1, 2, 3].map(|i| e.mem.u32(at + 4 * i))
+    e.mem.u32x4(at)
 }
 
 use crate::havok::gsk_contacts::hkpgsk_dispatch::ld as load_vec4;

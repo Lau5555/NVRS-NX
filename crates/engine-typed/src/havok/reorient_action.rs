@@ -198,7 +198,7 @@ pub fn reorient_action_apply_action(e: &mut Engine, this: Ptr, info: Ptr) {
         ),
         |a, b| a - b,
     );
-    let mask = [0u32, 4, 8, 12].map(|lane| e.mem.u32(ABS_MASK.wrapping_add(lane)));
+    let mask = e.mem.u32x4(ABS_MASK);
     let magnitude = |v: Vec4| -> Vec4 {
         std::array::from_fn(|lane| f32::from_bits(v[lane].to_bits() & mask[lane]))
     };

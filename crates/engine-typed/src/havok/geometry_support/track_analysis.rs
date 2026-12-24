@@ -5,7 +5,7 @@ use engine_core::prelude::*;
 use engine_core::x87::rsqrt_estimate;
 
 fn read(e: &Engine, p: u32) -> [f32; 4] {
-    [0, 4, 8, 12].map(|i| e.mem.f32(p + i))
+    e.mem.f32x4(p)
 }
 
 fn dot(a: [f32; 4], b: [f32; 4]) -> f32 {

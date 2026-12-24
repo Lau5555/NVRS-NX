@@ -61,7 +61,7 @@ impl Region {
                     for lane in 0..4 {
                         let index = group * 4 + lane;
                         let point = input + 16 * if index < count { index } else { group * 4 };
-                        let [a, b, c, d] = [0, 4, 8, 12].map(|j| e.mem.f32(point + j));
+                        let [a, b, c, d] = e.mem.f32x4(point);
                         let offset = ((y * b + x * a) + z * c) + d;
                         let dst = packet + lane * 4;
                         for (j, v) in [(0, a), (16, b), (32, c)] {

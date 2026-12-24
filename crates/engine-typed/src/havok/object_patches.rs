@@ -1214,7 +1214,7 @@ fn prepare_undo_patch(e: &mut Engine, patch: u32, s: u32) {
                 engine_core::typed_call!(crate::havok::FAMILY, 0x00dc_73f0, crate::havok::data_objects::hk_data_world_dict_rename_class_member(e, crate::word_as(scratch), crate::word_as(class), crate::word_as(to), crate::word_as(from)); registers scratch, class, to, from);
             }
             2 => {
-                let words = [0, 4, 8, 12].map(|offset| e.mem.u32(record + offset));
+                let words = e.mem.u32x4(record);
                 let arg0 = words[0];
                 let arg1 = words[1];
                 let arg2 = words[2];
@@ -4002,7 +4002,7 @@ pub fn apply_patches_finally(e: &mut Engine, world: Ptr, patches: Ptr) -> u32 {
                         engine_core::typed_call!(crate::havok::FAMILY, 0x00dc_73f0, crate::havok::data_objects::hk_data_world_dict_rename_class_member(e, crate::word_as(world), crate::word_as(class), crate::word_as(from), crate::word_as(to)); registers world, class, from, to);
                     }
                     1 => {
-                        let words = [0, 4, 8, 12].map(|offset| e.mem.u32(record + offset));
+                        let words = e.mem.u32x4(record);
                         let arg0 = words[0];
                         let arg1 = words[1];
                         let arg2 = words[2];

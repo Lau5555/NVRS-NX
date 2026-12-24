@@ -108,9 +108,9 @@ pub fn response_modifier_set_surface_velocity(
     }
     e.vcall(owner.addr(), 0x18, &args![]);
     profile_record(e, LABEL_SET_SURFACE_VELOCITY);
-    let mut vector = [0u32, 4, 8, 12].map(|lane| e.mem.u32(velocity.addr().wrapping_add(lane)));
+    let mut vector = e.mem.u32x4(velocity.addr());
     if e.mem.u32(instance.wrapping_add(0x14)) == entity {
-        let mask = [0u32, 4, 8, 12].map(|lane| e.mem.u32(SIGN_MASK.wrapping_add(lane)));
+        let mask = e.mem.u32x4(SIGN_MASK);
         for lane in 0..4 {
             vector[lane] ^= mask[lane];
         }

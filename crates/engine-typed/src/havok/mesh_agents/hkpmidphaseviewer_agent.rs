@@ -102,10 +102,7 @@ const ONES: u32 = 0x010c_7170;
 const ZERO: u32 = 0x0101_1d78;
 
 pub(super) fn load_lanes(e: &Engine, at: u32) -> Lanes {
-    std::array::from_fn(|lane| {
-        e.mem
-            .f32(at + 4 * u32::try_from(lane).expect("index fits in a game word"))
-    })
+    e.mem.f32x4(at)
 }
 
 fn rcp_estimate(x: f32) -> f32 {
@@ -113,12 +110,7 @@ fn rcp_estimate(x: f32) -> f32 {
 }
 
 pub(super) fn store_lanes(e: &mut Engine, at: u32, v: Lanes) {
-    for (lane, value) in v.into_iter().enumerate() {
-        e.mem.set_f32(
-            at + 4 * u32::try_from(lane).expect("index fits in a game word"),
-            value,
-        );
-    }
+    e.mem.set_f32x4(at, v);
 }
 
 fn unsigned_to_float(e: &Engine, value: u32) -> f32 {

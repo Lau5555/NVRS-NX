@@ -29,13 +29,11 @@ const LABEL_MOPP: u32 = 0x010d_0de4;
 const LABEL_END: u32 = 0x010c_41f8;
 
 fn load(e: &Engine, at: u32) -> Vec4 {
-    [0u32, 4, 8, 12].map(|lane| e.mem.f32(at.wrapping_add(lane)))
+    e.mem.f32x4(at)
 }
 
 fn store(e: &mut Engine, at: u32, v: Vec4) {
-    for (lane, value) in (0u32..).zip(v) {
-        e.mem.set_f32(at.wrapping_add(4 * lane), value);
-    }
+    e.mem.set_f32x4(at, v);
 }
 
 fn short(e: &Engine, at: u32) -> u32 {

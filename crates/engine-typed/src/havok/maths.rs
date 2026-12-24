@@ -20,18 +20,16 @@ const UNIT_FIRST_LANE: u32 = 0x010c_7180;
 pub(crate) type Vec4 = [f32; 4];
 
 pub(crate) fn load(e: &Engine, at: u32) -> Vec4 {
-    [0u32, 4, 8, 12].map(|lane| e.mem.f32(at.wrapping_add(lane)))
+    e.mem.f32x4(at)
 }
 
 pub(crate) fn store(e: &mut Engine, at: u32, v: Vec4) {
-    for (lane, value) in (0u32..).zip(v) {
-        e.mem.set_f32(at.wrapping_add(4 * lane), value);
-    }
+    e.mem.set_f32x4(at, v);
 }
 
 /// `XORPS` with the four words at `mask`.
 fn flip(e: &Engine, v: Vec4, mask: u32) -> Vec4 {
-    let bits = [0u32, 4, 8, 12].map(|lane| e.mem.u32(mask.wrapping_add(lane)));
+    let bits = e.mem.u32x4(mask);
     core::array::from_fn(|lane| f32::from_bits(v[lane].to_bits() ^ bits[lane]))
 }
 

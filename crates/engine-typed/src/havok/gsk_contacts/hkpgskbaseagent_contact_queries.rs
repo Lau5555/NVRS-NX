@@ -37,7 +37,7 @@ pub(super) fn init_gsk_object(
 }
 
 fn lanes(e: &Engine, at: u32) -> [f32; 4] {
-    [0, 1, 2, 3].map(|i| e.mem.f32(at + 4 * i))
+    e.mem.f32x4(at)
 }
 
 fn motion_rows(e: &Engine, motion: u32) -> [[f32; 4]; 3] {

@@ -3028,3 +3028,9 @@ pelear, dentro del ruido; una de sus dos pasadas la cortó un menú o una carga 
 **Árboles y paisaje lejano como `medium.ini` (b250, `ruta-celdas`, dos pasadas):** `fTreeLoadDistance=25000`: igual en FPS, dibujos y fotos del lago
 (ahí no aporta). `fBlockLoadDistanceLow=50000` con `fSplitDistanceMult=1`: -2,3 y -6,3 % y unos 90 MB. Sin cambiar en la configuración del usuario.
 Fotos con `NVSW_ESPEJOS=gpu`: iguales a las normales; queda por defecto en la consola desde la b252 (`=0` lo apaga). Ninguna foto con suelo gris.
+
+**Perfil de una pelea con la b250 (24/12, 227 ms por cuadro con el perfil, cuatro tandas de enemigos):** el principal espera 80 ms a los dos hilos de tareas
+de la IA (`wait_for_threads_leaving_their_counts`). El segundo gasta 126 ms en el paso de Havok (choques 72, integrar 55); el primero casi sólo espera.
+El sonido bajó de 79 a 39 ms. `bhk_world_accumulate_step` da pasos de `fMaxTime` (16 ms), hasta 3 por cuadro: por debajo de 20 FPS son siempre 3, y cada
+paso cuesta unos 42 ms. En prueba: `HAVOK:fMaxTime=0.0333` (`serie-fisica.sh`). De los 126 ms, 18 eran leer vectores de cuatro en cuatro palabras fuera de
+línea: `Mem::u32x4`, `f32x4` y sus escrituras (dos accesos de ocho bytes, en línea) reemplazan 214 de esas funciones de Havok, sin medir.

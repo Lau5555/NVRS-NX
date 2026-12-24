@@ -11,7 +11,7 @@ fn plane_at(e: &Engine, planes: u32, index: u32) -> Vec4 {
 use crate::havok::mesh_geometry::compare_flags;
 
 fn load_bits(e: &Engine, at: u32) -> [u32; 4] {
-    [0, 1, 2, 3].map(|i| e.mem.u32(at + 4 * i))
+    e.mem.u32x4(at)
 }
 
 use crate::havok::gsk_contacts::hkpgsk_dispatch::ld as load_vec4;

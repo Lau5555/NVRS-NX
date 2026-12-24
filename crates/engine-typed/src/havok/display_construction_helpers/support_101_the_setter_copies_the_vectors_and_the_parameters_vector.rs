@@ -1,9 +1,6 @@
 use engine_core::prelude::*;
 fn load_vector(e: &Engine, from: u32) -> [u32; 4] {
-    std::array::from_fn(|lane| {
-        e.mem
-            .u32(from.wrapping_add(4 * u32::try_from(lane).expect("index fits in a game word")))
-    })
+    e.mem.u32x4(from)
 }
 
 use crate::havok::display_construction_helpers::support_101_the_default_constructor_zeroes_the_parameters_group_244_sdk::store_vector;

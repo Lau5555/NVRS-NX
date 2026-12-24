@@ -81,7 +81,7 @@ pub type Ctl = BhkCharacterController;
 
 /// Four floats at `a`, bit for bit.
 fn load4(e: &Engine, a: u32) -> [f32; 4] {
-    [0, 4, 8, 12].map(|o| e.mem.f32(a.wrapping_add(o)))
+    e.mem.f32x4(a)
 }
 
 fn store4(e: &mut Engine, a: u32, v: [f32; 4]) {

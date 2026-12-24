@@ -210,15 +210,9 @@ pub fn hkp_ball_gun_fire_gun(e: &mut Engine, this: Ptr, world: u32, matrix: Ptr)
 }
 
 pub(in crate::havok) fn load_vec(e: &Engine, addr: u32) -> Vec4 {
-    std::array::from_fn(|lane| {
-        e.mem
-            .f32(addr + 4 * u32::try_from(lane).expect("four lanes"))
-    })
+    e.mem.f32x4(addr)
 }
 
 pub(in crate::havok) fn store_vec(e: &mut Engine, addr: u32, v: Vec4) {
-    for (lane, value) in v.into_iter().enumerate() {
-        e.mem
-            .set_f32(addr + 4 * u32::try_from(lane).expect("four lanes"), value);
-    }
+    e.mem.set_f32x4(addr, v);
 }

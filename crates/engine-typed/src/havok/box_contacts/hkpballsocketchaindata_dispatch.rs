@@ -2,19 +2,11 @@ use crate::havok::FAMILY;
 use engine_core::prelude::*;
 use engine_core::typed_call;
 fn load_bits_16(e: &Engine, addr: u32) -> [u32; 4] {
-    std::array::from_fn(|lane| {
-        e.mem
-            .u32(addr + 4 * u32::try_from(lane).expect("index fits in a game word"))
-    })
+    e.mem.u32x4(addr)
 }
 
 fn store_bits_16(e: &mut Engine, addr: u32, v: [u32; 4]) {
-    for (lane, word) in v.into_iter().enumerate() {
-        e.mem.set_u32(
-            addr + 4 * u32::try_from(lane).expect("index fits in a game word"),
-            word,
-        );
-    }
+    e.mem.set_u32x4(addr, v);
 }
 
 const CHAIN_DATA_VTABLE: u32 = 0x010d_0c8c;

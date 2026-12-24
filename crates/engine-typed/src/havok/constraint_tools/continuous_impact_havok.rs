@@ -60,10 +60,7 @@ pub(super) fn shuffle(lanes: Lanes, order: [usize; 4]) -> Lanes {
 }
 
 fn store_lanes(e: &mut Engine, addr: u32, lanes: Lanes) {
-    for (lane, value) in lanes.into_iter().enumerate() {
-        e.mem
-            .set_u32(addr + 4 * u32::try_from(lane).expect("lane offset"), value);
-    }
+    e.mem.set_u32x4(addr, lanes);
 }
 
 pub(super) fn copy_vector(e: &mut Engine, from: u32, to: u32) {

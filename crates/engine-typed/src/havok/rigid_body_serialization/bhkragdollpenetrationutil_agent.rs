@@ -361,12 +361,7 @@ fn splat(value: f32) -> Vec4 {
 }
 
 pub(in crate::havok) fn store_vec(e: &mut Engine, address: u32, vector: Vec4) {
-    for (lane, value) in vector.iter().enumerate() {
-        e.mem.set_f32(
-            address + 4 * u32::try_from(lane).expect("index fits in a game word"),
-            *value,
-        );
-    }
+    e.mem.set_f32x4(address, vector);
 }
 
 fn sum_xyz(v: Vec4) -> f32 {

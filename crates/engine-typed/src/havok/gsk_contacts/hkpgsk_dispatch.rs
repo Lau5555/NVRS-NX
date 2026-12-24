@@ -7,7 +7,7 @@ const EDGE_TABLE_SECOND: u32 = 0x010c_b442;
 const MINUS_ONE: u32 = 0x0101_2054;
 
 pub(in crate::havok) fn ld(e: &Engine, at: u32) -> Vec4 {
-    [0, 1, 2, 3].map(|i| e.mem.f32(at + 4 * i))
+    e.mem.f32x4(at)
 }
 
 fn load_float(e: &Engine, at: u32) -> f32 {
@@ -38,7 +38,7 @@ pub(in crate::havok) fn copy16(e: &mut Engine, from: u32, to: u32) {
 }
 
 fn mask_at(e: &Engine, at: u32) -> [u32; 4] {
-    [0, 4, 8, 12].map(|o| e.mem.u32(at + o))
+    e.mem.u32x4(at)
 }
 
 fn movhlps(dst: Vec4, src: Vec4) -> Vec4 {

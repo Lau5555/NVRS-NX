@@ -29,13 +29,11 @@ const LANE_MASK: u32 = 0x0126_84b0;
 const MANTISSA_BIAS: u32 = 0x011b_3ce0;
 
 pub(super) fn load(e: &Engine, at: u32) -> Vec4 {
-    [0u32, 4, 8, 12].map(|lane| e.mem.f32(at.wrapping_add(lane)))
+    e.mem.f32x4(at)
 }
 
 pub(super) fn store(e: &mut Engine, at: u32, v: Vec4) {
-    for (lane, value) in (0u32..).zip(v) {
-        e.mem.set_f32(at.wrapping_add(4 * lane), value);
-    }
+    e.mem.set_f32x4(at, v);
 }
 
 /// `ANDPS` with the absolute mask (`01017d10`) and `XORPS` with the sign mask (`010c44d0`).
@@ -197,7 +195,7 @@ pub fn query_extents(
             load(e, local.addr().wrapping_add(0x10)),
         )
     });
-    let mask = [0u32, 4, 8, 12].map(|k| e.mem.u32(LANE_MASK.wrapping_add(k)));
+    let mask = e.mem.u32x4(LANE_MASK);
     let pick = |take: bool, mask: u32, chosen: f32, other: f32| -> f32 {
         let m = if take { mask } else { 0 };
         f32::from_bits((m & chosen.to_bits()) | (!m & other.to_bits()))

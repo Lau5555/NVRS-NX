@@ -1,9 +1,7 @@
 use engine_core::prelude::*;
 // Typed from 00ca0c40
 pub fn adds_the_cross_product_to_the_base(e: &mut Engine, this: Ptr, point: Ptr, out: Ptr) {
-    let read = |e: &Engine, base: u32| -> [f32; 4] {
-        [0, 4, 8, 12].map(|offset| e.mem.f32(base + offset))
-    };
+    let read = |e: &Engine, base: u32| -> [f32; 4] { e.mem.f32x4(base) };
     let origin = read(e, this.addr() + 0x140);
     let point = read(e, point.addr());
     let axis = read(e, this.addr() + 0x1c0);

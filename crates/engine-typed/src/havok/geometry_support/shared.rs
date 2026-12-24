@@ -71,10 +71,7 @@ pub(super) fn store_array_vtables(e: &mut Engine, this: u32) {
     e.mem.set_u32(this.wrapping_add(0x14), 0x010e_90b0);
 }
 pub(in crate::havok) fn load_vec_at(e: &Engine, address: u32) -> Vec4 {
-    std::array::from_fn(|lane| {
-        e.mem
-            .f32(address.wrapping_add(4 * u32::try_from(lane).expect("index fits in a game word")))
-    })
+    e.mem.f32x4(address)
 }
 pub(super) fn all_accept(
     e: &mut Engine,
@@ -111,21 +108,13 @@ pub(super) fn all_accept(
     e.mem.set_u8(out, u8::from(accepted));
 }
 pub(super) fn get(e: &Engine, p: u32) -> V {
-    [0, 4, 8, 12].map(|i| e.mem.f32(p + i))
+    e.mem.f32x4(p)
 }
 pub(in crate::havok) fn put(e: &mut Engine, p: u32, v: V) {
-    for (i, x) in v.into_iter().enumerate() {
-        e.mem
-            .set_f32(p + 4 * u32::try_from(i).expect("bounded index"), x);
-    }
+    e.mem.set_f32x4(p, v);
 }
 pub(in crate::havok) fn store_vec_at(e: &mut Engine, address: u32, value: Vec4) {
-    for (lane, part) in value.iter().enumerate() {
-        e.mem.set_f32(
-            address.wrapping_add(4 * u32::try_from(lane).expect("index fits in a game word")),
-            *part,
-        );
-    }
+    e.mem.set_f32x4(address, value);
 }
 
 pub(super) fn rotate_by_columns(rows: [Vec4; 3], v: Vec4) -> Vec4 {

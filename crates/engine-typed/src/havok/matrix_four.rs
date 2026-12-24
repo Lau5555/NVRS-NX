@@ -16,19 +16,11 @@ const CONSTANT_VECTOR: u32 = 0x010c_7160;
 type Lanes = [f32; 4];
 
 fn load(e: &Engine, at: u32) -> Lanes {
-    std::array::from_fn(|lane| {
-        e.mem
-            .f32(at.wrapping_add(4 * u32::try_from(lane).expect("fixed matrix index")))
-    })
+    e.mem.f32x4(at)
 }
 
 fn store(e: &mut Engine, at: u32, v: Lanes) {
-    for (lane, value) in v.iter().enumerate() {
-        e.mem.set_f32(
-            at.wrapping_add(4 * u32::try_from(lane).expect("fixed matrix index")),
-            *value,
-        );
-    }
+    e.mem.set_f32x4(at, v);
 }
 
 fn broadcast(value: f32) -> Lanes {

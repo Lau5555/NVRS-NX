@@ -79,7 +79,7 @@ pub fn cast(
         let shape = this.addr();
         let p = ray.addr();
         let hit = f + 192;
-        let scale = [0, 4, 8, 12].map(|i| e.mem.f32(shape + 48 + i));
+        let scale = e.mem.f32x4(shape + 48);
         let start = [0, 1, 2]
             .map(|i| scale[i] * e.mem.f32(p + 4 * u32::try_from(i).expect("bounded index")));
         let delta = [0, 1, 2].map(|i| {

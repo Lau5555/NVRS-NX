@@ -584,8 +584,8 @@ fn flip_appended_contacts(e: &mut Engine, output: u32, process_fn: impl FnOnce(&
     let old_time = e.mem.f32(output + 0x3030);
     process_fn(e);
     while point < e.mem.u32(output) {
-        let normal: [f32; 4] = [0, 4, 8, 12].map(|offset| e.mem.f32(point + 0x10 + offset));
-        let position: [f32; 4] = [0, 4, 8, 12].map(|offset| e.mem.f32(point + offset));
+        let normal: [f32; 4] = e.mem.f32x4(point + 0x10);
+        let position: [f32; 4] = e.mem.f32x4(point);
         for lane in 0u32..4 {
             let index = lane as usize;
             e.mem.set_f32(

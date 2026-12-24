@@ -26,10 +26,7 @@ const SUSPENSION_SIZE: u32 = 0x30;
 const WHEEL_INFO_SIZE: u32 = 0xe0;
 
 fn lanes(e: &Engine, at: u32) -> [f32; 4] {
-    std::array::from_fn(|i| {
-        e.mem
-            .f32(at.wrapping_add(4 * u32::try_from(i).expect("index fits in a game word")))
-    })
+    e.mem.f32x4(at)
 }
 
 fn sum_xyz(values: [f32; 4]) -> f32 {

@@ -4,10 +4,7 @@ use crate::havok::FAMILY;
 use engine_core::prelude::*;
 use engine_core::typed_call;
 pub(in crate::havok) fn load_lanes(e: &Engine, address: u32) -> Lanes {
-    std::array::from_fn(|lane| {
-        e.mem
-            .f32(address + 4 * u32::try_from(lane).expect("index fits in a game word"))
-    })
+    e.mem.f32x4(address)
 }
 
 pub(in crate::havok) fn set_centres_of_mass(
@@ -31,12 +28,7 @@ fn splat(value: f32) -> Lanes {
 }
 
 pub(in crate::havok) fn store_lanes(e: &mut Engine, address: u32, value: Lanes) {
-    for (lane, word) in value.iter().enumerate() {
-        e.mem.set_f32(
-            address + 4 * u32::try_from(lane).expect("index fits in a game word"),
-            *word,
-        );
-    }
+    e.mem.set_f32x4(address, value);
 }
 
 type Lanes = [f32; 4];

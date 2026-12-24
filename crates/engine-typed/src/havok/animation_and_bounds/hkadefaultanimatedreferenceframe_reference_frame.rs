@@ -84,7 +84,7 @@ fn inverse_scale(e: &Engine, scale: Vec4) -> Vec4 {
 }
 
 fn load_mask(e: &Engine, at: u32) -> [u32; 4] {
-    [0, 4, 8, 12].map(|offset| e.mem.u32(at + offset))
+    e.mem.u32x4(at)
 }
 
 fn rotation_half(e: &Engine, v: Vec4, q: Vec4, w: Vec4, cross: Vec4) -> Vec4 {

@@ -39,19 +39,11 @@ fn float_product(e: &Engine, first: u32, second: u32) -> f64 {
 }
 
 fn load(e: &Engine, at: u32) -> Lanes {
-    std::array::from_fn(|lane| {
-        e.mem
-            .f32(at.wrapping_add(4 * u32::try_from(lane).expect("one of four lanes")))
-    })
+    e.mem.f32x4(at)
 }
 
 fn store(e: &mut Engine, at: u32, v: Lanes) {
-    for (lane, value) in v.iter().enumerate() {
-        e.mem.set_f32(
-            at.wrapping_add(4 * u32::try_from(lane).expect("one of four lanes")),
-            *value,
-        );
-    }
+    e.mem.set_f32x4(at, v);
 }
 
 const HALF_DOUBLE: u32 = 0x0101_1588;

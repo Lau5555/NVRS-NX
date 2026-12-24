@@ -135,7 +135,7 @@ pub fn blends_the_velocity_towards_the_target(
             .vcall(object, VSLOT_GET_ROTATION_OV2, &args![current])
             .u32();
         let current_rotation = load_vector(e, current_rotation);
-        let sign_mask = [0, 4, 8, 12].map(|lane| e.mem.u32(SIGN_MASK + lane));
+        let sign_mask = e.mem.u32x4(SIGN_MASK);
         let conjugated: Vector = [0, 1, 2, 3]
             .map(|lane| f32::from_bits(current_rotation[lane].to_bits() ^ sign_mask[lane]));
         store_vector(e, conjugate, conjugated);

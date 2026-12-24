@@ -4,16 +4,11 @@ const HALF_FLOAT: u32 = 0x0101_6248;
 const ONES_VECTOR: u32 = 0x010e_c7f0;
 
 fn read_lanes(e: &Engine, addr: u32) -> [f32; 4] {
-    [0, 4, 8, 12].map(|offset| e.mem.f32(addr + offset))
+    e.mem.f32x4(addr)
 }
 
 fn write_lanes(e: &mut Engine, addr: u32, lanes: [f32; 4]) {
-    for (i, lane) in lanes.iter().enumerate() {
-        e.mem.set_f32(
-            addr + 4 * u32::try_from(i).expect("index fits in a game word"),
-            *lane,
-        );
-    }
+    e.mem.set_f32x4(addr, lanes);
 }
 
 // Typed from 00cfaed0

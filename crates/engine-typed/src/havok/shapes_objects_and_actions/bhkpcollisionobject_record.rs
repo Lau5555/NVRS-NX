@@ -11,7 +11,7 @@ fn combine(a: [f32; 4], b: [f32; 4], f: impl Fn(f32, f32) -> f32) -> [f32; 4] {
 }
 
 fn read_lanes(e: &Engine, address: u32) -> [f32; 4] {
-    [0, 4, 8, 12].map(|offset| e.mem.f32(address + offset))
+    e.mem.f32x4(address)
 }
 
 fn write_lanes(e: &mut Engine, address: u32, lanes: [f32; 4]) {

@@ -235,7 +235,7 @@ const PROFILE_ISLAND_POST_COLLIDE: u32 = 0x010c_c634;
 const PROFILE_NARROW_PHASE: u32 = 0x010c_c54c;
 
 fn read_step_info(e: &Engine, at: u32) -> [u32; 4] {
-    [0, 4, 8, 12].map(|offset| e.mem.u32(at + offset))
+    e.mem.u32x4(at)
 }
 
 const PROFILE_END: u32 = 0x010c_41f8;
@@ -425,10 +425,7 @@ fn mul(a: Vec4, b: Vec4) -> Vec4 {
 }
 
 fn load_bits(e: &Engine, addr: u32) -> [u32; 4] {
-    std::array::from_fn(|lane| {
-        e.mem
-            .u32(addr + 4 * u32::try_from(lane).expect("four lanes"))
-    })
+    e.mem.u32x4(addr)
 }
 
 fn add_lanes(a: Vec4, b: Vec4) -> Vec4 {

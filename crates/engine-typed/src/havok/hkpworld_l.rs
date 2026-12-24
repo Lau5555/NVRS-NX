@@ -78,7 +78,7 @@ const CTOR_LEVEL_FACTORS: [(u32, u32); 4] = [
 ];
 const PROFILE_SHIFT_BROAD_PHASE: u32 = 0x010c_68c8;
 fn load_vec(e: &Engine, at: u32) -> [f32; 4] {
-    [0, 4, 8, 12].map(|i| e.mem.f32(at + i))
+    e.mem.f32x4(at)
 }
 fn store_vec(e: &mut Engine, at: u32, v: [f32; 4]) {
     for (i, val) in [0, 4, 8, 12].into_iter().zip(v) {

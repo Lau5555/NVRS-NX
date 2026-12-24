@@ -37,7 +37,7 @@ const LABEL_AGENTS: u32 = 0x010d_0864;
 const STATISTICS_ALLOCATED_SIZE: u32 = 0x00d0_6f80;
 
 fn lane(e: &Engine, address: u32) -> [f32; 4] {
-    [0, 4, 8, 12].map(|offset| e.mem.f32(address + offset))
+    e.mem.f32x4(address)
 }
 
 fn put(e: &mut Engine, address: u32, value: [f32; 4]) {

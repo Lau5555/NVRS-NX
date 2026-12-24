@@ -36,12 +36,7 @@ const REPORT_FILE: u32 = 0x010e_ca10;
 const REPORT_SINK: u32 = 0x0126_8360;
 
 pub(in crate::havok) fn store_lanes(e: &mut Engine, addr: u32, lanes: Lanes) {
-    for (lane, value) in lanes.into_iter().enumerate() {
-        e.mem.set_u32(
-            addr + 4 * u32::try_from(lane).expect("index fits in a game word"),
-            value,
-        );
-    }
+    e.mem.set_u32x4(addr, lanes);
 }
 
 type Lanes = [u32; 4];

@@ -175,7 +175,7 @@ pub(super) fn andps(v: Vec4, mask: [u32; 4]) -> Vec4 {
 }
 
 fn mask_at(e: &Engine, at: u32) -> [u32; 4] {
-    [0, 4, 8, 12].map(|o| e.mem.u32(at + o))
+    e.mem.u32x4(at)
 }
 
 const EDGE_TABLE_FIRST: u32 = 0x010c_b440;

@@ -949,7 +949,7 @@ fn inverse_compose(e: &mut Engine, a: u32, b: u32, out: u32) {
 
 #[allow(clippy::cast_possible_truncation)]
 fn load_bits(e: &Engine, addr: u32) -> [u32; 4] {
-    std::array::from_fn(|lane| e.mem.u32(addr + 4 * lane as u32))
+    e.mem.u32x4(addr)
 }
 
 fn local_array_init(e: &mut Engine, array: u32, count: u32) {

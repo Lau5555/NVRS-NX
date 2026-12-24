@@ -47,12 +47,7 @@ fn largest_lane(lanes: Vec4) -> usize {
 }
 
 fn store_vec(e: &mut Engine, address: u32, lanes: Vec4) {
-    for (lane, value) in lanes.into_iter().enumerate() {
-        e.mem.set_f32(
-            address + 4 * u32::try_from(lane).expect("index fits in a game word"),
-            value,
-        );
-    }
+    e.mem.set_f32x4(address, lanes);
 }
 
 fn sum3(lanes: Vec4) -> f32 {

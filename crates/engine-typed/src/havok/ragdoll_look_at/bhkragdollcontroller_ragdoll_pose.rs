@@ -17,7 +17,7 @@ use engine_core::x87::x87_step;
 type Lanes = [f32; 4];
 
 fn load4(e: &Engine, address: u32) -> [f32; 4] {
-    [0, 4, 8, 12].map(|offset| e.mem.f32(address + offset))
+    e.mem.f32x4(address)
 }
 
 fn dot_xyz(product: Lanes) -> f32 {

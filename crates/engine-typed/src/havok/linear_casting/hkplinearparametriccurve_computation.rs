@@ -23,19 +23,11 @@ fn grow_if_full(e: &mut Engine, array: Ptr<HkArrayBase>, element_size: i32) {
 }
 
 pub(in crate::havok) fn load(e: &Engine, addr: u32) -> Lanes {
-    std::array::from_fn(|lane| {
-        e.mem
-            .f32(addr.wrapping_add(4 * u32::try_from(lane).expect("index fits in a game word")))
-    })
+    e.mem.f32x4(addr)
 }
 
 pub(in crate::havok) fn store(e: &mut Engine, addr: u32, v: Lanes) {
-    for (lane, value) in v.iter().enumerate() {
-        e.mem.set_f32(
-            addr.wrapping_add(4 * u32::try_from(lane).expect("index fits in a game word")),
-            *value,
-        );
-    }
+    e.mem.set_f32x4(addr, v);
 }
 
 fn sum_xyz(v: Lanes) -> f32 {

@@ -17,16 +17,11 @@ fn abs_difference(left: i32, right: i32) -> f32 {
 use crate::havok::kdtree_and_streams::hkkdtreebuilder_link::copy_entries;
 
 fn load_words(e: &Engine, at: u32) -> [u32; 4] {
-    [0, 1, 2, 3].map(|i| e.mem.u32(at + 4 * i))
+    e.mem.u32x4(at)
 }
 
 fn store_words(e: &mut Engine, at: u32, words: [u32; 4]) {
-    for (i, word) in words.into_iter().enumerate() {
-        e.mem.set_u32(
-            at + 4 * u32::try_from(i).expect("index fits in a game word"),
-            word,
-        );
-    }
+    e.mem.set_u32x4(at, words);
 }
 
 use crate::havok::geometry_and_allocators::hkgeometryprocessing_face_selection::float_to_x87 as widen;
@@ -46,7 +41,7 @@ fn add4(a: Vec4, b: Vec4) -> Vec4 {
 type Vec4 = [f32; 4];
 
 fn load_bits(e: &Engine, at: u32) -> [u32; 4] {
-    [0, 1, 2, 3].map(|i| e.mem.u32(at + 4 * i))
+    e.mem.u32x4(at)
 }
 
 use crate::havok::gsk_contacts::hkpgsk_dispatch::ld as load_vec4;

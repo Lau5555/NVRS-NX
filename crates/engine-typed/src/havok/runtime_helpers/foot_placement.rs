@@ -4,14 +4,11 @@ use engine_core::typed_call;
 type Vector = [f32; 4];
 
 fn read(e: &Engine, p: u32) -> Vector {
-    [0, 4, 8, 12].map(|i| e.mem.f32(p + i))
+    e.mem.f32x4(p)
 }
 
 fn write(e: &mut Engine, p: u32, v: Vector) {
-    for (i, x) in v.into_iter().enumerate() {
-        e.mem
-            .set_f32(p + 4 * u32::try_from(i).expect("bounded index"), x);
-    }
+    e.mem.set_f32x4(p, v);
 }
 
 fn dot(a: Vector, b: Vector) -> f32 {

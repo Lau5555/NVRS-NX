@@ -23,13 +23,11 @@ const EXTRUSION_FACTOR_TABLE: u32 = 0x011b_3b20;
 type Vec4 = [f32; 4];
 
 fn load(e: &Engine, at: u32) -> Vec4 {
-    [0u32, 4, 8, 12].map(|lane| e.mem.f32(at.wrapping_add(lane)))
+    e.mem.f32x4(at)
 }
 
 fn store(e: &mut Engine, at: u32, v: Vec4) {
-    for (lane, value) in (0u32..).zip(v) {
-        e.mem.set_f32(at.wrapping_add(4 * lane), value);
-    }
+    e.mem.set_f32x4(at, v);
 }
 
 /// A vertex with the id in its fourth lane.

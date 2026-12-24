@@ -127,10 +127,7 @@ use crate::havok::box_contacts::hkpballgun_geometry::store_vec;
 use crate::havok::bv_tree_agent3::zip_with;
 
 fn load_bits(e: &Engine, addr: u32) -> [u32; 4] {
-    std::array::from_fn(|lane| {
-        e.mem
-            .u32(addr + 4 * u32::try_from(lane).expect("four lanes"))
-    })
+    e.mem.u32x4(addr)
 }
 
 use crate::havok::collision_builders::hkpbuildjacobianfromatoms_link::store_bits;

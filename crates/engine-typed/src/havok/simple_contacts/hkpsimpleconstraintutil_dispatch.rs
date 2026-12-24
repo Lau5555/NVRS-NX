@@ -118,10 +118,7 @@ pub fn hk_simple_constraint_util_get_point_velocity(
 }
 
 fn load_bits(e: &Engine, addr: u32) -> [u32; 4] {
-    std::array::from_fn(|lane| {
-        e.mem
-            .u32(addr + 4 * u32::try_from(lane).expect("four lanes"))
-    })
+    e.mem.u32x4(addr)
 }
 
 fn mul(a: Vec4, b: Vec4) -> Vec4 {

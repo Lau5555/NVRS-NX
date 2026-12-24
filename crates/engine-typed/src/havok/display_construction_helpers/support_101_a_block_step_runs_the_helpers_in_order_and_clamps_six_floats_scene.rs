@@ -16,19 +16,11 @@ pub(in crate::havok) fn compare_ah(left: f64, right: f64) -> u8 {
 }
 
 pub(in crate::havok) fn movaps(e: &Engine, at: u32) -> Xmm {
-    std::array::from_fn(|lane| {
-        e.mem
-            .f32(at.wrapping_add(4 * u32::try_from(lane).expect("index fits in a game word")))
-    })
+    e.mem.f32x4(at)
 }
 
 pub(in crate::havok) fn store_xmm(e: &mut Engine, at: u32, v: Xmm) {
-    for (lane, value) in v.iter().enumerate() {
-        e.mem.set_f32(
-            at.wrapping_add(4 * u32::try_from(lane).expect("index fits in a game word")),
-            *value,
-        );
-    }
+    e.mem.set_f32x4(at, v);
 }
 
 type Xmm = [f32; 4];

@@ -611,7 +611,7 @@ fn load_float(bits: u32) -> f64 {
 }
 
 fn load_vec(e: &Engine, at: u32) -> [f32; 4] {
-    [0, 4, 8, 12].map(|i| e.mem.f32(at + i))
+    e.mem.f32x4(at)
 }
 
 fn store_vec(e: &mut Engine, at: u32, v: [f32; 4]) {

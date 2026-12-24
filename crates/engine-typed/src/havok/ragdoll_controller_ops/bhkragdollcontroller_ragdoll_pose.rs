@@ -37,7 +37,7 @@ fn advance_ray_cache(e: &mut Engine, base: u32, hit: u32, found: bool) {
 }
 
 fn load4(e: &Engine, address: u32) -> [f32; 4] {
-    [0, 4, 8, 12].map(|offset| e.mem.f32(address + offset))
+    e.mem.f32x4(address)
 }
 
 fn ray_cache_record(e: &Engine, base: u32) -> u32 {
@@ -123,12 +123,7 @@ pub(in crate::havok) fn rotate_lanes(
 }
 
 pub(in crate::havok) fn store4(e: &mut Engine, address: u32, lanes: [f32; 4]) {
-    for (lane, value) in lanes.into_iter().enumerate() {
-        e.mem.set_f32(
-            address + 4 * u32::try_from(lane).expect("index fits in a game word"),
-            value,
-        );
-    }
+    e.mem.set_f32x4(address, lanes);
 }
 
 pub(in crate::havok) fn subps(a: Lanes, b: Lanes) -> Lanes {

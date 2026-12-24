@@ -17,10 +17,7 @@ fn mul(a: Vec4, b: Vec4) -> Vec4 {
 }
 
 fn read_vec4(e: &Engine, address: u32) -> Vec4 {
-    std::array::from_fn(|i| {
-        e.mem
-            .f32(address + 4 * u32::try_from(i).expect("index fits in a game word"))
-    })
+    e.mem.f32x4(address)
 }
 
 fn splat(a: Vec4, lane: usize) -> Vec4 {
@@ -28,12 +25,7 @@ fn splat(a: Vec4, lane: usize) -> Vec4 {
 }
 
 fn write_vec4(e: &mut Engine, address: u32, value: Vec4) {
-    for (i, lane) in value.iter().enumerate() {
-        e.mem.set_f32(
-            address + 4 * u32::try_from(i).expect("index fits in a game word"),
-            *lane,
-        );
-    }
+    e.mem.set_f32x4(address, value);
 }
 
 type Vec4 = [f32; 4];

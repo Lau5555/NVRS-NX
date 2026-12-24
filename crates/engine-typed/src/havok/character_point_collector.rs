@@ -67,7 +67,7 @@ const REFERENCE_ADD: u32 = 0x00c9_0510;
 const REFERENCE_REMOVE: u32 = 0x00c9_05b0;
 
 fn lanes(e: &Engine, at: u32) -> [f32; 4] {
-    [0, 1, 2, 3].map(|i| e.mem.f32(at + 4 * i))
+    e.mem.f32x4(at)
 }
 
 fn copy_words(e: &mut Engine, from: u32, to: u32, words: u32) {

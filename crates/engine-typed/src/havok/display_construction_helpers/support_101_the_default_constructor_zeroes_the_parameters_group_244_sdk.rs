@@ -15,12 +15,7 @@ pub(in crate::havok) fn start_block(e: &mut Engine, me: u32) {
 }
 
 pub(in crate::havok) fn store_vector(e: &mut Engine, at: u32, v: [u32; 4]) {
-    for (lane, word) in v.iter().enumerate() {
-        e.mem.set_u32(
-            at.wrapping_add(4 * u32::try_from(lane).expect("index fits in a game word")),
-            *word,
-        );
-    }
+    e.mem.set_u32x4(at, v);
 }
 
 // Typed from 00de5450

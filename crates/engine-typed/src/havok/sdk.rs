@@ -52,14 +52,12 @@ pub(super) type Lanes = [f32; 4];
 
 /// The four lanes of the vector at `addr`.
 pub(super) fn load4(e: &Engine, addr: u32) -> Lanes {
-    [0, 4, 8, 12].map(|offset| e.mem.f32(addr + offset))
+    e.mem.f32x4(addr)
 }
 
 /// Stores the four lanes at `addr`.
 pub(super) fn store4(e: &mut Engine, addr: u32, lanes: Lanes) {
-    for (offset, value) in (0u32..).zip(lanes) {
-        e.mem.set_f32(addr + 4 * offset, value);
-    }
+    e.mem.set_f32x4(addr, lanes);
 }
 
 /// `MINPS dest, src` per lane: `dest` when `dest < src`, otherwise `src`.

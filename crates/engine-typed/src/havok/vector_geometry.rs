@@ -189,7 +189,7 @@ fn lane_sums(u: Lanes, v: Lanes, w: Lanes) -> Lanes {
 }
 
 fn load_bits(e: &Engine, at: u32) -> [u32; 4] {
-    [0, 1, 2, 3].map(|i| e.mem.u32(at + 4 * i))
+    e.mem.u32x4(at)
 }
 
 fn load_point(e: &Engine, at: Ptr) -> Lanes {
@@ -203,7 +203,7 @@ fn load_point(e: &Engine, at: Ptr) -> Lanes {
 }
 
 fn load_wrapped(e: &Engine, address: u32) -> Lanes {
-    [0, 4, 8, 12].map(|offset| e.mem.f32(address.wrapping_add(offset)))
+    e.mem.f32x4(address)
 }
 
 fn movhlps(dst: Lanes, src: Lanes) -> Lanes {
@@ -444,7 +444,7 @@ fn unpcklps(dst: Lanes, src: Lanes) -> Lanes {
 }
 
 fn within(e: &Engine, a: Lanes, b: Lanes, epsilon: f32) -> [bool; 4] {
-    let mask = [0, 4, 8, 12].map(|offset| e.mem.u32(ABS_MASK + offset));
+    let mask = e.mem.u32x4(ABS_MASK);
     let difference = sub4(a, b);
     std::array::from_fn(|lane| f32::from_bits(difference[lane].to_bits() & mask[lane]) <= epsilon)
 }

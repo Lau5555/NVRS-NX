@@ -693,10 +693,7 @@ pub(in crate::havok) fn allocate_object(e: &mut Engine, size: u16) -> u32 {
 }
 
 fn load_bits(e: &Engine, addr: u32) -> [u32; 4] {
-    std::array::from_fn(|lane| {
-        e.mem
-            .u32(addr + 4 * u32::try_from(lane).expect("index fits in a game word"))
-    })
+    e.mem.u32x4(addr)
 }
 
 fn remove_reference(e: &mut Engine, object: u32) {

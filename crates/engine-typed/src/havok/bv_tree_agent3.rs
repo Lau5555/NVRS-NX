@@ -42,7 +42,7 @@ fn load(e: &Engine, at: u32) -> Vec4 {
 }
 
 fn load_bits(e: &Engine, at: u32) -> [u32; 4] {
-    [0, 4, 8, 12].map(|offset| e.mem.u32(at + offset))
+    e.mem.u32x4(at)
 }
 
 pub(in crate::havok) fn zip_with(a: Vec4, b: Vec4, f: impl Fn(f32, f32) -> f32) -> Vec4 {

@@ -47,11 +47,11 @@ const SAVED_POSITION: u32 = 0x620;
 const ZERO_CONSTANT: u32 = 0x0101_1d78;
 
 fn lanes(e: &Engine, at: u32) -> [f32; 4] {
-    [0, 1, 2, 3].map(|i| e.mem.f32(at + 4 * i))
+    e.mem.f32x4(at)
 }
 
 fn words(e: &Engine, at: u32) -> [u32; 4] {
-    [0, 1, 2, 3].map(|i| e.mem.u32(at + 4 * i))
+    e.mem.u32x4(at)
 }
 
 fn set_words(e: &mut Engine, at: u32, value: [u32; 4]) {

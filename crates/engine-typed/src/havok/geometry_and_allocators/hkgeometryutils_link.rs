@@ -371,8 +371,5 @@ use crate::havok::bv_tree_agent3::zip_with;
 use crate::havok::maths::sum3;
 
 fn load_bits(e: &Engine, addr: u32) -> [u32; 4] {
-    std::array::from_fn(|lane| {
-        e.mem
-            .u32(addr + 4 * u32::try_from(lane).expect("four lanes"))
-    })
+    e.mem.u32x4(addr)
 }

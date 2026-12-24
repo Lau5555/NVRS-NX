@@ -44,7 +44,7 @@ fn run_query(e: &mut Engine, this: Ptr, tree: Ptr, ray: Ptr) {
 const SCALE: f32 = 1.0 / 65536.0;
 
 fn lanes(e: &Engine, at: u32) -> [f32; 4] {
-    [0, 4, 8, 12].map(|offset| e.mem.f32(at + offset))
+    e.mem.f32x4(at)
 }
 
 // Typed from 00dd2df0

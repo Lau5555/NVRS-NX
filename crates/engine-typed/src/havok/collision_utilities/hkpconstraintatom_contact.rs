@@ -7,19 +7,11 @@ const SAVED_VECTORS_A: u32 = 0x0126_89a0;
 const SAVED_VECTORS_B: u32 = 0x0126_89c0;
 
 pub(in crate::havok) fn load_lanes(e: &Engine, addr: u32) -> Lanes {
-    std::array::from_fn(|lane| {
-        e.mem
-            .f32(addr + 4 * u32::try_from(lane).expect("index fits in a game word"))
-    })
+    e.mem.f32x4(addr)
 }
 
 pub(in crate::havok) fn store_lanes(e: &mut Engine, addr: u32, lanes: Lanes) {
-    for (lane, value) in lanes.into_iter().enumerate() {
-        e.mem.set_f32(
-            addr + 4 * u32::try_from(lane).expect("index fits in a game word"),
-            value,
-        );
-    }
+    e.mem.set_f32x4(addr, lanes);
 }
 
 type Lanes = [f32; 4];

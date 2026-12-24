@@ -117,10 +117,7 @@ fn unpckhps(a: Vec4, b: Vec4) -> Vec4 {
 }
 
 fn load_bits(e: &Engine, addr: u32) -> [u32; 4] {
-    std::array::from_fn(|lane| {
-        e.mem
-            .u32(addr + 4 * u32::try_from(lane).expect("index fits in a game word"))
-    })
+    e.mem.u32x4(addr)
 }
 
 const MINUS_ONE: u32 = 0x0101_a6b0;
@@ -313,12 +310,7 @@ fn limit_axis(e: &Engine, sum: Vec4, fallback: Vec4) -> Vec4 {
 const MINUS_ONE_FLOAT: u32 = 0x0101_2054;
 
 pub(in crate::havok) fn store_bits(e: &mut Engine, addr: u32, v: [u32; 4]) {
-    for (lane, value) in v.into_iter().enumerate() {
-        e.mem.set_u32(
-            addr + 4 * u32::try_from(lane).expect("index fits in a game word"),
-            value,
-        );
-    }
+    e.mem.set_u32x4(addr, v);
 }
 
 const SIGN_MASK_XYZ: u32 = 0x010c_4c00;

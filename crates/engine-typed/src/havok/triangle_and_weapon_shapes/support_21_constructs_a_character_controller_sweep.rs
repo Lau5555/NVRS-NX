@@ -114,12 +114,7 @@ fn copy_zero_vector(e: &mut Engine, target: u32) {
 }
 
 fn store_vector(e: &mut Engine, target: u32, lanes: [f32; 4]) {
-    for (lane, value) in lanes.into_iter().enumerate() {
-        e.mem.set_f32(
-            target + 4 * u32::try_from(lane).expect("index fits in a game word"),
-            value,
-        );
-    }
+    e.mem.set_f32x4(target, lanes);
 }
 
 const ZERO_VECTOR: u32 = 0x0126_7e30;

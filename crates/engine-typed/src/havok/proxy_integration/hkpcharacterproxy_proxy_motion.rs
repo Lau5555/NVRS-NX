@@ -35,7 +35,7 @@ fn lanes_within_tolerance(e: &Engine, a: [f32; 4], b: [f32; 4]) -> bool {
 }
 
 fn load4(e: &Engine, addr: u32) -> [f32; 4] {
-    [0, 4, 8, 12].map(|o| e.mem.f32(addr.wrapping_add(o)))
+    e.mem.f32x4(addr)
 }
 
 fn profile_record(e: &mut Engine, label: u32) {
@@ -49,12 +49,7 @@ fn profile_record(e: &mut Engine, label: u32) {
 }
 
 fn store4(e: &mut Engine, addr: u32, v: [f32; 4]) {
-    for (i, lane) in v.iter().enumerate() {
-        e.mem.set_f32(
-            addr.wrapping_add(4 * u32::try_from(i).expect("index fits in a game word")),
-            *lane,
-        );
-    }
+    e.mem.set_f32x4(addr, v);
 }
 
 const ABS_MASK: u32 = 0x0101_7d10;

@@ -15,7 +15,7 @@ fn column_square_sum(e: &Engine, column: u32) -> f32 {
 }
 
 fn read_lanes(e: &Engine, addr: u32) -> [f32; 4] {
-    [0, 4, 8, 12].map(|offset| e.mem.f32(addr + offset))
+    e.mem.f32x4(addr)
 }
 
 fn zip(a: [f32; 4], b: [f32; 4], op: fn(f32, f32) -> f32) -> [f32; 4] {

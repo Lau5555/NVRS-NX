@@ -62,12 +62,7 @@ pub(super) fn scaled_add(scale: f32, direction: Vec4, base: Vec4) -> Vec4 {
 }
 
 pub(in crate::havok) fn store(e: &mut Engine, at: u32, value: Vec4) {
-    for (lane, component) in value.into_iter().enumerate() {
-        e.mem.set_f32(
-            at + 4 * u32::try_from(lane).expect("index fits in a game word"),
-            component,
-        );
-    }
+    e.mem.set_f32x4(at, value);
 }
 
 const HALF: u32 = 0x0101_6248;

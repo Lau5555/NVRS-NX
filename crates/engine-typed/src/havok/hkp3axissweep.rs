@@ -106,12 +106,7 @@ fn refined_reciprocal(e: &Engine, scale: u32) -> Vec4 {
 }
 
 fn store_vec4(e: &mut Engine, addr: u32, v: Vec4) {
-    for (i, lane) in v.iter().enumerate() {
-        e.mem.set_f32(
-            addr + 4 * u32::try_from(i).expect("index fits in a game word"),
-            *lane,
-        );
-    }
+    e.mem.set_f32x4(addr, v);
 }
 
 const ONES: u32 = 0x010c_7170;

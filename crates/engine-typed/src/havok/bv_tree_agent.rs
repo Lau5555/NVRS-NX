@@ -1039,7 +1039,7 @@ pub fn process_collision(
                 let zero = [0.0; 4];
                 let forward = mul4([sweep_factor; 4], max4(zero, motion));
                 let grown = mul4([growth_factor; 4], extents);
-                let sign: [u32; 4] = [0, 4, 8, 12].map(|offset| e.mem.u32(SIGN_MASK + offset));
+                let sign: [u32; 4] = e.mem.u32x4(SIGN_MASK);
                 let negated: Lanes =
                     std::array::from_fn(|lane| f32::from_bits(grown[lane].to_bits() ^ sign[lane]));
                 let backward = mul4([sweep_factor; 4], min4(zero, motion));

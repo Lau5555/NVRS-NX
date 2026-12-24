@@ -27,7 +27,7 @@ fn lane_sum(lanes: Lanes) -> f32 {
 }
 
 pub(super) fn load(e: &Engine, address: u32) -> Lanes {
-    [0, 1, 2, 3].map(|lane| e.mem.f32(address + 4 * lane))
+    e.mem.f32x4(address)
 }
 
 pub(super) fn mass_term(e: &Engine, body_a: u32, body_b: u32, first: Lanes, second: Lanes) -> f32 {
@@ -60,12 +60,7 @@ pub(super) fn rotate(e: &Engine, body: u32, vector: Lanes) -> Lanes {
 }
 
 pub(super) fn store(e: &mut Engine, address: u32, lanes: Lanes) {
-    for (lane, value) in lanes.iter().enumerate() {
-        e.mem.set_f32(
-            address + 4 * u32::try_from(lane).expect("index fits in a game word"),
-            *value,
-        );
-    }
+    e.mem.set_f32x4(address, lanes);
 }
 
 pub(super) fn store_quotient(e: &mut Engine, record: u32, numerator_bits: u32, divisor_bits: u32) {

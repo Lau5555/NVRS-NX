@@ -3439,9 +3439,7 @@ impl Mem {
         if (a as usize).wrapping_sub(host::UNCHECKED_FROM) < unchecked {
             // SAFETY: `[a, a + 8)` lies in the low window, heap memory of the guest space that
             // stays allocated for the run ([`host::unchecked`]). A plain load, as below.
-            return unsafe {
-                std::ptr::read_unaligned(base.add(a as usize).cast::<[u8; N]>())
-            };
+            return unsafe { std::ptr::read_unaligned(base.add(a as usize).cast::<[u8; N]>()) };
         }
         // Switch (bloque 36): en Horizon el camino con la tabla queda fuera de línea: en cada
         // lectura queda una comparación y la carga (el 35 agrandó `.text` 14 MB con la prueba en
@@ -3581,9 +3579,7 @@ impl Mem {
         #[cfg(target_os = "horizon")]
         if (a as usize).wrapping_sub(host::UNCHECKED_FROM) < unchecked {
             // SAFETY: as in `Mem::load`'s unchecked read: eight bytes of the low window.
-            unsafe {
-                std::ptr::write_unaligned(base.add(a as usize).cast::<[u8; N]>(), b)
-            };
+            unsafe { std::ptr::write_unaligned(base.add(a as usize).cast::<[u8; N]>(), b) };
             return;
         }
         self.store_checked(a, b)
@@ -3701,6 +3697,41 @@ impl Mem {
     #[inline]
     pub fn f64(&self, a: u32) -> f64 {
         f64::from_bits(self.u64(a))
+    }
+
+    /// Four words from `a` on (a vector register's lanes), as four [`Mem::u32`] read them, in two reads. The physics'
+    /// loads: 18 of the 126 ms its step takes in a big fight on the console went in four reads out of line.
+    #[inline(always)]
+    pub fn u32x4(&self, a: u32) -> [u32; 4] {
+        let (low, high) = (self.u64(a), self.u64(a.wrapping_add(8)));
+        [
+            low as u32,
+            (low >> 32) as u32,
+            high as u32,
+            (high >> 32) as u32,
+        ]
+    }
+    /// [`Mem::u32x4`] as floats.
+    #[inline(always)]
+    pub fn f32x4(&self, a: u32) -> [f32; 4] {
+        let [x, y, z, w] = self.u32x4(a);
+        [
+            f32::from_bits(x),
+            f32::from_bits(y),
+            f32::from_bits(z),
+            f32::from_bits(w),
+        ]
+    }
+    /// Four words to `a` on, as four [`Mem::set_u32`] write them, in two writes.
+    #[inline(always)]
+    pub fn set_u32x4(&self, a: u32, [x, y, z, w]: [u32; 4]) {
+        self.set_u64(a, u64::from(x) | u64::from(y) << 32);
+        self.set_u64(a.wrapping_add(8), u64::from(z) | u64::from(w) << 32);
+    }
+    /// [`Mem::set_u32x4`] of floats.
+    #[inline(always)]
+    pub fn set_f32x4(&self, a: u32, v: [f32; 4]) {
+        self.set_u32x4(a, v.map(f32::to_bits));
     }
 
     #[inline]
@@ -4097,6 +4128,26 @@ impl Span<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Four lanes at once are the four words one at a time: aligned, off by one, across a page and across the
+    /// eight-byte halves, the sign of a zero and a NaN's bits kept.
+    #[test]
+    fn four_lanes_are_four_words() {
+        let mut m = Mem::new();
+        let block = m.alloc(0x3000);
+        let words = [0x8000_0000, 0x7fc0_1234, 0x3f80_0000, 0xffff_ffff];
+        let page = (block + 0x1fff) & !0xfff;
+        for at in [block, block + 1, page - 4, page - 8, page - 13] {
+            m.set_u32x4(at, words);
+            for (k, word) in (0u32..).zip(words) {
+                assert_eq!(m.u32(at + 4 * k), word);
+                m.set_u32(at + 4 * k, word ^ 0x55);
+            }
+            assert_eq!(m.u32x4(at), words.map(|w| w ^ 0x55));
+            m.set_f32x4(at, words.map(f32::from_bits));
+            assert_eq!(m.f32x4(at).map(f32::to_bits), words);
+        }
+    }
 
     /// The pages the store track handed over since the last look.
     fn dirty(t: &track::Track) -> Vec<u32> {
@@ -6437,7 +6488,6 @@ mod tests {
     }
 }
 
-
 /// `NVSW_FAULT_LOG=FILE` (a diagnostic, Switch port): the native return addresses of the thread
 /// that met a fault, appended to FILE with the address of this function (to undo the load offset
 /// against the ELF with `addr2line`). Walks the stack with libgcc's `_Unwind_Backtrace`.
@@ -6479,7 +6529,11 @@ pub fn native_trace_to_file(what: &str) {
     for ip in &ips {
         line.push_str(&format!(" {ip:#x}"));
     }
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
         let _ = writeln!(f, "{line}");
         let _ = f.flush();
     }

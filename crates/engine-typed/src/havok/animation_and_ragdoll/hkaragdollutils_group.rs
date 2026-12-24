@@ -1001,10 +1001,7 @@ pub fn hka_ragdoll_utils_construct_skeleton_for_ragdoll(
 }
 
 fn load_bits(e: &Engine, addr: u32) -> [u32; 4] {
-    std::array::from_fn(|lane| {
-        e.mem
-            .u32(addr + 4 * u32::try_from(lane).expect("four lanes"))
-    })
+    e.mem.u32x4(addr)
 }
 
 fn sum3(v: Vec4) -> f32 {

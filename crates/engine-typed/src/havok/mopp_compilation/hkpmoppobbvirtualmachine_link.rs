@@ -6,7 +6,7 @@ const SIGN_MASK: u32 = 0x010c_44d0;
 use crate::havok::mopp_compilation::hkpmoppmodifyvirtualmachine_scene::fistp;
 
 fn lanes(e: &Engine, at: u32) -> [f32; 4] {
-    [0, 1, 2, 3].map(|i| e.mem.f32(at + 4 * i))
+    e.mem.f32x4(at)
 }
 
 fn run_tree_query(e: &mut Engine, this: u32, mopp: u32) {
@@ -61,8 +61,8 @@ pub fn hkp_mopp_obb_virtual_machine_query_obb(
     let scale = x87_quiet(e.mem.f32(m + 0x1c));
     let v = lanes(e, vector.addr());
     let rows = [0, 0x10, 0x20, 0x30].map(|o| lanes(e, matrix.addr() + o));
-    let abs_mask = [0, 4, 8, 12].map(|o| e.mem.u32(ABS_MASK + o));
-    let sign_mask = [0, 4, 8, 12].map(|o| e.mem.u32(SIGN_MASK + o));
+    let abs_mask = e.mem.u32x4(ABS_MASK);
+    let sign_mask = e.mem.u32x4(SIGN_MASK);
     let masked = |p: [f32; 4]| [0, 1, 2, 3].map(|i| f32::from_bits(p[i].to_bits() & abs_mask[i]));
     let product = |lane: f32, row: [f32; 4]| masked(zip([lane; 4], row, |a, b| a * b));
     let y_term = product(v[1], rows[1]);

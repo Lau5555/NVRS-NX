@@ -29,7 +29,7 @@ fn blend(ones: [f32; 4], a: [f32; 4], b: [f32; 4], s: [f32; 4]) -> [f32; 4] {
 }
 
 fn lanes(e: &Engine, at: u32) -> [f32; 4] {
-    [0, 1, 2, 3].map(|i| e.mem.f32(at + 4 * i))
+    e.mem.f32x4(at)
 }
 
 fn normalise(q: [f32; 4], zero: f32, half: f32, three: f32) -> [f32; 4] {

@@ -36,10 +36,7 @@ fn sub(a: Vec4, b: Vec4) -> Vec4 {
 }
 
 fn load_bits(e: &Engine, addr: u32) -> [u32; 4] {
-    std::array::from_fn(|lane| {
-        e.mem
-            .u32(addr + 4 * u32::try_from(lane).expect("index fits in a game word"))
-    })
+    e.mem.u32x4(addr)
 }
 
 type Vec4 = [f32; 4];

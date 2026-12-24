@@ -4417,7 +4417,7 @@ pub fn update_debug_lines(e: &mut Engine, this: Ptr, stage: u32) {
                     e.mem.u8(out) != 0
                 });
                 if active {
-                    color = [0, 4, 8, 12].map(|offset| e.mem.u32(LINE_ACTIVE_COLOR + offset));
+                    color = e.mem.u32x4(LINE_ACTIVE_COLOR);
                 }
             }
             let geometry = e.mem.u32(line + 0xb8);

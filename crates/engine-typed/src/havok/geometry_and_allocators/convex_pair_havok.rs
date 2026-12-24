@@ -5,7 +5,7 @@ use engine_core::x87::rsqrt_estimate;
 type V = [f32; 4];
 
 fn get(e: &Engine, p: u32) -> V {
-    [0, 4, 8, 12].map(|i| e.mem.f32(p + i))
+    e.mem.f32x4(p)
 }
 
 use crate::havok::geometry_support::shared::put;

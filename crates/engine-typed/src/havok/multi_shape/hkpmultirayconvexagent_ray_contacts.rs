@@ -22,10 +22,7 @@ fn load_columns(e: &Engine, at: u32) -> [Vec4; 4] {
 }
 
 pub(in crate::havok) fn load_vec(e: &Engine, at: u32) -> Vec4 {
-    std::array::from_fn(|lane| {
-        e.mem
-            .f32(at + 4 * u32::try_from(lane).expect("index fits in a game word"))
-    })
+    e.mem.f32x4(at)
 }
 
 pub(in crate::havok) fn store_transformed_ray(
@@ -42,12 +39,7 @@ pub(in crate::havok) fn store_transformed_ray(
 }
 
 pub(in crate::havok) fn store_vec(e: &mut Engine, at: u32, v: Vec4) {
-    for (lane, value) in v.into_iter().enumerate() {
-        e.mem.set_f32(
-            at + 4 * u32::try_from(lane).expect("index fits in a game word"),
-            value,
-        );
-    }
+    e.mem.set_f32x4(at, v);
 }
 
 pub(in crate::havok) fn transform_point(columns: &[Vec4; 4], v: Vec4) -> Vec4 {

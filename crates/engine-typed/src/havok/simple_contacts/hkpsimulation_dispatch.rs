@@ -24,12 +24,7 @@ fn make_step_info(start: f32, end: f32) -> [u32; 4] {
 }
 
 pub(in crate::havok) fn store_step_info(e: &mut Engine, at: u32, info: [u32; 4]) {
-    for (index, word) in info.into_iter().enumerate() {
-        e.mem.set_u32(
-            at + 4 * u32::try_from(index).expect("index fits in a game word"),
-            word,
-        );
-    }
+    e.mem.set_u32x4(at, info);
 }
 
 const PROFILE_END: u32 = 0x010c_41f8;

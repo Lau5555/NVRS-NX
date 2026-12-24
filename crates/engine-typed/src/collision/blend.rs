@@ -233,14 +233,12 @@ pub fn hk_to_ni(e: &mut Engine, this: Ptr) {
 
 /// Four float lanes at `at`.
 fn lanes(e: &Engine, at: u32) -> [f32; 4] {
-    [0u32, 4, 8, 12].map(|k| e.mem.f32(at + k))
+    e.mem.f32x4(at)
 }
 
 /// Four float lanes to `at`.
 fn set_lanes(e: &mut Engine, at: u32, value: [f32; 4]) {
-    for (k, lane) in (0u32..).zip(value) {
-        e.mem.set_f32(at + 4 * k, lane);
-    }
+    e.mem.set_f32x4(at, value);
 }
 
 /// The reciprocal `FLD1; FDIVRP` makes, stored as a float; 1.0 for a zero source. Native maths

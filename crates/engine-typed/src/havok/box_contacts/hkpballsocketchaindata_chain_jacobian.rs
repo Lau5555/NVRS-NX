@@ -9,21 +9,13 @@ fn transform_point(e: &Engine, v: Vec4, matrix: u32) -> Vec4 {
 }
 
 pub(in crate::havok) fn load_vec(e: &Engine, addr: u32) -> Vec4 {
-    std::array::from_fn(|lane| {
-        e.mem
-            .f32(addr + 4 * u32::try_from(lane).expect("index fits in a game word"))
-    })
+    e.mem.f32x4(addr)
 }
 
 type Vec4 = [f32; 4];
 
 pub(in crate::havok) fn store_vec(e: &mut Engine, addr: u32, v: Vec4) {
-    for (lane, value) in v.into_iter().enumerate() {
-        e.mem.set_f32(
-            addr + 4 * u32::try_from(lane).expect("index fits in a game word"),
-            value,
-        );
-    }
+    e.mem.set_f32x4(addr, v);
 }
 
 // Typed from 00d53e80

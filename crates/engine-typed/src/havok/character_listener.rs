@@ -71,7 +71,7 @@ const UNSET_POINT: u32 = 0x011f_426c;
 
 /// Four `float` lanes at `at`.
 fn lanes(e: &Engine, at: u32) -> [f32; 4] {
-    [0, 1, 2, 3].map(|i| e.mem.f32(at + 4 * i))
+    e.mem.f32x4(at)
 }
 
 pub(super) fn set_lanes(e: &mut Engine, at: u32, value: [f32; 4]) {

@@ -843,7 +843,7 @@ fn lanes_within_tolerance(e: &Engine, a: [f32; 4], b: [f32; 4]) -> bool {
 }
 
 fn load4(e: &Engine, addr: u32) -> [f32; 4] {
-    [0, 4, 8, 12].map(|o| e.mem.f32(addr.wrapping_add(o)))
+    e.mem.f32x4(addr)
 }
 
 fn make_vector_array(e: &mut Engine, this: Ptr<HkpCharacterProxy>, proxy_array: u32, planes: u32) {
@@ -1379,10 +1379,7 @@ pub(super) fn stack_allocate(e: &mut Engine, bytes: u32) -> u32 {
 }
 
 fn store4(e: &mut Engine, addr: u32, v: [f32; 4]) {
-    for (i, lane) in v.iter().enumerate() {
-        e.mem
-            .set_f32(addr.wrapping_add(4 * u32::try_from(i).unwrap()), *lane);
-    }
+    e.mem.set_f32x4(addr, v);
 }
 
 fn sub4(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {

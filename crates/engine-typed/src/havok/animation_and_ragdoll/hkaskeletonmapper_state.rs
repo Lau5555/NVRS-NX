@@ -71,10 +71,7 @@ const SIGN_BITS: u32 = 0x010c_44d0;
 const SIGN_BITS_XYZ: u32 = 0x010c_4c00;
 
 fn load_bits(e: &Engine, addr: u32) -> [u32; 4] {
-    std::array::from_fn(|lane| {
-        e.mem
-            .u32(addr + 4 * u32::try_from(lane).expect("index fits in a game word"))
-    })
+    e.mem.u32x4(addr)
 }
 
 fn refined_reciprocal(x: f32) -> f32 {

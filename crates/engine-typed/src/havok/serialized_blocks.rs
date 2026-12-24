@@ -252,7 +252,7 @@ fn splat(v: Lanes, lane: usize) -> Lanes {
 }
 
 fn load_lanes(e: &Engine, at: u32) -> Lanes {
-    std::array::from_fn(|lane| e.mem.u32(at + 4 * index_word(lane)))
+    e.mem.u32x4(at)
 }
 
 fn store_lanes(e: &mut Engine, at: u32, v: Lanes) {

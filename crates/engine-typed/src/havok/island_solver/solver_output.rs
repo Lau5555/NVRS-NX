@@ -53,12 +53,7 @@ pub(in crate::havok) fn load_lanes(e: &Engine, address: u32) -> Lanes {
 }
 
 fn store_lanes(e: &mut Engine, address: u32, lanes: Lanes) {
-    for (index, lane) in lanes.into_iter().enumerate() {
-        e.mem.set_u32(
-            address.wrapping_add(4 * u32::try_from(index).expect("lane offset")),
-            lane,
-        );
-    }
+    e.mem.set_u32x4(address, lanes);
 }
 
 struct Constants {

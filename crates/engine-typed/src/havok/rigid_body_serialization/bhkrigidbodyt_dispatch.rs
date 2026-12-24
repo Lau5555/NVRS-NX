@@ -10,7 +10,7 @@ pub(in crate::havok) fn copy_vector(e: &mut Engine, destination: u32, source: u3
 }
 
 pub(in crate::havok) fn load_vector(e: &Engine, address: u32) -> Vector {
-    [0, 4, 8, 12].map(|lane| e.mem.f32(address + lane))
+    e.mem.f32x4(address)
 }
 
 pub(in crate::havok) fn multiply(a: Vector, b: Vector) -> Vector {
@@ -18,12 +18,7 @@ pub(in crate::havok) fn multiply(a: Vector, b: Vector) -> Vector {
 }
 
 pub(in crate::havok) fn store_vector(e: &mut Engine, address: u32, vector: Vector) {
-    for (lane, value) in vector.into_iter().enumerate() {
-        e.mem.set_f32(
-            address + 4 * u32::try_from(lane).expect("index fits in a game word"),
-            value,
-        );
-    }
+    e.mem.set_f32x4(address, vector);
 }
 
 type Vector = [f32; 4];

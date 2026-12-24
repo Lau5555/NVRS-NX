@@ -13,7 +13,7 @@ const BOX_START_LOW: u32 = 0x0104_da48;
 const VERTEX_SCALE: u32 = 0x0126_82c8;
 
 fn read_lanes(e: &Engine, address: u32) -> [f32; 4] {
-    [0, 1, 2, 3].map(|lane| e.mem.f32(address + 4 * lane))
+    e.mem.f32x4(address)
 }
 
 // Typed from 00ca4120

@@ -111,7 +111,7 @@ pub fn pack_48_and_its_unpacker_round_trip(e: &mut Engine, packed: Ptr, out: Ptr
         store_float(rounded((x87_step(scale) * f64::from(steps[2])).value())),
     ];
     place_components(e, out, largest, values);
-    let lanes: [f32; 4] = [0, 4, 8, 12].map(|offset| e.mem.f32(out.addr() + offset));
+    let lanes: [f32; 4] = e.mem.f32x4(out.addr());
     let squares = lanes.map(|value| value * value);
     let sum = (squares[3] + squares[1]) + (squares[2] + squares[0]);
     let remainder = float_round_trip(rounded((x87_step(1.0) - x87_load32(sum.to_bits())).value()));

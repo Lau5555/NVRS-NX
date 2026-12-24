@@ -273,7 +273,7 @@ pub fn hkp_gsk_process_edge_triangle(
         let t0 = ld(e, tr);
         let s1 = ld(e, s + 0x10);
         let normal = ld(e, t + 0x120);
-        let saved = [0, 4, 8, 12].map(|o| e.mem.u32(t + 0x160 + o));
+        let saved = e.mem.u32x4(t + 0x160);
         let e1 = sum3(vmul(vsub(s1, t0), normal));
         let s0 = ld(e, s);
         let e0 = sum3(vmul(vsub(s0, t0), normal));

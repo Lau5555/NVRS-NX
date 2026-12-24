@@ -31,7 +31,7 @@ fn point_through_x87(e: &Engine, at: u32) -> [f32; 4] {
 const KEEP_THREE_LANES: u32 = 0x010c_4c10;
 
 fn lanes(e: &Engine, at: u32) -> [f32; 4] {
-    [0, 1, 2, 3].map(|i| e.mem.f32(at + 4 * i))
+    e.mem.f32x4(at)
 }
 
 fn store_empty_bounds(e: &mut Engine, out: u32) {

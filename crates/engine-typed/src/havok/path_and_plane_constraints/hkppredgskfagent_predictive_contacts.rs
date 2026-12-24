@@ -338,10 +338,7 @@ fn copy_rows(e: &mut Engine, matrix: u32, to: [u32; 4]) -> [Vec4; 4] {
 use crate::havok::path_and_plane_constraints::hkppredgskcylinderagent3_predictive_contacts::transform_points;
 
 fn load_bits(e: &Engine, addr: u32) -> [u32; 4] {
-    std::array::from_fn(|lane| {
-        e.mem
-            .u32(addr + 4 * u32::try_from(lane).expect("index fits in a game word"))
-    })
+    e.mem.u32x4(addr)
 }
 
 use crate::havok::box_contacts::hkpballsocketchaindata_chain_jacobian::load_vec;

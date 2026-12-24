@@ -2,16 +2,11 @@ use engine_core::prelude::*;
 const LANE_MASK: u32 = 0x010c_4c10;
 
 fn read_words(e: &Engine, addr: u32) -> [u32; 4] {
-    [0, 4, 8, 12].map(|offset| e.mem.u32(addr + offset))
+    e.mem.u32x4(addr)
 }
 
 fn write_words(e: &mut Engine, addr: u32, words: [u32; 4]) {
-    for (i, word) in words.iter().enumerate() {
-        e.mem.set_u32(
-            addr + 4 * u32::try_from(i).expect("index fits in a game word"),
-            *word,
-        );
-    }
+    e.mem.set_u32x4(addr, words);
 }
 
 // Typed from 00cf2280

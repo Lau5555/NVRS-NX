@@ -13,7 +13,7 @@ fn child_shape(e: &Engine, this: Ptr<HkpListShape>, index: i32) -> u32 {
 }
 
 fn lanes(e: &Engine, at: u32) -> [f32; 4] {
-    [0, 1, 2, 3].map(|i| e.mem.f32(at + 4 * i))
+    e.mem.f32x4(at)
 }
 
 fn merge_aabb(e: &mut Engine, into: u32, from: u32) {
@@ -34,12 +34,7 @@ fn merge_aabb(e: &mut Engine, into: u32, from: u32) {
 }
 
 fn set_lanes(e: &mut Engine, at: u32, values: [f32; 4]) {
-    for (i, value) in values.into_iter().enumerate() {
-        e.mem.set_f32(
-            at + 4 * u32::try_from(i).expect("index fits in a game word"),
-            value,
-        );
-    }
+    e.mem.set_f32x4(at, values);
 }
 
 fn maximum(dst: f32, src: f32) -> f32 {

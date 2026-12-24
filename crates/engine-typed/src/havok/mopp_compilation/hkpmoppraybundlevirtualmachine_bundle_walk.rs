@@ -342,10 +342,7 @@ fn int_float_bits(value: u32) -> u32 {
 }
 
 pub(in crate::havok) fn ld(e: &Engine, address: u32) -> Lanes {
-    std::array::from_fn(|lane| {
-        e.mem
-            .u32(address.wrapping_add(4 * u32::try_from(lane).expect("index fits in a game word")))
-    })
+    e.mem.u32x4(address)
 }
 
 fn own_state(e: &mut Engine, s: u32, state: u32) -> u32 {
@@ -552,12 +549,7 @@ fn slab(
 }
 
 pub(in crate::havok) fn st(e: &mut Engine, address: u32, v: Lanes) {
-    for (lane, word) in v.iter().enumerate() {
-        e.mem.set_u32(
-            address.wrapping_add(4 * u32::try_from(lane).expect("index fits in a game word")),
-            *word,
-        );
-    }
+    e.mem.set_u32x4(address, v);
 }
 
 fn terminal(e: &mut Engine, w: &Walk, ctx: Ctx, value: u32) {

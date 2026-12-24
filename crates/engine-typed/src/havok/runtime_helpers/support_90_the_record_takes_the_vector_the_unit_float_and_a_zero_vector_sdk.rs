@@ -15,7 +15,7 @@ pub fn the_record_takes_the_vector_the_unit_float_and_a_zero_vector(
         0x00cb_2d90,
         crate::havok::maths::rotation_from_quaternion(e, this, second)
     );
-    let vector = [0, 4, 8, 12].map(|o| e.mem.u32(first.addr() + o));
+    let vector = e.mem.u32x4(first.addr());
     e.mem.set_f32(t + 0xa0, 1.0);
     for (i, word) in vector.into_iter().enumerate() {
         e.mem.set_u32(

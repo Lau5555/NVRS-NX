@@ -30,16 +30,11 @@ pub(in crate::havok) fn min_lane(destination: f32, source: f32) -> f32 {
 }
 
 fn read_lanes(e: &Engine, address: u32) -> [f32; 4] {
-    [0, 1, 2, 3].map(|lane| e.mem.f32(address + 4 * lane))
+    e.mem.f32x4(address)
 }
 
 pub(in crate::havok) fn write_lanes(e: &mut Engine, address: u32, lanes: [f32; 4]) {
-    for (lane, value) in lanes.iter().enumerate() {
-        e.mem.set_f32(
-            address + 4 * u32::try_from(lane).expect("index fits in a game word"),
-            *value,
-        );
-    }
+    e.mem.set_f32x4(address, lanes);
 }
 
 // Typed from 00ca4280

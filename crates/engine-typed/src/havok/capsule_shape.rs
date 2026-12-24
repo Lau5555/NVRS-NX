@@ -90,7 +90,7 @@ layout! {
 type Vec4 = [f32; 4];
 
 fn load_vec(e: &Engine, address: u32) -> Vec4 {
-    std::array::from_fn(|lane| e.mem.f32(address + 4 * crate::crt::small(lane)))
+    e.mem.f32x4(address)
 }
 
 fn store_vec(e: &mut Engine, address: u32, lanes: Vec4) {

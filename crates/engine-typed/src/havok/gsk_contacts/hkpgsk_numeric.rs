@@ -135,7 +135,7 @@ fn load_float(e: &Engine, at: u32) -> f32 {
 }
 
 fn mask_at(e: &Engine, at: u32) -> [u32; 4] {
-    [0, 4, 8, 12].map(|o| e.mem.u32(at + o))
+    e.mem.u32x4(at)
 }
 
 fn negative(value: f32) -> bool {

@@ -596,7 +596,7 @@ pub(super) fn lanes_op(dest: Lanes, source: Lanes, op: fn(f32, f32) -> f32) -> L
 }
 
 pub(super) fn load_lanes(e: &Engine, addr: u32) -> Lanes {
-    [0, 1, 2, 3].map(|lane| e.mem.u32(addr + 4 * lane))
+    e.mem.u32x4(addr)
 }
 
 fn merge_values(e: &mut Engine, dest: u32, source: u32, dest_first: bool) {

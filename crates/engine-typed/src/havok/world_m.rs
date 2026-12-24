@@ -100,8 +100,8 @@ pub fn wrap(e: &mut Engine, this: Ptr, vector: u32) {
 /// tolerance float at `01016248` (a NaN is not) the world's `00c66c00` is run on `(this,
 /// local copy)` and the answer is true; otherwise false.
 pub fn bounds(e: &mut Engine, this: Ptr, position: u32) -> bool {
-    let base: [f32; 4] = [0u32, 4, 8, 12].map(|lane| e.mem.f32(this.addr() + 0x60 + lane));
-    let given: [f32; 4] = [0u32, 4, 8, 12].map(|lane| e.mem.f32(position + lane));
+    let base: [f32; 4] = e.mem.f32x4(this.addr() + 0x60);
+    let given: [f32; 4] = e.mem.f32x4(position);
     let difference: [f32; 4] = std::array::from_fn(|lane| given[lane] - base[lane]);
     let outside = (0..3u32).any(|lane| {
         let magnitude =

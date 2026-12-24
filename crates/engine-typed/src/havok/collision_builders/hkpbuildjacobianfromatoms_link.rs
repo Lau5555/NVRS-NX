@@ -1598,17 +1598,11 @@ pub fn hk_solver_build_jacobian_from_atoms_not_contact(
 use crate::havok::maths::sum3;
 
 fn load_bits(e: &Engine, addr: u32) -> [u32; 4] {
-    std::array::from_fn(|lane| {
-        e.mem
-            .u32(addr + 4 * u32::try_from(lane).expect("four lanes"))
-    })
+    e.mem.u32x4(addr)
 }
 
 pub(in crate::havok) fn store_bits(e: &mut Engine, addr: u32, v: [u32; 4]) {
-    for (lane, value) in v.into_iter().enumerate() {
-        e.mem
-            .set_u32(addr + 4 * u32::try_from(lane).expect("four lanes"), value);
-    }
+    e.mem.set_u32x4(addr, v);
 }
 
 fn mul(a: Vec4, b: Vec4) -> Vec4 {

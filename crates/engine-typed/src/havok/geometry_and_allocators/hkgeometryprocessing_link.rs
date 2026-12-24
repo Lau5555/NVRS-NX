@@ -31,7 +31,7 @@ type Vec4 = [f32; 4];
 const START_VECTOR: u32 = 0x0126_7e30;
 
 fn load_bits(e: &Engine, at: u32) -> [u32; 4] {
-    [0, 1, 2, 3].map(|i| e.mem.u32(at + 4 * i))
+    e.mem.u32x4(at)
 }
 
 // Typed from 00dea810
