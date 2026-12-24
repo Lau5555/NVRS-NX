@@ -2786,3 +2786,28 @@ capturaba de nuevo y a la tercera vez en 60 cuadros quedaba 300 cuadros en el ca
 
 **b241 contra b239 en el casino** (`claude-b241-casino-2300`, cruce / quieto): b241 20,09 / 23,83 y
 19,95 / 23,92; b239 20,62 / 23,97 y 19,29 / 23,56. Igual velocidad.
+
+## Revisión del proyecto en tres pasadas · Claude · 23/12
+
+**Errores.** `bloques.rs`, `obstacle_wait.rs`, `paquete.rs`, `par.rs` y los cambios de `extract.rs` se releyeron sin encontrar fallas de
+funcionamiento (b242 y b243 siguen sin medir).
+
+- La línea «bloque 118: pozo de chunks 0, espera sin candado false» de `log.txt` es falsa: `wgpu-dk/src/lib.rs:127-133` devuelve valores
+  fijos del puente anterior. Lo que vale se lee en `wgpu-dk/native/bridge.c:44-68` y sí se aplica.
+- «pipeline gráfico #1 sin crear: UAM rechazó el GLSL» sale en casi todos los registros guardados (375 líneas). Falta saber qué shader es
+  y qué deja de dibujarse; el aviso no lo dice.
+
+**Lo que se pasó por alto.**
+
+- **El tiempo de cuadro depende poco de la cantidad de dibujos.** b239/b241 al aire libre, unos 15.000 cuadros: mediana de 33 ms con
+  100–300 dibujos, 35,8 con 300–500 y 40–41,6 con 500–700. En el casino, 0,019 ms por dibujo sobre una base de 36,6 ms (r² 0,44).
+  Es una correlación entre escenas distintas, no un experimento.
+- **Reparto del hilo principal** (b229, casino, 60 ms; los renglones se solapan): dibujo del mundo 27,3; scripts y tareas tras la IA 9,4;
+  animación 6,7; jugador 6,3; audio 4,7; esperas 5,1. Principal ocupado 87 %. b235 bajó el total y no hay perfil posterior.
+- **La memoria a 1600 MHz no tiene medición registrada.** `NVSW_GPU=460m` existe desde el bloque 135: es un perfil de portátil del
+  sistema (0x92220007), con CPU y GPU iguales a las de hoy. Decide Lauty.
+- El hilo principal del juego corre con la misma prioridad (0x3b) que los demás y cambia de núcleo. No se midió con el código actual.
+
+**Orden propuesto.** 1) perfil limpio de b241; 2) `NVSW_GPU=460m` si Lauty acepta, y prioridad del principal; 3) b243 y b242; 4) fase B
+(dibujo del cuadro N mientras corre la lógica de N+1): es el único bloque del tamaño que falta. Los prototipos 42–43 y 63–67 fallaron por
+estado compartido y porque el ayudante tardaba el doble sin dibujo nativo; las plantillas de extracción cambian ese punto de partida.
