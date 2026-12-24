@@ -2994,3 +2994,11 @@ velocidad, o sea 74–86 ms a 30–35 FPS, 101–109 a 20–25, 139–148 a 15�
 usa la duración del cuadro anterior (5 a 10 % de diferencia típica, 11 a 30 % en uno de cada diez), el paso del juego se corta en 166 ms (por
 debajo de 6 FPS todo va en cámara lenta) y el juego descarta los decimales del giro. Esto último se arregla en b250 (`NVSW_GIRO_FINO`,
 encendido; `=0` lo apaga). Para el retraso, medir `NVSW_STICK_FRESCO=1` con dos y tres imágenes (`ruta-mando-salon.txt`).
+
+**Pop-in (24/12, pedido de Lauty: «mucho pop-in en vez de fade»), hipótesis a medir en b250:** el fundido del juego (`culling/fade.rs`, 2 s) llega
+al dibujo (el valor `+0x28` lo siguen las plantillas desde b244) y las distancias de objetos y personajes son las de `medium.ini`. Pero un objeto de
+radio menor a 600 que lleva 20 cuadros sin verse aparece entero si ya está dentro de su distancia: si termina de cargar tarde, salta. El arreglo
+`NV_LOAD_STEPS` termina las cargas con 1 ms **por cuadro** (la pila de un borde: unos 60 cuadros, 1 s en PC, unos 3 s a 20 FPS). b250 lo multiplica por
+los cuadros de 60 FPS que duró el anterior, de 1 a 3 ms (`NVSW_CARGA_RITMO`, encendido; `=0` lo apaga), y anota cada pila en `stderr.txt`
+(`[carga250] N cargas por terminar, listas en X ms`). Otras diferencias con `medium.ini` que adelantan o acortan: `fTreeLoadDistance` 0 contra
+25000, `fBlockLoadDistanceLow` 25000 contra 50000, `fSplitDistanceMult` 0,75 contra 1, `fLightLODStartFade` 200 contra 1000, `fSpecularLODStartFade` 200 contra 500, hierba 0 contra 3000.

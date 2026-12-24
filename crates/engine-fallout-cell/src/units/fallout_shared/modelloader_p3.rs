@@ -2449,7 +2449,13 @@ pub static LOADER_WALK_MS: std::sync::atomic::AtomicU32 = std::sync::atomic::Ato
 /// `+0x74`, through `00446e40`): the exe's clock for the completed loads starts before it, and so does the
 /// row's play budget (`run_00c3dbf0::fn_00c3dbf0_play_budget`) except in its catch-up for a lasting backlog.
 pub fn fn_00448cc0_limited(e: &mut Engine, this: Ptr) -> bool {
-    let limit_ms = LOADER_WALK_MS.load(std::sync::atomic::Ordering::Relaxed);
+    // (Switch, b250: times the frame's pace, as the loads it starts are finished.)
+    let limit_ms = LOADER_WALK_MS
+        .load(std::sync::atomic::Ordering::Relaxed)
+        .saturating_mul(
+            crate::units::bsmain::run_00c3dbf0::PLAY_PACE
+                .load(std::sync::atomic::Ordering::Relaxed),
+        );
     let manager = e.global::<u32>(TASK_MANAGER);
     if limit_ms == 0 || manager == 0 || e.call(NOT_IN_PLAY, &args![manager]).bool() {
         return fn_00448cc0(e, this);

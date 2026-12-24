@@ -229,6 +229,57 @@ fn backlog_catch_up(e: &Engine, queued: u32) -> (bool, u32) {
     (run.on, 0)
 }
 
+/// Switch (b250): how many 60 FPS frames the last frame took, 1 to [`MOST_PACE`]: what the loads' and the walk's
+/// milliseconds a frame are multiplied by. The row's 1 ms a frame drains a border's pile in about 60 frames: a second
+/// on a PC, three at the console's 20 FPS, by when the objects are near and appear whole instead of fading in.
+/// 1 off the console and with `NVSW_CARGA_RITMO=0`.
+pub static PLAY_PACE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+/// (With the row's 1 ms: below the game's own 5 ms a frame.)
+pub const MOST_PACE: u32 = 3;
+
+/// [`PLAY_PACE`] for a frame of `us` microseconds.
+pub fn pace_for(us: u64) -> u32 {
+    ((us + 8_333) / 16_667).clamp(1, u64::from(MOST_PACE)) as u32
+}
+
+/// The console's piles of 32 finishes or more: since when, its frames, its most; one line when it's gone.
+#[cfg(target_os = "horizon")]
+fn play_pace(queued: u32) -> u32 {
+    use std::sync::atomic::Ordering::Relaxed;
+    use std::time::Instant;
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static LAST: std::sync::Mutex<(Option<Instant>, Option<(Instant, u32, u32)>)> =
+        std::sync::Mutex::new((None, None));
+    let on = *ON.get_or_init(|| !std::env::var("NVSW_CARGA_RITMO").is_ok_and(|v| v.trim() == "0"));
+    let now = Instant::now();
+    let mut last = LAST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let us = last
+        .0
+        .replace(now)
+        .map_or(0, |then| (now - then).as_micros() as u64);
+    if queued >= PLAY_BACKLOG_PER_MS {
+        let pile = last.1.get_or_insert((now, 0, 0));
+        pile.1 += 1;
+        pile.2 = pile.2.max(queued);
+    } else if let Some((since, frames, most)) = last.1.take() {
+        eprintln!(
+            "[carga250] {most} cargas por terminar, listas en {} ms y {frames} cuadros (ritmo {})",
+            (now - since).as_millis(),
+            u32::from(on)
+        );
+    }
+    let pace = if on { pace_for(us) } else { 1 };
+    PLAY_PACE.store(pace, Relaxed);
+    pace
+}
+
+#[cfg(not(target_os = "horizon"))]
+fn play_pace(_: u32) -> u32 {
+    PLAY_PACE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Forgets `e`'s run's backlog: for an engine that drove [`fn_00c3dbf0_play_budget`] and goes (a test's), since a
 /// later engine can get its kernel's address.
 pub fn play_budget_forget(e: &Engine) {
@@ -284,6 +335,9 @@ pub fn fn_00c3dbf0_play_budget(e: &mut Engine, this: Ptr) -> bool {
     if ended != 0 {
         eprintln!("loads finished in small steps: a catch-up ran {ended} frames");
     }
+    // Switch (b250): a long frame gives the loads the time its 60 FPS frames would have, the walk apart.
+    let pace = play_pace(queued);
+    let budget = budget.saturating_mul(pace);
     let play = if catch_up {
         play_budget_for_backlog(budget, queued)
     } else {
@@ -297,7 +351,7 @@ pub fn fn_00c3dbf0_play_budget(e: &mut Engine, this: Ptr) -> bool {
     }
     let own = e.mem.u32(BUDGET_SIX);
     e.mem.set_u32(BUDGET_SIX, play);
-    let result = update_queue(e, this, catch_up);
+    let result = update_queue(e, this, catch_up || pace > 1);
     e.mem.set_u32(BUDGET_SIX, own);
     result
 }
@@ -540,6 +594,38 @@ mod tests {
             e.mem.set_u32(a[1], next.next().unwrap_or(0));
             Ret::default()
         });
+    }
+
+    /// b250: a frame three 60 FPS frames long gets 3 ms, its clock after the walk; the pace is 1 at 60 FPS and more.
+    #[test]
+    fn a_long_frame_gives_the_loads_its_share() {
+        use std::sync::atomic::Ordering::Relaxed;
+        for (us, pace) in [
+            (0, 1),
+            (6_000, 1),
+            (16_667, 1),
+            (33_333, 2),
+            (50_000, 3),
+            (400_000, 3),
+        ] {
+            assert_eq!(pace_for(us), pace, "{us}");
+        }
+        let _one = PLAY_BUDGET_TESTS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        PLAY_BUDGET_MS.store(1, Relaxed);
+        PLAY_PACE.store(3, Relaxed);
+        let (mut e, log, this, tasks) = runner_with_walk(3, 1, 100);
+        e.mem.set_u32(this + MODE, 6);
+        fn_00c3dbf0_play_budget(&mut e, Ptr::new(this));
+        PLAY_PACE.store(1, Relaxed);
+        assert_eq!(calls(&log, FLOAT_TO_INT64), [vec![6]]);
+        assert_eq!(
+            calls(&log, RUN),
+            tasks.iter().map(|t| vec![*t]).collect::<Vec<_>>()
+        );
+        assert_eq!(e.mem.u32(BUDGET_SIX), 10, "the setting keeps its value");
+        play_budget_forget(&e);
     }
 
     /// In the catch-up the tasks' clock starts after the walk: a walk that took longer than the whole
