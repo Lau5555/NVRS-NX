@@ -1,6 +1,6 @@
-# Plan de hilo principal y FPS · actualizado el 23/12/2026
+# Plan de hilo principal y FPS · actualizado el 24/12/2026
 
-## Estado: qué está hecho y qué falta · Claude · 23/12
+## Estado: qué está hecho y qué falta · Claude · 24/12
 
 Es el resumen que manda. Lo de abajo es el registro por fecha; las secciones viejas valen como historia.
 
@@ -19,20 +19,20 @@ con hormigas de fuego daba 8,4–10,5 en b229. Meta: 30 estables.
 | Índice de archivos sueltos (`NVSW_INDICE_SD=1`) | la SD pasa de 15,0 s a 0,2 s por corrida |
 | Shaders en un archivo (b225), registro en su hilo (b230) | arranque 52,4 → 44,7 s; sin tirones por registro |
 | Memoria por hilo (b236), cola de obstáculos y `fmod` (b237) | sin medir por separado |
-| Sonido que se reintenta (b241) | 13 de 13 arranques, tres con la falla provocada |
+| Sonido que se reintenta (b241) | no era la causa de la traba: la b241 se trabó una vez después de 13 arranques buenos |
 
-**En compilación o por medir:** b242 (hilos de visibilidad que duermen, con `NV_PAR_RENDER=1` y uno o dos
-ayudantes; repetir `bMTRendering`) y b243 (luces que se mueven, contra `NVSW_LUZ_MUEVE=0`).
+**Medido y apagado:** reparto entre núcleos de la b242 (esqueletos sin ganancia; visibilidad, 2 a 3 FPS).
+
+**Hecho y sin probar en la consola:** plantillas de luces que se mueven (b243), desvanecidos (b244), esqueletos
+(b245), luces que se funden y reflejos (b246) y `Lighting30` (b247); terreno lejano y traba al arrancar (b248).
 
 **Pendiente, en orden**
 
-1. Terminar la b241: aire libre, interiores y una sesión larga. Si pasa todo, se publica para testers
-   (decisión de Lauty, 23/12).
-2. Plantillas: alfa y desvanecido, lo que quede de «luz inestable» según `escena.txt`, y contar los dibujos
-   con esqueleto (`render_skinned`).
+1. **Cierre por memoria de la b241 (24/12)**, abajo. Sin eso no hay versión para testers.
+2. Serie general de la b248 con combate, interiores y una sesión de una hora.
 3. Preparar un cuadro mientras se dibuja el anterior. Depende de que el reparto con esperas dormidas ande.
 4. Tirones: cruce de celdas, personaje que aparece (~250 ms), pipelines nuevas.
-5. Peleas grandes, sin perfil propio todavía.
+5. Peleas grandes: ya tienen ruta (`ruta-combate.txt`), falta la primera medida.
 6. Repetir `bTaskletActorSceneGraphUpdates=1`: +6 % en una pasada, casi nada en otra.
 7. Cielo y bloom contra el original; comprobar que el menú rápido guarde.
 8. **PGO y LTO: para más adelante** (decisión de Lauty, 23/12). Hace falta que el CI acepte las dos
@@ -2917,3 +2917,23 @@ lisos de bordes rectos en el suelo, que después se fueron solos.
 - Un primer intento (`4be815156`) culpaba a `setups::land_values`; no era eso y se retiró.
 - Banco: 16 de 16. **Falta verlo en la consola**, caminando varias celdas al aire libre.
 - Afecta a toda versión con `NV_NATIVE_RENDERER=1`, también b241 y b247.
+
+### Cierre por memoria jugando con la b241 · Claude · 24/12
+
+A los 24 minutos de partida el proceso terminó en `rust_oom`: `sin memoria: pedi 9572282 B`, cuadro 31718. Pila: `bsaudiomanager::update_sound` →
+`game_sound::sound::copy_buffer` → `Unlock` de `dsound.rs` → `Mem::bytes`. Registros en `~/fnv/medidas/partida-lauty-1224/cierre`.
+
+- El latido anterior (cuadro 31396) daba 568 MiB libres, y en toda la partida el mínimo fue 445. **Lo probable es fragmentación** (ningún pedazo seguido de
+  9,5 MB); no está comprobado, porque `mallinfo` da el total libre y no el pedazo mayor.
+- `dsound.rs` guarda un sonido entero varias veces (la ventana, `samples` y los datos de la voz), y cada copia pide su bloque seguido.
+- La reserva de 64 MiB ya se había devuelto antes del primer cuadro, así que no había nada que soltar. El «vivos 0 B» de esa línea tampoco cuenta nada.
+- **Propuesto, sin hacer:** una copia compartida entre `samples` y la voz; si no hay memoria para un sonido, que no suene; decir el pedazo libre mayor.
+- **Las corridas no lo iban a encontrar:** en `claude-b241-casino-2300` el mínimo libre fue de unos 800 MiB. Hace falta sesión larga y cambiar de zona.
+
+### Combate en las corridas · Claude · 24/12
+
+`ruta-combate.txt` (en `~/fnv/medidas/guiones-claude`): pelea chica en Goodsprings, seis hormigas de fuego en El Dorado, pelea de 16 con granadas y una carga al
+final. Cada una con su tramo de antes. Leída por `ruta.rs` en la PC (57 pasos); **sin correr en la consola**. El tope de nivel se baja en esa corrida porque el
+menú de subir de nivel la cortaría. Las peleas no salen iguales: comparar varias pasadas y mirar los percentiles y los tirones, no sólo el promedio.
+`serie-general.sh NUEVA [BASE]` corre arranques, celdas, casino y combate. El informe agrega memoria libre mínima, temperatura y si el juego se cerró.
+La ruta de interiores sigue aparte hasta corregir sus avisos al entrar.
