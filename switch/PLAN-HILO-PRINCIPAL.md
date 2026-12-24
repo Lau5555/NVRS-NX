@@ -2882,3 +2882,18 @@ El relevamiento de la b229 (`claude-b229-ini-casino-1420/escena.txt`) dice qué 
   una direccional y después puntuales. Una captura que manda una constante no prevista se descarta y no se reintenta por 300 cuadros.
 - Los métodos de la clase se comprobaron en la tabla `010ba0f8` del ejecutable.
 - `NVSW_LUZ30_PLANTILLA=0` la apaga. Banco: 15 de 15. **Falta medir**, con `NVSW_ESCENA_COMPROBAR=20` primero: nada de esto corrió en la consola.
+
+### La traba al arrancar: es el soporte de SaltyNX, no el sonido · b248 · Claude · 24/12
+
+**Corrige lo escrito en «La traba al arrancar: el sonido» y el «corregida» de la b241.** La b241 se trabó en la pasada 4 de `claude-b242-visibilidad-0029`
+(copia en `~/fnv/medidas/traba-b241-1224`), con el sonido fallando de verdad (0xe401) hasta el final del registro.
+
+- **Dónde:** el hilo principal espera `CreateDevice` y el de dibujo está en `nvInitialize` -> `_nvCleanup` -> `tmemWaitForPermission`. Tampoco contestaron los
+  sensores ni los relojes: fallaron todos los servicios. El sonido era sólo el primero en notarse.
+- **Causa probable:** `dkp_overlay_poll` (b196) hacía `smExit()` y `smInitialize()` cuando SaltySD y `sm:` contestaban 0x10801 (sin sesiones libres). Si la vuelta se
+  niega, el proceso queda sin administrador de servicios y todo da 0xe401, handle inválido.
+- **Evidencia:** en los registros guardados con la línea `[overlay196]`, 222 arranques con rc=0x0 llegaron al juego y los 4 con rc=0x10801 se trabaron (b200, dos de la
+  b238 y la b241). No se vio fallar `smInitialize`; se deduce. Tampoco se sabe quién agota las sesiones.
+- **Arreglo:** no se suelta más esa sesión. Sin compilar ni probar. En versiones anteriores: `NVSW_SALTYNX=0`; sin elegirlo, viene apagado.
+- Por qué 13 de 13 no lo vio: es cerca de 1 de cada 50, y la falla provocada sólo simulaba la del sonido.
+

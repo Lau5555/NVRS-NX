@@ -117,26 +117,10 @@ static u32 overlay_poll(u32 *status) {
 }
 
 u32 dkp_overlay_poll(u32 *status) {
-    static bool started;
-    bool startup = !started;
-    started = true;
-    Result rc = overlay_poll(status);
-    // Some forwarders only have one session. Before starting the game's
-    // workers, distinguish a busy SaltySD from process-wide exhaustion.
-    if (startup && !overlay_page && rc == 0x10801 && serviceIsActive(smGetServiceSession())) {
-        Handle probe = INVALID_HANDLE;
-        Result check = svcConnectToNamedPort(&probe, "sm:");
-        if (R_SUCCEEDED(check)) {
-            svcCloseHandle(probe);
-        } else if (check == 0x10801) {
-            smExit();
-            rc = overlay_poll(status);
-            Result restored = smInitialize();
-            if (R_FAILED(restored))
-                return restored;
-        }
-    }
-    return rc;
+    // Switch (b248): the service manager's session is never let go to make room for SaltySD's. Taken back, it could
+    // be refused (0x10801, no sessions left), and then the sound, the GPU and every other service failed to open and
+    // the game hung before its first frame. A busy SaltySD is asked again later instead (`overlay::poll`).
+    return overlay_poll(status);
 }
 
 void dkp_overlay_frame(u32 render, u32 output) {

@@ -23,7 +23,7 @@ Consolidar los planes anteriores de CPU, renderizado deko3d, hilo principal y tr
 | SaltyNX y overlays | Funcionamiento confirmado por el usuario |
 | Caché de shaders | En un solo archivo (b225); quedan tirones por pipelines nuevas |
 | Latencia del mando | Lauty lo encontró bien en b229 con tres imágenes; `NVSW_STICK_FRESCO=1` sin medir |
-| Traba al arrancar | Corregida en b241: 13 de 13 arranques |
+| Traba al arrancar | La b241 se trabó el 24/12. Causa probable: SaltyNX (`NVSW_SALTYNX=0` la evita); arreglo en b248, sin probar |
 | Independencia del EXE | Pendiente |
 | Migración completa a estructuras de 64 bits | Pendiente |
 
