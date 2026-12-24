@@ -71,6 +71,11 @@ const ADDR_LIGHT_DIRECTIONS: u32 = 0x011f_a1f0;
 const ADDR_OBJECT_TO_CUBE: u32 = 0x011f_ecc8;
 const ADDR_BOUND_CENTRE: u32 = 0x011f_d8b4;
 const ADDR_AMBIENT_ROW: u32 = 0x011f_a0c0;
+/// Switch (b248): where the near land covers the distant one, from the camera (`HighDetailRange`), and what
+/// `geometry::vertex_entry_16` makes it from: the loaded cells' centre and half size, and the exe's 15.0.
+const ADDR_DETAIL_RANGE: u32 = 0x011f_a2e0;
+const DETAIL_SOURCE: u32 = 0x011f_95f4;
+const DETAIL_MARGIN: u32 = 0x0101_5a38;
 const ADDR_LIGHT_COLOURS: u32 = 0x011f_a0d0;
 /// The colour a point light gets when its property is darkened (`lighting::light_setup`).
 const DIMMED_LIGHT: u32 = 0x011f_4998;
@@ -272,6 +277,8 @@ struct CachedDraw {
     skin: Option<SkinRegisters>,
     /// Switch (b244): where the property's alpha went, so that a change of it goes with the draw.
     alpha_row: AlphaRow,
+    /// Switch (b248): the vertex register of `HighDetailRange`, which every step of the camera changes.
+    range_reg: u16,
     model_data: u32,
     buffer_data: u32,
     shader_prop: u32,
@@ -332,6 +339,19 @@ struct SkinCapture {
     /// The Direct3D 9 objects the partitions' draws name.
     objects: Vec<u32>,
     sun: ([f32; 3], [f32; 3]),
+}
+
+/// The distant land's `HighDetailRange` now, as `geometry::vertex_entry_16` makes it: `source` the loaded cells'
+/// centre and half size, `camera` the origin the draws are taken from.
+fn detail_range(source: [f32; 4], camera: [f32; 2], margin: f64) -> [f32; 4] {
+    #[allow(clippy::cast_possible_truncation)]
+    let less = |v: f32| (f64::from(v) - margin) as f32;
+    [
+        source[0] - camera[0],
+        source[1] - camera[1],
+        less(source[2]),
+        less(source[3]),
+    ]
 }
 
 /// Switch (b247): a lighting 3.0 draw's capture under way.
@@ -705,6 +725,8 @@ struct ExtractState {
     captured_alpha: AlphaRow,
     captured_skin: SkinCapture,
     captured_l30: L30Capture,
+    /// Switch (b248): the vertex register the capture sent `HighDetailRange` to.
+    captured_range: u16,
     next_template_id: u32,
     last_destroy_gen: u64,
     cache: FastMap<DrawKey, CachedDraw>,
@@ -760,6 +782,7 @@ impl Default for ExtractState {
             captured_alpha: AlphaRow::default(),
             captured_skin: SkinCapture::default(),
             captured_l30: L30Capture::default(),
+            captured_range: NONE_REG,
             next_template_id: 1,
             last_destroy_gen: 0,
             cache: FastMap::default(),
@@ -904,6 +927,7 @@ pub(crate) fn note_constant_upload(program_type: u32, register: u32, data: u32, 
             captured_alpha: alpha,
             captured_skin: skin,
             captured_l30: lighting30,
+            captured_range: range,
             ..
         } = &mut *st;
         if lighting30.on {
@@ -915,6 +939,9 @@ pub(crate) fn note_constant_upload(program_type: u32, register: u32, data: u32, 
         }
         if (ADDR_AMBIENT_ROW..ADDR_AMBIENT_ROW + 0x10).contains(&data) {
             alpha.note(is_pixel, reg, data, count);
+        }
+        if data == ADDR_DETAIL_RANGE && !is_pixel {
+            *range = reg;
         }
         *lit |= !ADDR_LIGHTLESS.contains(&data);
         if (ADDR_LIGHT_COLOURS..ADDR_LIGHT_COLOURS + 0x80).contains(&data)
@@ -1685,6 +1712,10 @@ where
             let mut h = 0xcbf2_9ce4_8422_2325u64;
             h = mix(h, e.global::<u32>(PASS_230_TO_X));
             h = mix(h, e.global::<u32>(PASS_230_TO_Y));
+            // (b248: the piece's own two values, `geometry::vertex_entry_21`.)
+            for at in [0x94, 0x98] {
+                h = mix(h, e.global::<u32>(shader_prop.wrapping_add(at)));
+            }
             if let Some(gsp) = geom_span {
                 h = mix(h, gsp.u32(0x8c));
                 h = mix(h, gsp.u32(0x90));
@@ -1738,9 +1769,7 @@ where
             lights_alone = light_sig;
             let light_sig =
                 hash_darkness_and_material(e, light_sig, state, shader_prop, globals.hdr_on);
-            // (With the lights', so that a value that changes all the time sends the draw the plain way.)
-            let light_sig = land_signature(e, light_sig ^ lighting30_sig, shader_prop);
-            (light_sig, colour_sig, place_sig, sun_info)
+            (light_sig ^ lighting30_sig, colour_sig, place_sig, sun_info)
         };
         // Switch (b246): a faded point light's colour goes with the draw; a directional one's doesn't.
         let (light_sig, colour_sig) = if !fades_lights {
@@ -1856,6 +1885,17 @@ where
                 } else {
                     None
                 };
+                if c.range_reg != NONE_REG {
+                    let source = std::array::from_fn(|k| {
+                        e.global::<f32>(DETAIL_SOURCE + 4 * u32::try_from(k).unwrap_or(0))
+                    });
+                    let camera = [CAMERA_ORIGIN, CAMERA_ORIGIN + 4]
+                        .map(|at| super::capture::own_at::<f32>(e, at));
+                    let row = detail_range(source, camera, e.global::<f64>(DETAIL_MARGIN));
+                    moved
+                        .get_or_insert_with(Vec::new)
+                        .push((c.range_reg | VERTEX_REGISTER, row));
+                }
                 let bound = read_world_bound(e, bound_ptr);
                 let colours = if c.colour_sig == colour_sig {
                     LightColours::default()
@@ -2283,6 +2323,7 @@ where
                     sun: (cur_sun_diff, cur_sun_amb),
                     ..SkinCapture::default()
                 };
+                st.captured_range = NONE_REG;
                 st.captured_l30 = L30Capture {
                     on: vtable == LIGHTING30,
                     ..L30Capture::default()
@@ -2416,6 +2457,7 @@ where
                 parts,
                 skin: skin_registers,
                 alpha_row,
+                range_reg: STATE.with(|s| s.borrow().captured_range),
                 model_data: data_addr,
                 buffer_data: buffer,
                 shader_prop,
@@ -2561,25 +2603,6 @@ fn check_vtable_pair(e: &Engine, geometry: Ptr<NiGeometry>, shader: u32) -> bool
         && crate::slot_target(e, shader, SLOT_GEOMETRY_B) == SHADOW_LIGHT_GEOM_B
         && crate::slot_target(e, shader, SLOT_GEOMETRY_DONE) == SHADOW_LIGHT_GEOM_DONE
         && crate::slot_target(e, shader, SLOT_DRAW) == STANDARD_PREPARE_STREAMS
-}
-
-/// Switch (b248): what `setups::land_values` sends from a property's land block (+0xdc): the range where the near land
-/// covers a piece of the distant one, which moves with the player, and the piece's own values. A template that kept
-/// the old range showed the distant land through the near one.
-fn land_signature(e: &Engine, mut h: u64, property: u32) -> u64 {
-    if property == 0 {
-        return h;
-    }
-    let block = e.global::<u32>(property.wrapping_add(PROP_TEX_EFFECT_OFF));
-    if block == 0 {
-        return h;
-    }
-    for at in [
-        0xc, 0x10, 0x14, 0x18, 0x1c, 0x20, 0x24, 0x28, 0x4c, 0x50, 0x54,
-    ] {
-        h = mix(h, e.global::<u32>(block.wrapping_add(at)));
-    }
-    h
 }
 
 /// Fast-path texture hash reusing an already-validated `Mem::span(shader_prop)`.
@@ -3493,20 +3516,14 @@ mod extract_tests {
         assert!(!check_vtable_pair(&e, Ptr::new(geom), shader));
     }
 
+    /// Two steps of the camera: the range the distant land hides in stays on the same ground.
     #[test]
-    fn a_distant_land_follows_where_the_near_one_covers_it() {
-        let mut e = Engine::new();
-        let property = e.mem.alloc(0x100);
-        let block = e.mem.alloc(0x80);
-        assert_eq!(land_signature(&e, 5, property), 5);
-        e.mem.set_u32(property + PROP_TEX_EFFECT_OFF, block);
-        let first = land_signature(&e, 5, property);
-        assert_eq!(land_signature(&e, 5, property), first);
-        for at in [0xc, 0x28, 0x4c, 0x54] {
-            let before = land_signature(&e, 5, property);
-            e.mem.set_f32(block + at, 4096.0);
-            assert_ne!(land_signature(&e, 5, property), before);
-        }
+    fn the_distant_land_hides_under_the_near_one() {
+        let cells = [4096.0, -8192.0, 6144.0, 6144.0];
+        let near = detail_range(cells, [4000.0, -8000.0], 15.0);
+        assert_eq!(near, [96.0, -192.0, 6129.0, 6129.0]);
+        let far = detail_range(cells, [5000.0, -8000.0], 15.0);
+        assert_eq!(far[0] + 5000.0, near[0] + 4000.0);
     }
 
     /// The two lights of a pass 0x181: their number in c20, then each one's colour and place.

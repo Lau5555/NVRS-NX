@@ -2910,8 +2910,10 @@ El relevamiento de la b229 (`claude-b229-ini-casino-1420/escena.txt`) dice qué 
 Visto por Lauty jugando con la b241 cerca de la estación de guardabosques Alfa (`~/fnv/medidas/partida-lauty-1224`, fotos 001, 002 y error-a): parches
 lisos de bordes rectos en el suelo, que después se fueron solos.
 
-- **Causa (leída en el código):** `setups::land_values` manda desde el bloque `+0xdc` de la propiedad las palabras `+0xc` a `+0x28` y `+0x4c` a `+0x54`. El ejecutable
-  tiene ahí `HighDetailRange` y `LODLandParams`: hasta dónde el terreno cercano tapa al lejano. La firma de las plantillas sólo miraba el puntero y `+0x6c`, así que
-  la plantilla seguía con el alcance viejo hasta que otra cosa la hacía capturar de nuevo.
-- **Arreglo:** esas once palabras van en la firma, con las de las luces. Banco: 16 de 16. **Falta verlo en la consola**, caminando varias celdas al aire libre.
+- **Causa:** el terreno lejano (pasada `0x230`) recibe en la constante de vértices `HighDetailRange` (c12, memoria `011fa2e0`) la zona que tapa el terreno cercano.
+  `geometry::vertex_entry_16` la hace con el centro de las celdas cargadas (`011f95f4`) **menos la cámara**: cambia a cada paso. La plantilla la dejaba como en la
+  captura, así que el terreno lejano se escondía donde estaba el jugador antes y asomaba donde está ahora. El nombre, el registro y la memoria se leyeron del ejecutable.
+- **Arreglo:** esa fila va con cada dibujo. En la firma de `0x230` entran además los dos valores propios del pedazo (`+0x94`, `+0x98`), que tampoco estaban.
+- Un primer intento (`4be815156`) culpaba a `setups::land_values`; no era eso y se retiró.
+- Banco: 16 de 16. **Falta verlo en la consola**, caminando varias celdas al aire libre.
 - Afecta a toda versión con `NV_NATIVE_RENDERER=1`, también b241 y b247.
