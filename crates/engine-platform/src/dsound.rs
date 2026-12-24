@@ -1452,6 +1452,19 @@ impl Voices {
 
     /// The output thread's call for one stream ([`super::sound_out::Source::render`]).
     fn render_stream(&mut self, which: Which, rate: u32, channels: u16, out: &mut [f32]) {
+        let ready = self.before_mix(which, rate, channels, out);
+        if let Ready::Mix(from) = ready {
+            self.mix(which, &mut out[from..]);
+        }
+        if !matches!(ready, Ready::Silence) {
+            if let Some(r) = &mut self.record {
+                r.write(which, out);
+            }
+        }
+    }
+
+    /// [`Voices::render_stream`] up to its mix: the stream's silence and its pace; what is left to do.
+    fn before_mix(&mut self, which: Which, rate: u32, channels: u16, out: &mut [f32]) -> Ready {
         /// The cuts the game's clock made ([`Pace`]), counted for `stderr`.
         static PACE_CUTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         // The stream's layout is the one its voices are mixed in; a stream that does not have it
@@ -1460,11 +1473,11 @@ impl Voices {
         // mezclador suma, no escribe, así que lo que no se mezcle tiene que ser cero).
         if channels != self.out(which).place.layout.channels || channels == 0 {
             out.fill(0.0);
-            return;
+            return Ready::Silence;
         }
         if self.out(which).parked {
             out.fill(0.0);
-            return;
+            return Ready::Silence;
         }
         // Una vez por corrida: qué pide el dispositivo y con qué ritmo toca cada voz (una voz a otra
         // frecuencia que la del dispositivo pasa por el convertidor de DirectSound).
@@ -1493,8 +1506,7 @@ impl Voices {
         let width = usize::from(channels);
         let quiet = self.out(which).silence.min(out.len() / width);
         self.out(which).silence -= quiet;
-        let rest = &mut out[quiet * width..];
-        let frames = (rest.len() / width) as u64;
+        let frames = (out.len() / width - quiet) as u64;
         let (mut hold, mut skip) = (false, 0u64);
         if let Some(p) = &mut self.out(which).pace {
             let game = p.game_us + p.at.elapsed().as_micros() as u64;
@@ -1542,16 +1554,31 @@ impl Voices {
                     "pace: {frames} frames of silence (the game's clock is behind)"
                 ));
             }
-        } else {
-            if let Some(p) = &mut self.out(which).pace {
-                p.mixed += frames;
-            }
-            self.mix(which, rest);
+            return Ready::Held;
         }
-        if let Some(r) = &mut self.record {
-            r.write(which, out);
+        if let Some(p) = &mut self.out(which).pace {
+            p.mixed += frames;
         }
+        Ready::Mix(quiet * width)
     }
+}
+
+/// What a stream's period needs after [`Voices::before_mix`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Ready {
+    /// Silence: the stream is not one its voices are mixed in, or it is parked.
+    Silence,
+    /// Silence: the game's clock is behind ([`Pace`]).
+    Held,
+    /// Its voices, from this sample of the period on.
+    Mix(usize),
+}
+
+/// Switch (b250): the voices' lock is given back between one voice's mix and the next ([`Stream::loose`]), unless
+/// `NVSW_SONIDO_SUELTO=0`.
+fn loose_mix() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("NVSW_SONIDO_SUELTO").is_ok_and(|v| v.trim() == "0"))
 }
 
 /// How the output follows the game's clock (`Engine::clock_now_us`, which `Sleep` moves on
@@ -1615,8 +1642,60 @@ struct Stream {
     which: Which,
 }
 
+impl Stream {
+    /// Switch (b250): [`Voices::render_stream`] with the voices' lock held for one voice at a time. In a fight the mix
+    /// took half of the output's thread and main, which changes each playing sound's volume every frame, waited out
+    /// whole periods (40 of its 195 ms, b248). A change main makes between two voices is heard from the voices still
+    /// to mix; a voice it stops is left out. Answers `false`, nothing done, for what needs the whole period under one
+    /// hold: a recording, or a layout whose first voice writes and the others add.
+    fn loose(&self, rate: u32, channels: u16, out: &mut [f32]) -> bool {
+        let which = self.which;
+        let mut order = Vec::new();
+        let from = {
+            let Ok(mut v) = self.voices.lock() else {
+                return true;
+            };
+            if v.record.is_some() || v.out(which).place.layout != Layout::STEREO {
+                return false;
+            }
+            let Ready::Mix(from) = v.before_mix(which, rate, channels, out) else {
+                return true;
+            };
+            let (split, own) = (v.split, matches!(which, Which::Own));
+            // (As in [`Voices::mix`].)
+            order.extend(v.playing.iter().copied().filter(|at| {
+                v.all
+                    .get(at)
+                    .is_some_and(|v| if split { v.stream == own } else { !own })
+            }));
+            from
+        };
+        for at in order {
+            let Ok(mut v) = self.voices.lock() else {
+                return true;
+            };
+            if v.out(which).parked {
+                break;
+            }
+            if v.playing.contains(&at) {
+                if let Some(voice) = v.all.get_mut(&at) {
+                    super::mixer::render_voice(voice, &mut out[from..]);
+                }
+            }
+        }
+        if let Ok(mut v) = self.voices.lock() {
+            let Voices { all, playing, .. } = &mut *v;
+            playing.retain(|at| all.contains_key(at));
+        }
+        true
+    }
+}
+
 impl super::sound_out::Source for Stream {
     fn render(&mut self, rate: u32, channels: u16, out: &mut [f32]) {
+        if loose_mix() && self.loose(rate, channels, out) {
+            return;
+        }
         if let Ok(mut v) = self.voices.lock() {
             v.render_stream(self.which, rate, channels, out);
         }
@@ -3981,6 +4060,11 @@ fn end_period(at: impl Fn(u64) -> u64, end: u64, now_n: u64) -> u64 {
     lo
 }
 
+/// Switch (b250): the cursors' periods are counted at once, on the console unless `NVSW_SONIDO_SUELTO=0`.
+fn at_once() -> bool {
+    cfg!(target_os = "horizon") && loose_mix()
+}
+
 /// Brings a playing non-looping buffer that reached its end to `Ended`; answers the play and
 /// write cursors in bytes.
 fn cursors(e: &mut Engine, this: Ptr) -> (u32, u32) {
@@ -4016,6 +4100,15 @@ fn cursors_at(e: &mut Engine, this: Ptr, now: u64) -> (u32, u32) {
                     .apl
                     .as_mut()
                     .expect("the second converter's frame counter");
+                // Switch (b250): counted at once ([`super::resampler::AplFrames::advance`]).
+                if at_once() && done < n {
+                    fed += counter.advance(n - done);
+                    done = n;
+                    if !looping && base + fed >= end {
+                        b.play = Play::Ended { part: 0 };
+                        return (0, 0);
+                    }
+                }
                 while done < n {
                     fed += counter.period();
                     done += 1;
@@ -7088,6 +7181,51 @@ mod tests {
         e.vcall(b, 0x8, &[]);
         let v = voices.lock().unwrap();
         assert!(v.playing.is_empty() && !v.all.contains_key(&b) && v.all.contains_key(&a));
+    }
+
+    /// b250: a period mixed one voice a hold ([`Stream::loose`]) is the one mixed under one hold, bit by bit: voices at
+    /// the device's rate and converted, one that ends, one stopped between periods.
+    #[test]
+    fn the_loose_mix_is_the_same_mix() {
+        let run = |loose: bool| {
+            let mut e = engine();
+            let ds = start_up(&mut e);
+            let voices = hear(&mut e);
+            let mut made = Vec::new();
+            for k in 0..6u32 {
+                let size = if k == 2 { 7000 } else { 44100 };
+                let (_, b) = create(&mut e, ds, 0x2e0, false, 1, size);
+                let samples: Vec<i16> = (0..size / 2).map(|i| ((i * (37 + k)) % 9000) as i16 - 4500).collect();
+                fill(&mut e, b, size, &samples);
+                e.vcall(b, 0x3c, &[(-300 * k as i32) as u32]);
+                if k % 2 == 1 {
+                    e.vcall(b, 0x44, &[11025 + 900 * k]);
+                }
+                e.vcall(b, 0x30, &[0, 0, if k == 4 { DSBPLAY_LOOPING } else { 0 }]);
+                made.push(b);
+            }
+            let stream = Stream {
+                voices: voices.clone(),
+                which: Which::Game,
+            };
+            let mut all = Vec::new();
+            for period in 0..20 {
+                if period == 5 {
+                    e.vcall(made[3], 0x48, &[]);
+                }
+                let mut out = vec![0f32; 2 * 220];
+                if loose {
+                    assert!(stream.loose(22050, 2, &mut out));
+                } else {
+                    voices.lock().unwrap().render_stream(Which::Game, 22050, 2, &mut out);
+                }
+                all.extend(out.iter().map(|x| x.to_bits()));
+            }
+            all
+        };
+        let whole = run(false);
+        assert!(whole.iter().any(|&x| x != 0));
+        assert_eq!(run(true), whole);
     }
 
     #[test]

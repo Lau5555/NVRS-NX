@@ -2976,3 +2976,15 @@ La ruta de interiores sigue aparte hasta corregir sus avisos al entrar.
 **Primeras peleas medidas (b241, con fotos, una pasada cada una; aproximadas).** Goodsprings, 4 bandidos y 4 necrófagos: 7,4 y 6,5 FPS disparando, 7,7 y 9,1
 girando, contra 22,0 y 20,6 antes de la pelea. En la primera, el hilo de render ocupa 14 ms de unos 135: **lo que pesa es la lógica en el hilo principal**, no el dibujo.
 Falta el perfil. Las dos rutas se cortaron por carteles del juego (revisar el personaje, reputación); la ruta ahora los cierra y sigue usando bandidos.
+
+**Primer perfil de una pelea (b248, 24/12, `claude-b248-perfil-combate-0257`): el sonido.** Hilo principal (6), 28.536 muestras, 195 ms por
+cuadro (el perfilador también cuesta; las peleas dieron 4,3 a 6,5 FPS): `BSAudioManager::Update` 79 ms, de ellos ~40 esperando el candado
+de las voces (`Mix::voices_locked`), que el hilo del sonido tiene tomado mientras mezcla un período entero (45 % de su tiempo), y 11 ms en
+`dsound::cursors_at`, que contaba las posiciones muestra por muestra. Dibujo del mundo 29 ms, tareas de la IA 33, scripts 9, impactos 8. La
+barra de vida (`SetInfoForRef`, la sospecha por el mod Combat Lag Fix) no aparece: no es lo que frena.
+
+**b250 (`NVSW_SONIDO_SUELTO`, encendido; `=0` lo apaga; sin medir):** la mezcla suelta el candado entre una voz y otra (mismo resultado bit a
+bit, `the_loose_mix_is_the_same_mix`) y las posiciones se cuentan de una vez (a lo sumo dos muestras de diferencia).
+
+**BSA (24/12):** `Fallout - Textures2.bsa` rearmado sin compresión (`~/fnv/medidas/bsa-1224`, 10.605 archivos iguales, 916 → 1536 MiB) para
+comparar con `serie-bsa.sh`; el original no se toca. Archivos sueltos no: son ~180.000.

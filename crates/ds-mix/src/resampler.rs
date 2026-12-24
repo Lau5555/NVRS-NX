@@ -1415,6 +1415,19 @@ impl AplFrames {
         self.t = t;
         need as u64
     }
+
+    /// Switch (b250): `n` periods at once, by their sum instead of step by step (480 steps a period: 11 ms of each of
+    /// main's frames in a fight, b248). The steps' `f32` rounding is not followed: the count may be a frame or two off
+    /// [`AplFrames::period`]'s (`many_periods_at_once_stay_with_the_steps`), far below the 10 ms the cursors move by.
+    pub fn advance(&mut self, n: u64) -> u64 {
+        if n == 0 {
+            return 0;
+        }
+        let at = f64::from(self.u) + f64::from(self.t) + (n * self.frames as u64) as f64 * f64::from(self.step);
+        let whole = at.floor();
+        (self.u, self.t) = (-1, ((at - whole) as f32).min(1.0 - f32::EPSILON));
+        (whole + 1.0).max(0.0) as u64
+    }
 }
 
 /// A buffer's converter.
@@ -1576,6 +1589,26 @@ mod tests {
                         "{frequency} then {retuned}, lanes {lanes}, period {period}"
                     );
                 }
+            }
+        }
+    }
+
+    /// b250: [`AplFrames::advance`] stays within two frames of the steps over a minute, in uneven strides.
+    #[test]
+    fn many_periods_at_once_stay_with_the_steps() {
+        for lanes in [false, true] {
+            for frequency in [8000, 11025, 22050, 22072, 32000, 44100, 47999, 48000, 96000] {
+                let mut steps = AplFrames::new(frequency, 48000, lanes);
+                let mut sums = steps;
+                let (mut a, mut b, mut done) = (0i64, 0i64, 0u64);
+                while done < 6000 {
+                    let n = 1 + done * 7 % 23;
+                    a += (0..n).map(|_| steps.period() as i64).sum::<i64>();
+                    b += sums.advance(n) as i64;
+                    done += n;
+                    assert!((a - b).abs() <= 2, "{frequency} {lanes} {done}: {a} {b}");
+                }
+                assert_eq!(sums.advance(0), 0);
             }
         }
     }
