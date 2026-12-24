@@ -2690,3 +2690,15 @@ tres que nunca presentaron un cuadro. Ninguna falla de sonido siguió de largo y
 **`_reent` compartido** (también b241, hallado en el mismo repaso; sin prueba de que cause esta traba): la tabla de `compat.rs` repartía un `_reent` por página
 de TLS de 0x1000, pero el kernel pone ocho hilos por página (regiones de 0x200). Hasta ocho hilos vivos compartían `errno` y `deviceData`, y cada hilo nuevo los
 ponía a cero. Ahora es uno por región.
+
+## b239 al aire libre (23/12, noche)
+
+`~/fnv/medidas/claude-b239-camino-2141`, ruta de celdas, norte / oeste: normal 26,87 / 26,32 y 26,33 / 26,74; `NVSW_CAMINO_FONDO=1` 26,45 / 26,56 y
+26,93 / 26,73. Igual velocidad. Cuadros de más de 100 ms: 7 y 4 contra 4 y 2; el peor 425 y 317 ms contra 305 y 318. Con las dos pasadas de cada una no
+alcanza para encenderlo por omisión.
+
+## Qué dibujos cuestan en la extracción (`escena.txt` de la b239, casino, sin seguir luces)
+
+Ajuste sobre los cinco tramos: ~5 µs por dibujo con plantilla, ~80 µs por cada uno capturado de nuevo o «de siempre». En el peor tramo, 100 de 472 dibujos se
+llevan ~8 de 10 ms. Los de siempre son casi todos «luz inestable»; las capturas, por propiedad: alfa (+28), desvanecido (+2c), distancia (+34). Los
+que tienen esqueleto van por `render_skinned` y no se cuentan acá. Orden: seguir alfa y desvanecido; luces inestables; contar los esqueletos.
