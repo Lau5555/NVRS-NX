@@ -3057,7 +3057,11 @@ el mando empeora: 220 y 223 ms contra 200 y 198. Queda `=1`. En el salón lo que
 
 **`NVSW_CARGA_RITMO=1` en `ruta-cargas` (b252, ABBA):** sin costo de FPS (18,8 contra 19,0; 21,8 contra 22,1; 17,7 contra 17,9: ruido) y tirones parecidos
 (28 contra 26 de más de 100 ms en total). **Falta lo principal, el tiempo de vaciado:** `[carga251]` va a `deko3d-stderr.txt`, que cada arranque pisa, y la medida
-no lo guardaba (ya sí). Se repite.
+no lo guardaba (ya sí). Se repitió:
+
+**Repetición con el tiempo de vaciado (`claude-b252-cargas2-1425`, ABBA, 4 pasadas completas):** los montones grandes terminan en 10,1/11,0 s contra 17,9/17,9; 7,1/7,1 contra
+13,2/13,6; 3,1/3,1 contra 9,9/10,6; 1,1/1,1 contra 4,8/4,7. FPS: noreste 18,7/18,6 contra 19,2/19,8; quieto 20,4/22,0 contra 22,6/21,9; sur 17,9/17,9 contra
+18,2/17,7. **Queda activo por omisión en b253** (`NVSW_CARGA_RITMO=0` lo apaga). La ruta corre al doble de velocidad: falta verlo a ojo caminando normal.
 
 **Pelea repetida (`claude-b252-pelea2-1334`, 6 pasadas, 3 cortadas por un menú que se abre en plena pelea: 1 y 5 con b252, 4 con b251):** b252 no se ve peor que b251
 (grupo grande disparando 3,98 contra 3,86/3,08; hormigas 7,47 contra 7,25/6,71), pero con una o dos pasadas por tramo y la pelea distinta cada vez no prueba

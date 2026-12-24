@@ -232,8 +232,9 @@ fn backlog_catch_up(e: &Engine, queued: u32) -> (bool, u32) {
 /// Switch (b250): how many 60 FPS frames the last frame took, 1 to [`MOST_PACE`]: what the loads' and the walk's
 /// milliseconds a frame are multiplied by. The row's 1 ms a frame drains a border's pile in about 60 frames: a second
 /// on a PC, three at the console's 20 FPS, by when the objects are near and appear whole instead of fading in.
-/// Measured on the console (b250, a run across borders): never 32 finishes waiting, so nothing to gain, and 1 to 3 %
-/// slower. Off (1) unless `NVSW_CARGA_RITMO=1`.
+/// Measured on the console (b252, a fast run across borders, 400 to 750 finishes waiting): the piles are done in 10.5 s
+/// instead of 17.9, 7.1 instead of 13.4 and 3.1 instead of 10.2, for 0 to 5 % fewer FPS meanwhile. On by default;
+/// `NVSW_CARGA_RITMO=0` turns it off.
 pub static PLAY_PACE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
 /// (With the row's 1 ms: below the game's own 5 ms a frame.)
 pub const MOST_PACE: u32 = 3;
@@ -254,7 +255,7 @@ fn play_pace(queued: u32, pending: u32) -> u32 {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     static LAST: std::sync::Mutex<(Option<Instant>, Option<(Instant, u32, u32, u32)>)> =
         std::sync::Mutex::new((None, None));
-    let on = *ON.get_or_init(|| std::env::var("NVSW_CARGA_RITMO").is_ok_and(|v| v.trim() == "1"));
+    let on = *ON.get_or_init(|| std::env::var("NVSW_CARGA_RITMO").map_or(true, |v| v.trim() != "0"));
     let now = Instant::now();
     let mut last = LAST
         .lock()
