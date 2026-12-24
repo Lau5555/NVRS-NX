@@ -774,6 +774,64 @@ impl Voice {
     }
 }
 
+/// Switch (b253): a converter's input, the frames from `from` on of a voice of `frames` frames, by
+/// channel into `block` (zeros, which is what is read past the end of a voice that does not loop).
+/// Read in runs up to the voice's end or the feed's last decoded frame, instead of dividing and
+/// looking up each sample: in a fight that was a fifth of the mix.
+#[allow(clippy::too_many_arguments)]
+fn read_frames(
+    data: &mut Pcm,
+    feed: &Option<std::sync::Arc<Feed>>,
+    fed: &mut std::ops::Range<usize>,
+    bits: u16,
+    frames: usize,
+    looping: bool,
+    from: u64,
+    block: &mut [Vec<f32>],
+) {
+    let channels = block.len();
+    let need = block.first().map_or(0, Vec::len);
+    let mut i = 0;
+    while i < need {
+        let at = from.wrapping_add(i as u64);
+        let at = if looping {
+            (at % frames as u64) as usize
+        } else if at < frames as u64 {
+            at as usize
+        } else {
+            i += 1;
+            continue;
+        };
+        let mut n = (need - i).min(frames - at);
+        if feed.is_some() {
+            take_fed(feed, fed, data, at);
+            // A frame the feed could not give is asked for again at the next one.
+            n = n.min(if fed.contains(&at) { fed.end - at } else { 1 });
+        }
+        let bytes: &[u8] = data;
+        for (c, b) in block.iter_mut().enumerate() {
+            let b = &mut b[i..i + n];
+            if bits == 16 {
+                let run = &bytes[2 * at * channels..2 * (at + n) * channels];
+                if channels == 1 {
+                    for (x, s) in b.iter_mut().zip(run.chunks_exact(2)) {
+                        *x = f32::from(i16::from_le_bytes([s[0], s[1]])) / 32768.0;
+                    }
+                } else {
+                    for (x, s) in b.iter_mut().zip(run.chunks_exact(2 * channels)) {
+                        *x = sample(s, 16, c);
+                    }
+                }
+            } else {
+                for (j, x) in b.iter_mut().enumerate() {
+                    *x = sample(bytes, bits, (at + j) * channels + c);
+                }
+            }
+        }
+        i += n;
+    }
+}
+
 fn render_converted(
     v: &mut Voice,
     out: &mut [f32],
@@ -787,7 +845,8 @@ fn render_converted(
         return;
     };
     let mut ended = false;
-    for (i, frame) in out.chunks_mut(width).enumerate() {
+    let mut places = out.chunks_mut(width).enumerate();
+    while places.len() > 0 {
         if c.held.is_empty() {
             if c.ending || frames == 0 || period == 0 {
                 ended = true;
@@ -812,19 +871,9 @@ fn render_converted(
             }
             let (bits, origin, base) = (v.bits, c.origin, c.base);
             let (data, feed, fed) = (&mut v.data, &v.feed, &mut v.fed);
-            let mut input = |k: u64, f: &mut [f32]| {
-                let at = (origin as u64).wrapping_add(base).wrapping_add(k);
-                let at = if looping {
-                    Some((at % frames as u64) as usize)
-                } else {
-                    (at < frames as u64).then_some(at as usize)
-                };
-                if let (Some(at), true) = (at, feed.is_some()) {
-                    take_fed(feed, fed, data, at);
-                }
-                for (ch, x) in f.iter_mut().enumerate() {
-                    *x = at.map_or(0.0, |at| sample(data, bits, at * channels + ch));
-                }
+            let mut input = |k: u64, block: &mut [Vec<f32>]| {
+                let from = (origin as u64).wrapping_add(base).wrapping_add(k);
+                read_frames(data, feed, fed, bits, frames, looping, from, block);
             };
             let mut got = std::mem::take(&mut c.got);
             got.resize_with(channels, Vec::new);
@@ -832,11 +881,10 @@ fn render_converted(
                 g.clear();
             }
             c.converter.period(period, &mut input, &mut got);
-            for j in 0..period {
-                let l = got[0][j];
-                c.held
-                    .push_back((l, if channels == 2 { got[1][j] } else { l }));
-            }
+            let left = &got[0][..period];
+            let right = if channels == 2 { &got[1][..period] } else { left };
+            c.held
+                .extend(left.iter().copied().zip(right.iter().copied()));
             c.got = got;
             let fed = c.base.wrapping_add(c.converter.fed());
             let next = (origin as u64).wrapping_add(fed);
@@ -851,9 +899,13 @@ fn render_converted(
         }
         // The frame's place in its period; frames an earlier device's longer period left (a
         // voice connected again at a lower rate, [`Voice::reconnect`]) count from 0.
-        let k = period.saturating_sub(c.held.len());
-        let (l, r) = c.held.pop_front().expect("a converted frame");
-        put(frame, l, r, i, Some(k));
+        // Switch (b253): all the frames held, or as many as there is room for, in one go.
+        let held = c.held.len();
+        let n = held.min(places.len());
+        let given = c.held.drain(..n).enumerate();
+        for ((i, frame), (j, (l, r))) in places.by_ref().take(n).zip(given) {
+            put(frame, l, r, i, Some(period.saturating_sub(held - j)));
+        }
     }
     if ended || (c.ending && c.held.is_empty()) {
         v.position = None;

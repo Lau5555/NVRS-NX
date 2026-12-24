@@ -3046,3 +3046,13 @@ escribió nada en las celdas: nunca hubo 8 cargas en curso ni por terminar, así
 
 **`NVSW_STICK_FRESCO=1` con el ritmo de la b251 (salón, ABBA):** 198 y 200 ms contra 220 y 231, peor 214 contra 264, mismos FPS (18,0 y 22,2): prendido
 por defecto en la b252 (`=0` lo apaga). Con el ritmo queda como la b249 sin él y con los cuadros parejos.
+
+### b253 (24/12, sin compilar para la consola): el mezclador de sonido por tramos
+
+- Perfil de pelea de la b250: `bs_audio_manager_update` 39 ms de 227 por cuadro en el principal, 15 de ellos
+  esperando el candado de las voces; el hilo del sonido gasta ~100 ms por cuadro mezclando.
+- El mezclador lee la entrada por tramos (antes: una división y una consulta por muestra), entrega los cuadros
+  convertidos de una vez y hace el núcleo de cuatro carriles con NEON y sin salto.
+- Igual bit a bit que antes en 72 000 tramos con voces al azar (PC; la variante NEON sólo se revisó en el
+  ensamblador) y 63 pruebas del módulo. En la PC, 1,5 a 1,9 veces más rápido. **Falta medir en la consola.**
+- Presa (cow 18 10): las fotos de PC no miran hacia ella; las paredes estiradas siguen sin comparar.

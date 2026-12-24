@@ -661,20 +661,17 @@ impl Block<'_> {
 struct Scratch {
     /// The period's input frames, a `Vec` per channel.
     block: Vec<Vec<f32>>,
-    /// One input frame, all its channels.
-    frame: Vec<f32>,
     /// The first converter's frames and coefficients of one output frame ([`Dmo::convert`]).
     xs: Vec<f32>,
     cs: Vec<f32>,
 }
 
 impl Scratch {
-    /// The period's input: `need` frames from frame `from` on, each read with `input` into a
-    /// frame of `channels` zeros at first (as a new one), kept by channel in `block` (`need`
-    /// long each).
+    /// The period's input: `need` frames from frame `from` on, kept by channel in `block` (`need`
+    /// long each, zeros at first). Switch (b253): `input` is asked for all of them at once.
     fn gather(
         &mut self,
-        input: &mut dyn FnMut(u64, &mut [f32]),
+        input: &mut dyn FnMut(u64, &mut [Vec<f32>]),
         from: u64,
         need: usize,
         channels: usize,
@@ -684,14 +681,7 @@ impl Scratch {
             b.clear();
             b.resize(need, 0.0);
         }
-        self.frame.clear();
-        self.frame.resize(channels, 0.0);
-        for i in 0..need {
-            input(from + i as u64, &mut self.frame);
-            for c in 0..channels {
-                self.block[c][i] = self.frame[c];
-            }
-        }
+        input(from, &mut self.block);
     }
 }
 
@@ -903,7 +893,7 @@ impl Dmo {
     pub fn period(
         &mut self,
         frames: usize,
-        input: &mut dyn FnMut(u64, &mut [f32]),
+        input: &mut dyn FnMut(u64, &mut [Vec<f32>]),
         out: &mut [Vec<f32>],
     ) {
         let need = self.need(frames as i64) as usize;
@@ -1159,6 +1149,78 @@ fn design_off(rin: f32, rout: f32) -> Design {
     }
 }
 
+/// Four `f32` lanes, each operation on the four apart (never joined into one rounding): the
+/// console's registers on aarch64, where the compiler left the plain arrays one lane at a time.
+#[cfg(target_arch = "aarch64")]
+#[derive(Clone, Copy)]
+struct Lanes(core::arch::aarch64::float32x4_t);
+
+#[cfg(target_arch = "aarch64")]
+impl Lanes {
+    #[inline(always)]
+    fn new(x: [f32; 4]) -> Lanes {
+        // SAFETY: both are sixteen bytes, and every bit pattern is an `f32`.
+        Lanes(unsafe { core::mem::transmute::<[f32; 4], core::arch::aarch64::float32x4_t>(x) })
+    }
+    #[inline(always)]
+    fn get(self) -> [f32; 4] {
+        // SAFETY: as in `new`.
+        unsafe { core::mem::transmute::<core::arch::aarch64::float32x4_t, [f32; 4]>(self.0) }
+    }
+    #[inline(always)]
+    fn first(self) -> f32 {
+        // SAFETY: every aarch64 this is built for has NEON.
+        unsafe { core::arch::aarch64::vgetq_lane_f32::<0>(self.0) }
+    }
+    #[inline(always)]
+    fn plus(self, o: Lanes) -> Lanes {
+        // SAFETY: as in `first`.
+        Lanes(unsafe { core::arch::aarch64::vaddq_f32(self.0, o.0) })
+    }
+    #[inline(always)]
+    fn minus(self, o: Lanes) -> Lanes {
+        // SAFETY: as in `first`.
+        Lanes(unsafe { core::arch::aarch64::vsubq_f32(self.0, o.0) })
+    }
+    #[inline(always)]
+    fn times(self, o: Lanes) -> Lanes {
+        // SAFETY: as in `first`.
+        Lanes(unsafe { core::arch::aarch64::vmulq_f32(self.0, o.0) })
+    }
+}
+
+#[cfg(not(target_arch = "aarch64"))]
+#[derive(Clone, Copy)]
+struct Lanes([f32; 4]);
+
+#[cfg(not(target_arch = "aarch64"))]
+impl Lanes {
+    #[inline(always)]
+    fn new(x: [f32; 4]) -> Lanes {
+        Lanes(x)
+    }
+    #[inline(always)]
+    fn get(self) -> [f32; 4] {
+        self.0
+    }
+    #[inline(always)]
+    fn first(self) -> f32 {
+        self.0[0]
+    }
+    #[inline(always)]
+    fn plus(self, o: Lanes) -> Lanes {
+        Lanes(std::array::from_fn(|i| self.0[i] + o.0[i]))
+    }
+    #[inline(always)]
+    fn minus(self, o: Lanes) -> Lanes {
+        Lanes(std::array::from_fn(|i| self.0[i] - o.0[i]))
+    }
+    #[inline(always)]
+    fn times(self, o: Lanes) -> Lanes {
+        Lanes(std::array::from_fn(|i| self.0[i] * o.0[i]))
+    }
+}
+
 /// `dsound.dll`'s own converter (the "APL" source-rate APO, class at `10002d30`): 4-point
 /// Lagrange interpolation between the two middle frames at the fraction `t`.
 #[derive(Debug, Clone)]
@@ -1234,7 +1296,7 @@ impl Apl {
     pub fn period(
         &mut self,
         frames: usize,
-        input: &mut dyn FnMut(u64, &mut [f32]),
+        input: &mut dyn FnMut(u64, &mut [Vec<f32>]),
         out: &mut [Vec<f32>],
     ) {
         // `CalcInputFrames` (`100636a0`).
@@ -1288,10 +1350,19 @@ impl Apl {
                 block.get(k as usize).copied().unwrap_or(0.0)
             }
         };
+        // Switch (b253): the frame's four inputs, taken together where all are in the block.
+        let four = |k: i32| -> [f32; 4] {
+            match usize::try_from(k).ok().and_then(|k| block.get(k..k + 4)) {
+                Some(x) => [x[0], x[1], x[2], x[3]],
+                None => [at(k), at(k + 1), at(k + 2), at(k + 3)],
+            }
+        };
+        out.reserve(frames);
         let (mut u, mut t) = (self.u, self.t);
         let mut done = 0;
         while (u < 3 || !self.lanes) && done < frames {
-            out.push(lagrange(at(u - 3), at(u - 2), at(u - 1), at(u), t));
+            let [a, b, c, d] = four(u - 3);
+            out.push(lagrange(a, b, c, d, t));
             done += 1;
             u += whole;
             t += part;
@@ -1306,34 +1377,30 @@ impl Apl {
         // The four lanes hold the three factors of each frame's weight (`100210a7`).
         let (t2, t1) = (t - 2.0, t - 1.0);
         let tb = t * LB;
-        let mut fa = [t2 * LA, t2 * LB, t2 * LC, t1 * LD];
-        let mut fb = [t1 * LA, t1 * LB, t * LC, t * LD];
-        let mut fc = [t * LA, tb + LB, LC - tb, t * LD + LD];
+        let fa = [t2 * LA, t2 * LB, t2 * LC, t1 * LD];
+        let fb = [t1 * LA, t1 * LB, t * LC, t * LD];
+        let fc = [t * LA, tb + LB, LC - tb, t * LD + LD];
         let fd = [part * LA, part * LB, part * LC, part * LD];
-        let fe = [LA, LB, LC, LD];
+        // Switch (b253): the lanes are the console's (`Lanes`), and whether a frame steps is a
+        // choice between two numbers to take away, not a jump: `x - 0.0` is `x`, bit for bit.
+        let (mut fa, mut fb, mut fc) = (Lanes::new(fa), Lanes::new(fb), Lanes::new(fc));
+        let (fd, fe) = (Lanes::new(fd), [LA, LB, LC, LD]);
+        let steps = [Lanes::new([0.0; 4]), Lanes::new(fe)];
         let mut e = u - 3;
         while done < frames {
-            let mut p = [0f32; 4];
-            for i in 0..4 {
-                p[i] = ((fa[i] * fc[i]) * fb[i]) * at(e + i as i32);
-                fa[i] += fd[i];
-                fc[i] += fd[i];
-                fb[i] += fd[i];
-            }
-            let v = ((p[2] + p[0]) + p[1]) + p[3];
-            if fc[0] <= fe[0] {
-                e += 1;
-                for i in 0..4 {
-                    fc[i] -= fe[i];
-                    fb[i] -= fe[i];
-                    fa[i] -= fe[i];
-                }
-            }
-            e += whole;
-            out.push(v);
+            let x = Lanes::new(four(e));
+            let p = fa.times(fc).times(fb).times(x).get();
+            out.push(((p[2] + p[0]) + p[1]) + p[3]);
+            let next = fc.plus(fd);
+            let over = next.first() <= LA;
+            let step = steps[usize::from(over)];
+            fc = next.minus(step);
+            fb = fb.plus(fd).minus(step);
+            fa = fa.plus(fd).minus(step);
+            e += whole + i32::from(over);
             done += 1;
         }
-        (e + 3, fc[0] * LA_INVERSE)
+        (e + 3, fc.first() * LA_INVERSE)
     }
 }
 
@@ -1449,7 +1516,7 @@ impl Converter {
     pub fn period(
         &mut self,
         frames: usize,
-        input: &mut dyn FnMut(u64, &mut [f32]),
+        input: &mut dyn FnMut(u64, &mut [Vec<f32>]),
         out: &mut [Vec<f32>],
     ) {
         match self {
@@ -1521,12 +1588,19 @@ mod tests {
             .collect()
     }
 
+    /// The frames from `k` on of `x`, zeros after its end.
+    fn hand(x: &[f32], k: u64, block: &mut [Vec<f32>]) {
+        for (i, f) in block[0].iter_mut().enumerate() {
+            *f = x.get(k as usize + i).copied().unwrap_or(0.0);
+        }
+    }
+
     fn run(mut c: Converter, x: &[f32], periods: usize) -> Vec<f32> {
         let mut out = vec![Vec::new()];
         for _ in 0..periods {
             c.period(
                 480,
-                &mut |k, f| f[0] = x.get(k as usize).copied().unwrap_or(0.0),
+                &mut |k, f| hand(&x, k, f),
                 &mut out,
             );
         }
@@ -1580,7 +1654,7 @@ mod tests {
                     let before = apl.fed();
                     apl.period(
                         480,
-                        &mut |k, f| f[0] = x.get(k as usize).copied().unwrap_or(0.0),
+                        &mut |k, f| hand(&x, k, f),
                         &mut out,
                     );
                     assert_eq!(
@@ -1800,7 +1874,7 @@ mod tests {
         let mut out = vec![Vec::new()];
         let mut fed = Vec::new();
         for _ in 0..3 {
-            c.period(480, &mut |k, f| f[0] = x[k as usize], &mut out);
+            c.period(480, &mut |k, f| hand(&x, k, f), &mut out);
             fed.push(c.fed());
         }
         // `GetRequiredInputFrames(480)` from the DLL: 474, 441, 441.
