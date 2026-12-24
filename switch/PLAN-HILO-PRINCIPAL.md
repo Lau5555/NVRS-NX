@@ -3043,3 +3043,6 @@ línea: `Mem::u32x4`, `f32x4` y sus escrituras (dos accesos de ocho bytes, en l�
 93 a 61 ms, con los mismos FPS (18,0). Girando 21,8 contra 22,8 FPS (7 % más dibujos); celdas igual al norte y -2,4 % al oeste. Los tirones de las celdas siguen.
 El retraso del mando no baja: 225 y 224 ms contra 197 y 211. `NVSW_RITMO_GPU=propio` (b252) espera el propio cuadro, a medir. `[carga251]` no
 escribió nada en las celdas: nunca hubo 8 cargas en curso ni por terminar, así que las lecturas tampoco explican el pop-in.
+
+**`NVSW_STICK_FRESCO=1` con el ritmo de la b251 (salón, ABBA):** 198 y 200 ms contra 220 y 231, peor 214 contra 264, mismos FPS (18,0 y 22,2): prendido
+por defecto en la b252 (`=0` lo apaga). Con el ritmo queda como la b249 sin él y con los cuadros parejos.

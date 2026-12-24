@@ -2109,8 +2109,9 @@ fn main() {
     if heap::release_reserve() {
         log("[nvhost] bloque 64: reserva de emergencia devuelta al heap (64 MiB) antes del primer frame");
     }
-    // b201: `NVSW_STICK_FRESCO=1` le da al jugador los sticks de ahora y no los del cuadro anterior.
-    let stick_fresco = std::env::var("NVSW_STICK_FRESCO").is_ok_and(|v| v.trim() == "1");
+    // b201: le da al jugador los sticks de ahora y no los del cuadro anterior. Prendido desde la b252 (`NVSW_STICK_FRESCO=0`
+    // lo apaga): en el salón, 198 y 200 ms del stick a la pantalla contra 220 y 231, con los mismos FPS.
+    let stick_fresco = !std::env::var("NVSW_STICK_FRESCO").is_ok_and(|v| v.trim() == "0");
     log(&format!("[stick201] modo efectivo {}", if stick_fresco { "On" } else { "Off" }));
     // Los frames de `main`. Sin entrada por ahora: el juego avanza con teclas y mouse en cero.
     let mut frames: u64 = 0;
