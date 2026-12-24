@@ -2904,3 +2904,14 @@ El relevamiento de la b229 (`claude-b229-ini-casino-1420/escena.txt`) dice qué 
   (+9,6 % con otra cantidad de dibujos, -0,2 % y -1,4 %). Queda apagado.
 - **Visibilidad** (`NV_PAR_RENDER=1`, 2 hilos; `claude-b242-visibilidad-0029`): caminando 2,13 y 2,71 FPS contra 20,69 de la única pasada de base. Queda apagado.
   Descarta que el giro de las esperas explicara el 1 FPS de la b207: la b242 lo sacó y sigue unas 8 a 10 veces más lento. Causa sin encontrar.
+
+### El terreno lejano asoma sobre el cercano · b248 · Claude · 24/12
+
+Visto por Lauty jugando con la b241 cerca de la estación de guardabosques Alfa (`~/fnv/medidas/partida-lauty-1224`, fotos 001, 002 y error-a): parches
+lisos de bordes rectos en el suelo, que después se fueron solos.
+
+- **Causa (leída en el código):** `setups::land_values` manda desde el bloque `+0xdc` de la propiedad las palabras `+0xc` a `+0x28` y `+0x4c` a `+0x54`. El ejecutable
+  tiene ahí `HighDetailRange` y `LODLandParams`: hasta dónde el terreno cercano tapa al lejano. La firma de las plantillas sólo miraba el puntero y `+0x6c`, así que
+  la plantilla seguía con el alcance viejo hasta que otra cosa la hacía capturar de nuevo.
+- **Arreglo:** esas once palabras van en la firma, con las de las luces. Banco: 16 de 16. **Falta verlo en la consola**, caminando varias celdas al aire libre.
+- Afecta a toda versión con `NV_NATIVE_RENDERER=1`, también b241 y b247.

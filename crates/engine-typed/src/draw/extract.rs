@@ -1738,7 +1738,9 @@ where
             lights_alone = light_sig;
             let light_sig =
                 hash_darkness_and_material(e, light_sig, state, shader_prop, globals.hdr_on);
-            (light_sig ^ lighting30_sig, colour_sig, place_sig, sun_info)
+            // (With the lights', so that a value that changes all the time sends the draw the plain way.)
+            let light_sig = land_signature(e, light_sig ^ lighting30_sig, shader_prop);
+            (light_sig, colour_sig, place_sig, sun_info)
         };
         // Switch (b246): a faded point light's colour goes with the draw; a directional one's doesn't.
         let (light_sig, colour_sig) = if !fades_lights {
@@ -2559,6 +2561,25 @@ fn check_vtable_pair(e: &Engine, geometry: Ptr<NiGeometry>, shader: u32) -> bool
         && crate::slot_target(e, shader, SLOT_GEOMETRY_B) == SHADOW_LIGHT_GEOM_B
         && crate::slot_target(e, shader, SLOT_GEOMETRY_DONE) == SHADOW_LIGHT_GEOM_DONE
         && crate::slot_target(e, shader, SLOT_DRAW) == STANDARD_PREPARE_STREAMS
+}
+
+/// Switch (b248): what `setups::land_values` sends from a property's land block (+0xdc): the range where the near land
+/// covers a piece of the distant one, which moves with the player, and the piece's own values. A template that kept
+/// the old range showed the distant land through the near one.
+fn land_signature(e: &Engine, mut h: u64, property: u32) -> u64 {
+    if property == 0 {
+        return h;
+    }
+    let block = e.global::<u32>(property.wrapping_add(PROP_TEX_EFFECT_OFF));
+    if block == 0 {
+        return h;
+    }
+    for at in [
+        0xc, 0x10, 0x14, 0x18, 0x1c, 0x20, 0x24, 0x28, 0x4c, 0x50, 0x54,
+    ] {
+        h = mix(h, e.global::<u32>(block.wrapping_add(at)));
+    }
+    h
 }
 
 /// Fast-path texture hash reusing an already-validated `Mem::span(shader_prop)`.
@@ -3470,6 +3491,22 @@ mod extract_tests {
         e.mem
             .set_u32(s_vt + SLOT_BEGIN_PASS, SHADOW_LIGHT_BEGIN_PASS + 0x10);
         assert!(!check_vtable_pair(&e, Ptr::new(geom), shader));
+    }
+
+    #[test]
+    fn a_distant_land_follows_where_the_near_one_covers_it() {
+        let mut e = Engine::new();
+        let property = e.mem.alloc(0x100);
+        let block = e.mem.alloc(0x80);
+        assert_eq!(land_signature(&e, 5, property), 5);
+        e.mem.set_u32(property + PROP_TEX_EFFECT_OFF, block);
+        let first = land_signature(&e, 5, property);
+        assert_eq!(land_signature(&e, 5, property), first);
+        for at in [0xc, 0x28, 0x4c, 0x54] {
+            let before = land_signature(&e, 5, property);
+            e.mem.set_f32(block + at, 4096.0);
+            assert_ne!(land_signature(&e, 5, property), before);
+        }
     }
 
     /// The two lights of a pass 0x181: their number in c20, then each one's colour and place.
