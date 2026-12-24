@@ -237,7 +237,7 @@ pub const PREROLL: usize = 32;
 /// samples).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chain {
-    pub source: Vec<u8>,
+    pub source: crate::mixer::Pcm,
     pub fx: Distortion,
     pub channels: u16,
     pub bits: u16,
@@ -246,9 +246,14 @@ pub struct Chain {
 }
 
 impl Chain {
-    pub fn new(source: Vec<u8>, fx: Distortion, channels: u16, bits: u16) -> Chain {
+    pub fn new(
+        source: impl Into<crate::mixer::Pcm>,
+        fx: Distortion,
+        channels: u16,
+        bits: u16,
+    ) -> Chain {
         Chain {
-            source,
+            source: source.into(),
             fx,
             channels,
             bits,

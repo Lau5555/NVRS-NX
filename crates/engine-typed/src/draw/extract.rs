@@ -277,8 +277,11 @@ struct CachedDraw {
     skin: Option<SkinRegisters>,
     /// Switch (b244): where the property's alpha went, so that a change of it goes with the draw.
     alpha_row: AlphaRow,
-    /// Switch (b248): the vertex register of `HighDetailRange`, which every step of the camera changes.
+    /// Switch (b248): the vertex register of `HighDetailRange`, which changes with the loaded cells.
     range_reg: u16,
+    /// Switch (b249): the camera of the capture. The shader compares that range with the piece's place, two rows
+    /// (`ObjToCubeSpace`) the template keeps as captured: the range has to be from the same camera, not today's.
+    range_camera: [f32; 2],
     model_data: u32,
     buffer_data: u32,
     shader_prop: u32,
@@ -342,7 +345,7 @@ struct SkinCapture {
 }
 
 /// The distant land's `HighDetailRange` now, as `geometry::vertex_entry_16` makes it: `source` the loaded cells'
-/// centre and half size, `camera` the origin the draws are taken from.
+/// centre and half size, `camera` the origin the piece's place was sent from (its template's capture).
 fn detail_range(source: [f32; 4], camera: [f32; 2], margin: f64) -> [f32; 4] {
     #[allow(clippy::cast_possible_truncation)]
     let less = |v: f32| (f64::from(v) - margin) as f32;
@@ -1889,9 +1892,8 @@ where
                     let source = std::array::from_fn(|k| {
                         e.global::<f32>(DETAIL_SOURCE + 4 * u32::try_from(k).unwrap_or(0))
                     });
-                    let camera = [CAMERA_ORIGIN, CAMERA_ORIGIN + 4]
-                        .map(|at| super::capture::own_at::<f32>(e, at));
-                    let row = detail_range(source, camera, e.global::<f64>(DETAIL_MARGIN));
+                    let margin = e.global::<f64>(DETAIL_MARGIN);
+                    let row = detail_range(source, c.range_camera, margin);
                     moved
                         .get_or_insert_with(Vec::new)
                         .push((c.range_reg | VERTEX_REGISTER, row));
@@ -2458,6 +2460,8 @@ where
                 skin: skin_registers,
                 alpha_row,
                 range_reg: STATE.with(|s| s.borrow().captured_range),
+                range_camera: [CAMERA_ORIGIN, CAMERA_ORIGIN + 4]
+                    .map(|at| super::capture::own_at::<f32>(e, at)),
                 model_data: data_addr,
                 buffer_data: buffer,
                 shader_prop,
@@ -3516,14 +3520,34 @@ mod extract_tests {
         assert!(!check_vtable_pair(&e, Ptr::new(geom), shader));
     }
 
-    /// Two steps of the camera: the range the distant land hides in stays on the same ground.
+    /// The test of the distant land's vertex shader (`SLS2002`), a point of the land in a template captured from
+    /// `sent`: is it hidden? Its place keeps the capture's camera.
+    fn hidden(point: [f32; 2], sent: [f32; 2], row: [f32; 4]) -> bool {
+        (0..2).all(|k| (point[k] - sent[k] - row[k]).abs() < row[k + 2])
+    }
+
+    /// The player walks and new cells load: the land under the loaded ones hides, and only that one.
     #[test]
     fn the_distant_land_hides_under_the_near_one() {
-        let cells = [4096.0, -8192.0, 6144.0, 6144.0];
-        let near = detail_range(cells, [4000.0, -8000.0], 15.0);
-        assert_eq!(near, [96.0, -192.0, 6129.0, 6129.0]);
-        let far = detail_range(cells, [5000.0, -8000.0], 15.0);
-        assert_eq!(far[0] + 5000.0, near[0] + 4000.0);
+        let sent = [4000.0, -8000.0];
+        for cells in [
+            [4096.0, -8192.0, 6144.0, 6144.0],
+            [20480.0, -8192.0, 6144.0, 6144.0],
+        ] {
+            let row = detail_range(cells, sent, 15.0);
+            for (x, inside) in [
+                (0.0, true),
+                (6100.0, true),
+                (-6100.0, true),
+                (6200.0, false),
+            ] {
+                assert_eq!(hidden([cells[0] + x, cells[1]], sent, row), inside);
+            }
+        }
+        // (b248: from the camera of a later frame the ground at the player's feet came out.)
+        let cells = [20480.0, -8192.0, 6144.0, 6144.0];
+        let later = detail_range(cells, [20000.0, -8000.0], 15.0);
+        assert!(!hidden([20000.0, -8000.0], sent, later));
     }
 
     /// The two lights of a pass 0x181: their number in c20, then each one's colour and place.

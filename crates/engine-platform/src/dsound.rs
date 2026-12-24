@@ -1013,7 +1013,7 @@ pub struct Sound {
     samples_in: Option<Samples>,
     /// The samples of each secondary buffer kept outside engine memory, by buffer (empty while
     /// every byte is 0, as a new buffer's are).
-    samples: BTreeMap<u32, Vec<u8>>,
+    samples: BTreeMap<u32, std::sync::Arc<Vec<u8>>>,
     /// `same-layout`: the buffers found written through an old lock's address after their
     /// unlock (each named once).
     written_after_unlock: BTreeSet<u32>,
@@ -2209,24 +2209,36 @@ fn unheard(e: &mut Engine, example: &str) {
 /// The samples of the buffer `b` at `at` as they are now: the window's while it is locked, else
 /// where it keeps them ([`Samples`]: engine memory with the old store, the kept bytes otherwise,
 /// all zero until its first unlock).
-fn buffer_samples(e: &Engine, at: u32, b: &Buffer) -> Vec<u8> {
+fn buffer_samples(e: &Engine, at: u32, b: &Buffer) -> super::mixer::Pcm {
     let s = &state_ref!(e).sound;
     if b.window != 0 {
-        return e.mem.bytes(b.window, b.bytes);
+        return e.mem.bytes(b.window, b.bytes).into();
     }
     if s.samples_in == Some(Samples::Guest) {
-        return e.mem.bytes(b.data, b.bytes);
+        return e.mem.bytes(b.data, b.bytes).into();
     }
     // A buffer with none kept (a new one) gets a zeroed block from the allocator, whose pages cost nothing until read
     // (its first Unlock replaces it whole).
     match s.samples.get(&at) {
-        Some(kept) => {
-            let mut kept = kept.clone();
-            kept.resize(b.bytes as usize, 0);
-            kept
-        }
-        None => vec![0; b.bytes as usize],
+        // (Switch b249: the kept bytes themselves, not a copy: they are always the buffer's size.)
+        Some(kept) => kept.clone().into(),
+        None => zeroed(b.bytes).unwrap_or_default().into(),
     }
+}
+
+/// Switch (b249): `bytes` zeroed bytes, or none when no such block is free: a sound that isn't heard, where `vec!`
+/// ends the process (b241, a 9.5 MB sound after 24 minutes of play).
+fn zeroed(bytes: u32) -> Option<Vec<u8>> {
+    let mut v = Vec::new();
+    if v.try_reserve_exact(bytes as usize).is_err() {
+        static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        if SAID.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 20 {
+            eprintln!("sound: no block of {bytes} bytes is free: a sound is not heard");
+        }
+        return None;
+    }
+    v.resize(bytes as usize, 0);
+    Some(v)
 }
 
 /// A buffer's voice: its samples as they are now ([`buffer_samples`]), its settings, not playing.
@@ -2250,7 +2262,7 @@ fn voice_of(e: &Engine, at: u32, b: &Buffer) -> Voice {
 /// format's rate (the rate `dsound.dll` gives the effect, whatever the frequency) with the
 /// buffer's parameters and the player's edge table (`super::dsfx::edge_table`). Without that
 /// table the distortion is not provided.
-fn fx_chain(b: &Buffer, source: Vec<u8>) -> super::dsfx::Chain {
+fn fx_chain(b: &Buffer, source: super::mixer::Pcm) -> super::dsfx::Chain {
     let c = super::dsfx::Coefficients::new(b.rate(), b.fx_params, edge_table());
     super::dsfx::Chain::new(
         source,
@@ -4167,9 +4179,30 @@ fn open_window(e: &mut Engine, at: u32, b: &Buffer) -> u32 {
 /// game's memory, and the window is given back (with the proof setting the block stays, as the
 /// buffer's own).
 fn close_window(e: &mut Engine, at: u32, window: u32, bytes: u32) {
-    let kept = state!(e).sound.samples.entry(at).or_default();
-    kept.resize(bytes as usize, 0);
-    e.mem.read(window, kept);
+    // (Read before the old ones go: with no block free the sound is dropped, never an older one kept.)
+    let fresh = fresh_samples(e, window, bytes);
+    keep_samples(e, at, fresh);
+    release_window(e, at, window);
+}
+
+/// Switch (b249): the `bytes` at `from` in the game's memory, held once for the buffer and its voice.
+fn fresh_samples(e: &Engine, from: u32, bytes: u32) -> Option<std::sync::Arc<Vec<u8>>> {
+    let mut v = zeroed(bytes)?;
+    e.mem.read(from, &mut v);
+    Some(std::sync::Arc::new(v))
+}
+
+/// The buffer at `at` keeps `fresh`, or nothing (all zero) when they found no memory.
+fn keep_samples(e: &mut Engine, at: u32, fresh: Option<std::sync::Arc<Vec<u8>>>) {
+    let samples = &mut state!(e).sound.samples;
+    match fresh {
+        Some(fresh) => samples.insert(at, fresh),
+        None => samples.remove(&at),
+    };
+}
+
+/// The window of the buffer at `at` closed and given back.
+fn release_window(e: &mut Engine, at: u32, window: u32) {
     let b = buffer_at(e, at);
     b.window = 0;
     let own = b.data;
@@ -4213,31 +4246,39 @@ fn unlock(e: &mut Engine, this: Ptr, _p1: u32, _n1: u32, _p2: u32, _n2: u32) -> 
     if state!(e).sound.mix.is_some() {
         tick(e);
     }
-    if state!(e).sound.mix.is_some() && !unchanged {
+    let mut fresh = None;
+    let heard = state!(e).sound.mix.is_some() && !unchanged;
+    if heard {
         // The samples are copied out of the game's memory before the voices' lock is taken, and only swapped in under
         // it (the old copy let go after): the output's thread holds that lock for each period's mix, so neither waits
         // for the other's whole-buffer work.
-        let fresh = e.mem.bytes(data, bytes);
+        // (b249: read once: the buffer keeps the same bytes below.)
+        fresh = fresh_samples(e, data, bytes);
+        let played: super::mixer::Pcm = fresh.clone().map(Into::into).unwrap_or_default();
         let old = state!(e).sound.mix.as_ref().and_then(|m| {
             let mut voices = m.voices_locked();
             let voice = voices.all.get_mut(&this.addr())?;
             // With the distortion the samples are the effect's input; the voice plays its processed copy.
             let to = match voice.fx.as_mut() {
-                Some(fx) => &mut fx.source,
+                Some(fx) => {
+                    // (A voice made with no memory free has no room for the processed copy.)
+                    if voice.data.len() != played.len() {
+                        voice.data = played.clone();
+                    }
+                    &mut fx.source
+                }
                 None => &mut voice.data,
             };
-            Some(std::mem::replace(to, fresh))
+            Some(std::mem::replace(to, played))
         });
         drop(old);
     }
     if last && window != 0 {
         if unchanged {
-            let b = buffer_at(e, this.addr());
-            b.window = 0;
-            let own = b.data;
-            if window != own {
-                e.mem.free(window);
-            }
+            release_window(e, this.addr(), window);
+        } else if heard {
+            keep_samples(e, this.addr(), fresh);
+            release_window(e, this.addr(), window);
         } else {
             close_window(e, this.addr(), window, bytes);
         }
@@ -4256,7 +4297,7 @@ fn window_unchanged(e: &mut Engine, at: u32, window: u32, bytes: u32) -> bool {
         .sound
         .samples
         .get(&at)
-        .map_or(&[][..], Vec::as_slice);
+        .map_or(&[][..], |kept| kept.as_slice());
     let mut page = [0u8; 4096];
     let mut from = 0usize;
     while from < bytes as usize {
@@ -5506,7 +5547,7 @@ mod tests {
         let v = voices.lock().unwrap();
         assert_eq!(v.all[&b].data[..2], [5; 2]);
         assert_eq!(v.all[&b].data[200..204], [9; 4]);
-        assert_eq!(state_ref!(e).sound.samples[&b], v.all[&b].data);
+        assert_eq!(*state_ref!(e).sound.samples[&b], *v.all[&b].data);
     }
 
     /// The game's copy of a sound (`00af0630`): the new buffer and its source locked whole at
@@ -8868,7 +8909,7 @@ mod tests {
             assert_eq!(e.vcall(b, 0x4c, &[at, size, 0, 0]).u32(), DS_OK);
         };
         assert_eq!(holds(&mut e, unlock), 0, "nothing copied back");
-        assert_eq!(state!(e).sound.samples[&b], data);
+        assert_eq!(*state!(e).sound.samples[&b], data);
         assert_eq!(voices.lock().unwrap().all[&b].data, data);
         assert_eq!(state!(e).sound.buffers[&b].window, 0, "the window let go");
         let at = lock_whole(&mut e);
@@ -8880,7 +8921,7 @@ mod tests {
             assert_eq!(e.vcall(b, 0x4c, &[at, size, 0, 0]).u32(), DS_OK);
         };
         assert_eq!(holds(&mut e, unlock), 1, "a written window is taken");
-        assert_eq!(state!(e).sound.samples[&b], want);
+        assert_eq!(*state!(e).sound.samples[&b], want);
         assert_eq!(voices.lock().unwrap().all[&b].data, want);
 
         // A lock at an offset past the first pages, as a streaming sound refills half its buffer (`00af1c00`): new
@@ -8919,7 +8960,7 @@ mod tests {
             0,
             "the same bytes again: nothing copied"
         );
-        assert_eq!(state!(e).sound.samples[&b], want);
+        assert_eq!(*state!(e).sound.samples[&b], want);
 
         // Nested locks: the inner unlock takes a written byte into the voice; the byte put back before the last unlock
         // is taken too, though the window then equals the kept samples again.
@@ -8936,6 +8977,6 @@ mod tests {
             want,
             "the voice as the window left it"
         );
-        assert_eq!(state!(e).sound.samples[&b], want);
+        assert_eq!(*state!(e).sound.samples[&b], want);
     }
 }

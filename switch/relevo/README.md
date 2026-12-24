@@ -18,7 +18,7 @@ versión de PC** (no se ganan cuadros bajando gráficos). Leer esto primero; el 
 - Rama `local/switch-phase-b222`. En la consola: b248 recién instalada, **sin resultados todavía**.
 - **b241** (última medida): aire libre 26,6 FPS; casino 20 cruzando y 23,9 quieto; **combate 6,5 a 9** (una pasada, con capturas).
 - **b243–b247**: más dibujos por plantilla (luces que se mueven, desvanecidos, esqueletos, reflejos, `Lighting30`). Sin medir.
-- **b248**: terreno lejano que asomaba (`HighDetailRange` quedaba fijo en la plantilla) y traba al arrancar con SaltyNX. Sin confirmar en consola.
+- **b248**: arranque sin la traba de SaltyNX. **Su arreglo del terreno lejano estaba mal**: los parches siguen (jugada el 24/12). Corregido para la b249.
 - **b249, en preparación** (todavía no está en la rama): una sola copia de cada sonido (`Pcm` en `ds-mix/src/mixer.rs`, `dsound.rs`) por el cierre sin memoria de la b241. `ds-mix` pasa sus
   pruebas; sin correr en consola.
 

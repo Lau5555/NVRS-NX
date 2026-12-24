@@ -2918,6 +2918,16 @@ lisos de bordes rectos en el suelo, que después se fueron solos.
 - Banco: 16 de 16. **Falta verlo en la consola**, caminando varias celdas al aire libre.
 - Afecta a toda versión con `NV_NATIVE_RENDERER=1`, también b241 y b247.
 
+**Corrección (b249): el arreglo de la b248 estaba mal.** Lauty la jugó el 24/12 y los parches siguen (video, `~/fnv/medidas/partida-lauty-b248`).
+`SLS2002.vso` compara `HighDetailRange` (c12) con la posición del pedazo (`ObjToCubeSpace`, c8–c9), también tomada desde la cámara, y la plantilla deja
+c8–c9 como en la captura. La b248 movía sólo c12 con la cámara: se desajustaba al caminar; antes, sólo al cambiar las celdas cargadas. Ahora el rango se
+hace con las celdas de hoy y **la cámara de la captura** (`CachedDraw::range_camera`). La prueba repite la cuenta del shader. Sin compilar en el CI ni ver en consola.
+
+### Oclusión ambiental en la Lite · 24/12
+
+Misma partida: encendida desde el menú rápido en la presentación 4501, a la misma cantidad de dibujos (~465) bajó de 26 a 9–14 FPS y la cola pasó de 5 a
+50–99 ms. Con otra vista, 19–20 FPS hasta el final. Es un agregado de nv-rs, no del juego original. Quedó guardada en `settings.ini`.
+
 ### Cierre por memoria jugando con la b241 · Claude · 24/12
 
 A los 24 minutos de partida el proceso terminó en `rust_oom`: `sin memoria: pedi 9572282 B`, cuadro 31718. Pila: `bsaudiomanager::update_sound` →

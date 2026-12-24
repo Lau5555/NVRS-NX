@@ -75,11 +75,74 @@ pub fn channel_gains(volume: i32, pan: i32) -> (f32, f32) {
     (gain(left.max(-10000)), gain(right.max(-10000)))
 }
 
+/// Switch (b249): a voice's samples: its own, or the ones its buffer keeps, held once for both. A 9.5 MB sound was
+/// kept whole two or three times, and the copy that found no such block free ended the process. Shared ones become
+/// the voice's own when it writes in them (the distortion's processed copy).
+#[derive(Debug, Clone)]
+pub enum Pcm {
+    Own(Vec<u8>),
+    Shared(std::sync::Arc<Vec<u8>>),
+}
+
+impl Default for Pcm {
+    fn default() -> Pcm {
+        Pcm::Own(Vec::new())
+    }
+}
+
+impl From<Vec<u8>> for Pcm {
+    fn from(data: Vec<u8>) -> Pcm {
+        Pcm::Own(data)
+    }
+}
+
+impl From<std::sync::Arc<Vec<u8>>> for Pcm {
+    fn from(data: std::sync::Arc<Vec<u8>>) -> Pcm {
+        Pcm::Shared(data)
+    }
+}
+
+impl std::ops::Deref for Pcm {
+    type Target = Vec<u8>;
+    #[inline]
+    fn deref(&self) -> &Vec<u8> {
+        match self {
+            Pcm::Own(v) => v,
+            Pcm::Shared(v) => v,
+        }
+    }
+}
+
+impl std::ops::DerefMut for Pcm {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Vec<u8> {
+        if let Pcm::Shared(v) = self {
+            *self = Pcm::Own(v.as_ref().clone());
+        }
+        match self {
+            Pcm::Own(v) => v,
+            Pcm::Shared(_) => unreachable!("made its own above"),
+        }
+    }
+}
+
+impl PartialEq for Pcm {
+    fn eq(&self, other: &Pcm) -> bool {
+        self.as_slice() == other.as_slice()
+    }
+}
+
+impl PartialEq<Vec<u8>> for Pcm {
+    fn eq(&self, other: &Vec<u8>) -> bool {
+        self.as_slice() == other.as_slice()
+    }
+}
+
 /// One buffer as the mixer plays it.
 #[derive(Debug, Clone)]
 pub struct Voice {
     /// The buffer's samples (a copy kept up to date at each `Unlock`).
-    pub data: Vec<u8>,
+    pub data: Pcm,
     pub channels: u16,
     pub bits: u16,
     pub volume: i32,
@@ -342,9 +405,9 @@ impl Feed {
 
 impl Voice {
     /// A voice of `data` that is not playing, with volume, pan and frequency at their defaults.
-    pub fn new(data: Vec<u8>, channels: u16, bits: u16) -> Voice {
+    pub fn new(data: impl Into<Pcm>, channels: u16, bits: u16) -> Voice {
         Voice {
-            data,
+            data: data.into(),
             channels,
             bits,
             volume: 0,
@@ -756,7 +819,7 @@ fn render_converted(
                 } else {
                     (at < frames as u64).then_some(at as usize)
                 };
-                if let Some(at) = at {
+                if let (Some(at), true) = (at, feed.is_some()) {
                     take_fed(feed, fed, data, at);
                 }
                 for (ch, x) in f.iter_mut().enumerate() {
@@ -815,7 +878,9 @@ fn render_exact(
                 break;
             }
         }
-        take_fed(&v.feed, &mut v.fed, &mut v.data, at);
+        if v.feed.is_some() {
+            take_fed(&v.feed, &mut v.fed, &mut v.data, at);
+        }
         let (l, r) = if v.channels == 1 {
             let s = sample(&v.data, v.bits, at);
             (s, s)
@@ -1331,6 +1396,41 @@ mod tests {
             (l.to_bits(), r.to_bits()),
             (gain(-300).to_bits(), 0x3ea3c8a4)
         );
+    }
+
+    #[test]
+    fn a_shared_sound_plays_the_same_and_is_not_copied() {
+        let kept = std::sync::Arc::new(signal(4410));
+        for (rate, device) in [(48000, 48000), (22050, 48000)] {
+            let mut shared = Voice::new(kept.clone(), 1, 16);
+            let mut own = Voice::new(kept.as_ref().clone(), 1, 16);
+            let mut out = [vec![0f32; 2 * 960], vec![0f32; 2 * 960]];
+            for (v, o) in [&mut shared, &mut own].into_iter().zip(&mut out) {
+                (v.rate, v.device) = (rate, device);
+                v.start(0);
+                render_frames(v, o, 2, |f, l, r, _, _| (f[0], f[1]) = (l, r));
+            }
+            assert_eq!(out[0], out[1]);
+            assert!(out[0].iter().any(|x| *x != 0.0));
+            assert!(matches!(&shared.data, Pcm::Shared(a) if std::sync::Arc::ptr_eq(a, &kept)));
+            // Written in, it is the voice's own and the kept one stays.
+            shared.data[0] ^= 1;
+            assert_ne!(shared.data[0], kept[0]);
+        }
+        // A sound that found no memory: silence, and it ends.
+        let mut none = Voice::new(Vec::new(), 1, 16);
+        (none.rate, none.device) = (48000, 48000);
+        none.start(0);
+        let mut o = vec![0f32; 960];
+        render_frames(&mut none, &mut o, 2, |f, l, r, _, _| (f[0], f[1]) = (l, r));
+        assert!(o.iter().all(|x| *x == 0.0));
+        for looping in [false, true] {
+            none.looping = looping;
+            none.rate = 22050;
+            none.start(7);
+            render_frames(&mut none, &mut o, 2, |f, l, r, _, _| (f[0], f[1]) = (l, r));
+            assert!(o.iter().all(|x| *x == 0.0));
+        }
     }
 
     #[test]
