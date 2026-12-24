@@ -3092,6 +3092,17 @@ el sonido pesa más que en la de b250; estimado grueso, menos de 10 % del cuadro
   70,4 % de las funciones y 28,7 % de los bytes (24/12). Muchos nombres son conjeturas. Para leer: `bssystem/JobThread_ebde40.*` (un hilo busca trabajos
   del mismo tipo que otro tiene en espera), `JobList*`, `bsmain/`, `bshavok/`, `skyrim/ai/ProcessLists*`. Las direcciones no son las de la versión de Switch.
 
+**Reparto de trabajos de Skyrim, leído el 24/12 (sólo leído; no hay medidas):**
+- Una lista (`JobList`) guarda pares función + dato. Quien la llena la entrega, sigue con lo suyo y al final espera (`Finish_impl`, 0xebc070). Si el que
+  espera es un hilo de trabajos y está permitido, **ayuda a terminar la lista** en vez de esperar.
+- Lo que se ve encolado: animación de una celda en tandas (`2bae30`, borrador), nodos por celda (`227750`), misiones (`3d1610`), recorte de sombras por
+  cascada (`157ed80`, borrador) y las dos listas de dibujo, profundidad y mundo, mientras el que llama prepara las sombras (`1538430`).
+- No está resuelto el paso de Havok en varios hilos: no se puede decir cómo lo usa Skyrim. `data/symbol-names.json` son candidatos de otras versiones, no pruebas.
+- Nuestra pelea (perfil b252): main ocupado 65 %, sonido 48 %, hilo 32 46 %, el resto ~14 %: ~1,7 de 3 núcleos. Hay lugar para ayudantes, pero
+  "ocupado" incluye esperar turno de procesador. Los hilos 900/901 del perfil son otra vez el principal: no sumarlos.
+- Se traduce en: (1) la física del 32 (`NVSW_FISICA_HILOS`, b253); (2) huesos en tandas chicas, con el principal ayudando (`NV_PAR_BONES` ya reparte;
+  falta una pelea repetible). Las listas de dibujo en paralelo: `NV_PAR_RENDER` empeora mucho (b242: 2,1–2,7 FPS contra 20,7). No hace falta copiar su sistema.
+
 ### b253 (24/12, sin compilar para la consola): el mezclador de sonido por tramos
 
 - Perfil de pelea de la b250: `bs_audio_manager_update` 39 ms de 227 por cuadro en el principal, 15 de ellos
