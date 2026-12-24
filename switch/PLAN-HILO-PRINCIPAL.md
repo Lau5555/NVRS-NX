@@ -1,6 +1,49 @@
-# Plan de hilo principal y FPS · actualizado el 21/12/2026
+# Plan de hilo principal y FPS · actualizado el 23/12/2026
 
-## Prioridad tras b197 · GPT Astra
+## Estado: qué está hecho y qué falta · Claude · 23/12
+
+Es el resumen que manda. Lo de abajo es el registro por fecha; las secciones viejas valen como historia.
+
+**Dónde estamos** (consola de fábrica, pool 512, plantillas, índice de la SD y tres imágenes): casino Vikki
+and Vance ~20 FPS cruzando y ~24 quieto (b239 y b241); ruta de celdas al aire libre ~26,5 (b239). La pelea
+con hormigas de fuego daba 8,4–10,5 en b229. Meta: 30 estables.
+
+**En uso**
+
+| Qué | Medido |
+|---|---|
+| `DKP_CHUNK_POOL=512` | salón con plantillas 9,1 → 17,5 FPS (b217) |
+| Plantillas de dibujo (`NV_NATIVE_RENDERER=1`) | +8 a +16 % al aire libre (b210) |
+| Luces que titilan, reflejos, carteles y atajos (b232–b235) | casino 16 → 20; sin intercalar |
+| Tres imágenes (`NVSW_LATENCIA=2`) | celdas al oeste 20,1 → 23,0; hasta un cuadro más de demora |
+| Índice de archivos sueltos (`NVSW_INDICE_SD=1`) | la SD pasa de 15,0 s a 0,2 s por corrida |
+| Shaders en un archivo (b225), registro en su hilo (b230) | arranque 52,4 → 44,7 s; sin tirones por registro |
+| Memoria por hilo (b236), cola de obstáculos y `fmod` (b237) | sin medir por separado |
+| Sonido que se reintenta (b241) | 13 de 13 arranques, tres con la falla provocada |
+
+**En compilación o por medir:** b242 (hilos de visibilidad que duermen, con `NV_PAR_RENDER=1` y uno o dos
+ayudantes; repetir `bMTRendering`) y b243 (luces que se mueven, contra `NVSW_LUZ_MUEVE=0`).
+
+**Pendiente, en orden**
+
+1. Terminar la b241: aire libre, interiores y una sesión larga. Si pasa todo, se publica para testers
+   (decisión de Lauty, 23/12).
+2. Plantillas: alfa y desvanecido, lo que quede de «luz inestable» según `escena.txt`, y contar los dibujos
+   con esqueleto (`render_skinned`).
+3. Preparar un cuadro mientras se dibuja el anterior. Depende de que el reparto con esperas dormidas ande.
+4. Tirones: cruce de celdas, personaje que aparece (~250 ms), pipelines nuevas.
+5. Peleas grandes, sin perfil propio todavía.
+6. Repetir `bTaskletActorSceneGraphUpdates=1`: +6 % en una pasada, casi nada en otra.
+7. Cielo y bloom contra el original; comprobar que el menú rápido guarde.
+8. **PGO y LTO: para más adelante** (decisión de Lauty, 23/12). Hace falta que el CI acepte las dos
+   compilaciones, una ruta variada, ~20 minutos de partida suya, otra ruta para medir y el código
+   congelado entre ambas. El componente viejo está recuperado en `~/fnv/pgo-notas/pgo/rt`.
+
+**Descartado con medición:** `NV_CULL_COMPACT=on` (−18 a −27 %; ojo, `=1` equivale a apagado),
+`NV_PAR_BONES`, `iNumHavokThreads=2`, `NVSW_OPACOS`, `NVSW_COLA_KB`, `fSplitDistanceMult=0.5`.
+`NVSW_CAMINO_FONDO=1` no cambia los FPS y queda apagado.
+
+## Prioridad tras b197 · GPT Astra (histórico)
 
 b197 integra Phase hasta `bf261ed7d`. Para aislar este cambio, comparar
 b196 y b197 con los mismos INI y SaltyNX apagado en ambas. Comprobar
@@ -2716,7 +2759,7 @@ tareas en semáforos (`mtrenderingsystem_o2_variant.cpp` de fnv_decomp): sus hil
   1,0 FPS sigue siendo una sospecha.
 - Sigue apagado si no se pide: el valor por omisión exige 8 procesadores lógicos.
 - **Por medir:** `NV_PAR_RENDER=1` con `NV_PAR_RENDER_THREADS` 1 y 2; `bMTRendering=1` otra vez,
-  ahora con las plantillas (la medición de diciembre 7 es anterior), y las dos por separado.
+  ahora con las plantillas (la medición del 7 de diciembre es anterior), y las dos por separado.
 
 Núcleos por omisión en el juego (hilos de hardware de la 360, dos por núcleo): dibujo 0 y 1, IA 3 y
 4, física 4, 4, 4, 5, 5, 5. La IA corre mientras se dibuja el mundo; el port ya lo hace.

@@ -5,6 +5,11 @@
 Al iniciar una sesión, consultá el plan para ubicar la próxima build y
 los criterios de prueba. Revisá el relevo más reciente antes de trabajar.
 
+**Estado · Claude · 23/12/2026.** Rama `local/switch-phase-b222`. En la consola se está probando la b241
+(ruta B). b242 y b243 en compilación. Qué está hecho, qué falta y qué se descartó: principio de
+[PLAN-HILO-PRINCIPAL.md](PLAN-HILO-PRINCIPAL.md). Decisiones de Lauty del 23/12: la b241 se publica para
+testers sólo si pasa todas las pruebas, y PGO/LTO queda para más adelante.
+
 **b208 · Claude · 22/12/2026.** Rama `local/switch-phase-b208`, sobre b207.
 Quita la prueba de turnos por llamada directa y dos asignaciones por cuadro.
 Sin medir.

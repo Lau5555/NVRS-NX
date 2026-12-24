@@ -1,11 +1,13 @@
 # NVRS-NX — Plan general hacia un motor nativo y 30 FPS
 
-**Versión del plan:** 21/12/2026<br>
-**Base experimental:** b198<br>
+**Versión del plan:** 21/12/2026; estado al 23/12/2026<br>
+**Base experimental:** b241 (b242 y b243 en compilación)<br>
 **Referencia estable:** b176<br>
 **Objetivo principal:** Fallout: New Vegas jugable a 30 FPS estables en Nintendo Switch, a frecuencias de fábrica, conservando la calidad gráfica y la compatibilidad del juego original.
 
 ## 1. Estado actual
+
+Qué está hecho, qué falta y qué se descartó: [resumen del 23/12](PLAN-HILO-PRINCIPAL.md).
 
 Consolidar los planes anteriores de CPU, renderizado deko3d, hilo principal y transición posterior a Phase en una única hoja de ruta.
 
@@ -13,15 +15,15 @@ Consolidar los planes anteriores de CPU, renderizado deko3d, hilo principal y tr
 |---|---|
 | Ejecución ARM64 | Implementada |
 | Renderizado deko3d | Funcional, optimización pendiente |
-| Dibujo nativo | Implementación parcial |
+| Dibujo nativo | Plantillas en uso (b210 a b243); faltan transparencias que cambian y medir los esqueletos |
 | Audio y recuperación de hilos | Mejorados en b176 |
 | Havok y físicas | Integrados, validación pendiente |
-| Sincronización con Phase | Actualizada hasta `bf261ed7d` |
-| Menú rápido e INI | Implementados, validación pendiente |
+| Sincronización con Phase | `main` revisado hasta `a1d13428d` (23/12) |
+| Menú rápido e INI | Funcionan en la consola; falta comprobar que un cambio se guarde |
 | SaltyNX y overlays | Funcionamiento confirmado por el usuario |
-| Caché de shaders | Implementada, persisten tirones |
-| Latencia del mando | Problema confirmado |
-| Constantes nativas de shaders | Experimento b198 pendiente de medición |
+| Caché de shaders | En un solo archivo (b225); quedan tirones por pipelines nuevas |
+| Latencia del mando | Lauty lo encontró bien en b229 con tres imágenes; `NVSW_STICK_FRESCO=1` sin medir |
+| Traba al arrancar | Corregida en b241: 13 de 13 arranques |
 | Independencia del EXE | Pendiente |
 | Migración completa a estructuras de 64 bits | Pendiente |
 
@@ -373,7 +375,19 @@ Conservar los planes anteriores como antecedentes históricos. Identificar expre
 
 La transición nativa avanzará durante todos los hitos. No se presupone que completar Phase garantice automáticamente los 30 FPS.
 
-## 9. Próximas cinco builds propuestas
+## 9. Próximas builds
+
+| Build | Trabajo | Qué falta |
+|---|---|---|
+| **b241** | Sonido que se reintenta y `_reent` por hilo | Aire libre, interiores y sesión larga; después, a testers |
+| **b242** | Los hilos de visibilidad duermen al esperar | Compilar y medir con `NV_PAR_RENDER=1` |
+| **b243** | Una luz que se mueve no rehace el dibujo | Compilar y medir contra `NVSW_LUZ_MUEVE=0` |
+| siguiente | Alfa y desvanecido en plantillas | Escribirlo |
+| después | Un cuadro se prepara mientras se dibuja el anterior | Diseño; depende de la b242 |
+
+PGO y LTO quedan para cuando el código esté más quieto.
+
+### Propuesta original del 21/12 (histórico)
 
 | Build | Trabajo previsto | Objetivo |
 |---|---|---|
