@@ -3055,6 +3055,10 @@ por cuadro que ahora. b252 contra b251: +5 a +23 % en la grande y -11 % en `horm
 **`NVSW_RITMO_GPU=propio` (b252, salón, ABBA): descartado.** Quieto 15,4 contra 18,1 FPS (ambas pasadas de cada uno iguales), girando 21,4 contra 22,1, y
 el mando empeora: 220 y 223 ms contra 200 y 198. Queda `=1`. En el salón lo que falta es GPU: esperar de otra forma no baja el retraso.
 
+**`NVSW_CARGA_RITMO=1` en `ruta-cargas` (b252, ABBA):** sin costo de FPS (18,8 contra 19,0; 21,8 contra 22,1; 17,7 contra 17,9: ruido) y tirones parecidos
+(28 contra 26 de más de 100 ms en total). **Falta lo principal, el tiempo de vaciado:** `[carga251]` va a `deko3d-stderr.txt`, que cada arranque pisa, y la medida
+no lo guardaba (ya sí). Se repite.
+
 ### b253 (24/12, sin compilar para la consola): el mezclador de sonido por tramos
 
 - Perfil de pelea de la b250: `bs_audio_manager_update` 39 ms de 227 por cuadro en el principal, 15 de ellos
