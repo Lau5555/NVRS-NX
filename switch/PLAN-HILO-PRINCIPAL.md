@@ -3059,6 +3059,16 @@ el mando empeora: 220 y 223 ms contra 200 y 198. Queda `=1`. En el salón lo que
 (28 contra 26 de más de 100 ms en total). **Falta lo principal, el tiempo de vaciado:** `[carga251]` va a `deko3d-stderr.txt`, que cada arranque pisa, y la medida
 no lo guardaba (ya sí). Se repite.
 
+**Pelea repetida (`claude-b252-pelea2-1334`, 6 pasadas, 3 cortadas por un menú que se abre en plena pelea: 1 y 5 con b252, 4 con b251):** b252 no se ve peor que b251
+(grupo grande disparando 3,98 contra 3,86/3,08; hormigas 7,47 contra 7,25/6,71), pero con una o dos pasadas por tramo y la pelea distinta cada vez no prueba
+una mejora. `NV_PAR_BONES=on`: grupo grande 4,73/4,62 contra 3,98; hormigas 7,18/7,05 contra 7,47; después de la pelea chica 10,7/12,8 contra 14,8. **Sin
+conclusión**; sigue apagado. Para decidir hace falta un tramo repetible (los mismos personajes quietos). `ruta.py` ya saca `cortada.jpg` para ver qué menú es.
+
+**Perfil de pelea (`claude-b252-perfil-combate-1329`, hasta 32 personajes sumados, 7,3 → 3,2 FPS):** main: sonido 33 % (candado del sonido 14–21 %), dibujo
+17 %, `main_update_non_render_safe_ai_tasks` 18 %; esperas que duermen 6,5 %. Hilo 32: ocupado 47 % (física 37: choques 22, integrar 13,6). Hilo 31: 7 %.
+Mientras el 32 trabaja, main dibuja y hace el sonido: sacar el candado (buzón de b253) acorta el cuadro sólo hasta que mande el hilo 32. En esta pelea
+el sonido pesa más que en la de b250; estimado grueso, menos de 10 % del cuadro. A medir con b253.
+
 ### Ports de los que aprender (24/12, catálogo Switch Ports Daily; sólo leídos, nada medido por nosotros)
 
 - **[Megaton](https://github.com/jose-guilherme93/megaton)** (GPL-3.0, sólo referencia): Fallout 3 de PC recompilado de x86, mismo motor, Switch 1. Declara 30 FPS fijos en
