@@ -3010,3 +3010,13 @@ pierde 12 a 17 % de FPS): el retraso está en la cola de la GPU, no en la lectur
 **Ritmo de los cuadros (b251, sin medir):** quieto en el salón los cuadros duran 36, 36, 90 y 60 ms en ciclo (55 de media, la GPU). Nada frenaba al
 procesador salvo el anillo de comandos lleno. `dkp_present` espera ahora a que la GPU termine el cuadro anterior (`NVSW_RITMO_GPU=1`; `0` lo apaga,
 2 y 3 dan más margen). Se espera cuadros parejos y menos retraso; los FPS medios no deberían cambiar. Medir con `ruta-mando-salon.txt`.
+
+**b250 medida (24/12):** pelea con el sonido suelto contra `NVSW_SONIDO_SUELTO=0` (ABBA, dos pasadas): pelea chica tirando 7,2 contra 5,8 FPS y
+girando 9,7 contra 7,8; hormigas tirando 7,0 contra 6,4; pelea grande 3,9 contra 3,8 (ruido). Se queda prendido. La carga por tiempo no sirvió:
+en `ruta-celdas` nunca hubo 32 cargas por terminar y costó 1,0 % y 3,3 %: apagada por defecto en la b251, que además anota las cargas en curso
+(`[carga251]`). `NVSW_ESPEJOS=comprobar`: 187 clases, 0 distintas. El fundido (`00b4e490`) da los mismos pasos que el traducido: el pop-in no sale de ahí;
+quedan las lecturas y los ajustes de árboles y paisaje lejano (`serie-paisaje.sh`). Los hitches de `ruta-celdas` caen cada 11 cuadros justos,
+con 88 a 125 ms en el envío a la GPU: el anillo lleno que corrige el ritmo de la b251.
+
+**b249, reparto de animaciones** (`bTaskletActorSceneGraphUpdates=1`, pelea, ABBA): +3,5 % antes de pelear, +14 % girando con las hormigas, el
+resto dentro del ruido; sin fallas. Se repite con la b250.
