@@ -3055,6 +3055,10 @@ por defecto en la b252 (`=0` lo apaga). Con el ritmo queda como la b249 sin él 
   convertidos de una vez y hace el núcleo de cuatro carriles con NEON y sin salto.
 - Igual bit a bit que antes en 72 000 tramos con voces al azar (PC; la variante NEON sólo se revisó en el
   ensamblador) y 63 pruebas del módulo. En la PC, 1,5 a 1,9 veces más rápido. **Falta medir en la consola.**
+- **Buzón (`NVSW_SONIDO_BUZON`, encendido; `=0` lo apaga):** volumen, lugar, frecuencia y reloj no necesitan respuesta. Si el candado de
+  las voces está tomado, el cambio queda anotado y entra, en orden, antes de la voz siguiente. Sólo con el segundo convertidor encendido
+  (`Sound::apl`); antes, se espera como siempre. 72 pruebas del módulo bien en la PC (`cargo test -p engine-platform --lib -- dsound`, ya
+  compila ahí): la mezcla con el candado tomado es la misma muestra por muestra. **Falta medir en la consola.**
 - Presa (cow 18 10): las fotos de PC no miran hacia ella; las paredes estiradas siguen sin comparar.
 
 ### Guía de rendimiento de FNV (performance.moddinglinked.com, leída entera el 24/12)

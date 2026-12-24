@@ -1150,6 +1150,8 @@ struct VirtualOut {
 /// first).
 struct Mix {
     voices: Arc<Mutex<Voices>>,
+    /// The changes left for whoever takes the voices' lock next ([`Post`]): the voices' own ([`Voices::post`]).
+    post: Arc<Post>,
     rate: u32,
     /// The streams' threads (none in the tests, which render by hand): the game's device's (or,
     /// on a two-channel endpoint, every voice's), and the platform layers' own devices' (only on
@@ -1173,12 +1175,72 @@ impl Mix {
     fn voices_locked(&self) -> std::sync::MutexGuard<'_, Voices> {
         #[cfg(test)]
         tests::VOICE_HOLDS.with(|n| n.set(n.get() + 1));
-        self.voices.lock().expect("the voices")
+        let mut v = self.voices.lock().expect("the voices");
+        v.take_post();
+        v
     }
+
+    /// [`Mix::voices_locked`] when the lock is free; `None` when another thread holds it.
+    fn voices_if_free(&self) -> Option<std::sync::MutexGuard<'_, Voices>> {
+        match self.voices.try_lock() {
+            Ok(mut v) => {
+                #[cfg(test)]
+                tests::VOICE_HOLDS.with(|n| n.set(n.get() + 1));
+                v.take_post();
+                Some(v)
+            }
+            Err(std::sync::TryLockError::WouldBlock) => None,
+            Err(std::sync::TryLockError::Poisoned(_)) => panic!("the voices"),
+        }
+    }
+}
+
+/// What the game's calls leave for the voices when the output's thread is mixing (Switch, b253): a sound's volume,
+/// place and frequency, set for every sound every frame, and the clock need no answer, so the call does not wait for
+/// the voice being mixed (15 of main's 227 ms in a fight, b250). They are put in, in the order they were left,
+/// before anything else is done under the voices' lock: by the output's thread before each voice, by the game's next
+/// call that takes the lock ([`Voices::take_post`]).
+#[derive(Default)]
+struct Post {
+    left: Mutex<Left>,
+    /// Something was left since the last [`Voices::take_post`].
+    some: std::sync::atomic::AtomicBool,
+}
+
+#[derive(Default)]
+struct Left {
+    changes: Vec<Change>,
+    /// The game's clock (µs) and when it was read ([`tick`]).
+    clock: Option<(std::time::Instant, u64)>,
+}
+
+/// A voice's settings, as [`update_voices_together`] would put them in.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Change {
+    at: u32,
+    volume: Option<i32>,
+    heard: Option<Heard>,
+    /// The output's rate.
+    device: u32,
+}
+
+impl Post {
+    fn leave(&self, f: impl FnOnce(&mut Left)) {
+        f(&mut self.left.lock().expect("the voices' post"));
+        self.some.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
+/// Whether the calls may leave their changes ([`Post`]): yes unless `NVSW_SONIDO_BUZON=0`.
+fn may_leave() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("NVSW_SONIDO_BUZON").is_ok_and(|v| v.trim() == "0"))
 }
 
 #[derive(Default)]
 struct Voices {
+    /// What the game's calls left while the lock was held ([`Post`]).
+    post: Arc<Post>,
     /// Every secondary buffer's voice, by address.
     all: BTreeMap<u32, Voice>,
     /// The voices started and not stopped since, newest `Play` first. One the output plays to its
@@ -1450,6 +1512,44 @@ impl Voices {
         quiet
     }
 
+    /// Puts in what the game's calls left ([`Post`]), in order.
+    fn take_post(&mut self) {
+        use std::sync::atomic::Ordering::{AcqRel, Relaxed};
+        if !self.post.some.load(Relaxed) || !self.post.some.swap(false, AcqRel) {
+            return;
+        }
+        let Left { changes, clock } =
+            std::mem::take(&mut *self.post.left.lock().expect("the voices' post"));
+        if let Some((at, now)) = clock {
+            self.tell(at, now);
+        }
+        for c in changes {
+            // A voice whose buffer is gone has nothing to change.
+            let Some(v) = self.all.get_mut(&c.at) else {
+                continue;
+            };
+            if let Some(volume) = c.volume {
+                v.volume = volume;
+            }
+            if let Some((frequency, spatial)) = c.heard {
+                v.device = c.device;
+                v.spatial = spatial;
+                v.rate = frequency;
+            }
+        }
+    }
+
+    /// The paces' clock: `now` (µs), read at `at`.
+    fn tell(&mut self, at: std::time::Instant, now: u64) {
+        for p in [&mut self.game.pace, &mut self.own.pace]
+            .into_iter()
+            .flatten()
+        {
+            p.game_us = now;
+            p.at = at;
+        }
+    }
+
     /// The output thread's call for one stream ([`super::sound_out::Source::render`]).
     fn render_stream(&mut self, which: Which, rate: u32, channels: u16, out: &mut [f32]) {
         let ready = self.before_mix(which, rate, channels, out);
@@ -1655,6 +1755,7 @@ impl Stream {
             let Ok(mut v) = self.voices.lock() else {
                 return true;
             };
+            v.take_post();
             if v.record.is_some() || v.out(which).place.layout != Layout::STEREO {
                 return false;
             }
@@ -1674,6 +1775,7 @@ impl Stream {
             let Ok(mut v) = self.voices.lock() else {
                 return true;
             };
+            v.take_post();
             if v.out(which).parked {
                 break;
             }
@@ -1697,6 +1799,7 @@ impl super::sound_out::Source for Stream {
             return;
         }
         if let Ok(mut v) = self.voices.lock() {
+            v.take_post();
             v.render_stream(self.which, rate, channels, out);
         }
     }
@@ -1904,8 +2007,10 @@ pub fn start_output(e: &mut Engine) -> bool {
              frames are mixed on the virtual clock at each main frame's end"
         );
     }
+    let post = voices.lock().expect("the voices").post.clone();
     state!(e).sound.mix = Some(Mix {
         voices,
+        post,
         rate,
         output: Some(output),
         _own_output: own_output,
@@ -2415,15 +2520,20 @@ pub fn tick(e: &mut Engine) {
         });
         if lost || !fresh {
             m.told = Some((at, now));
-            let mut v = m.voices_locked();
-            // A lost device: the parked voices move on with the clock ([`move_parked`]).
-            if v.game.parked {
-                move_parked(&mut v, now, m.rate);
-            }
-            let Voices { game, own, .. } = &mut *v;
-            for p in [&mut game.pace, &mut own.pace].into_iter().flatten() {
-                p.game_us = now;
-                p.at = at;
+            let voices = if lost || !may_leave() {
+                Some(m.voices_locked())
+            } else {
+                m.voices_if_free()
+            };
+            match voices {
+                Some(mut v) => {
+                    // A lost device: the parked voices move on with the clock ([`move_parked`]).
+                    if v.game.parked {
+                        move_parked(&mut v, now, m.rate);
+                    }
+                    v.tell(at, now);
+                }
+                None => m.post.leave(|left| left.clock = Some((at, now))),
             }
         }
     }
@@ -2625,6 +2735,7 @@ pub(crate) fn hear_by_hand_on(e: &mut Engine, rate: u32, mix: Layout) {
     voices.own.place = Place::new(own.current()).expect("a layout with matrices");
     state!(e).sound.layout = Some(device);
     state!(e).sound.mix = Some(Mix {
+        post: voices.post.clone(),
         voices: Arc::new(Mutex::new(voices)),
         rate,
         output: None,
@@ -3527,11 +3638,7 @@ fn set_volume(e: &mut Engine, this: Ptr, v: i32) -> u32 {
     buffer(e, this).volume = v;
     // The voice takes the volume and, as a 3D buffer's volume goes through the 3D stage (`1002a7d0`), is brought up
     // to date, under one hold of the voices' lock.
-    update_voices(
-        e,
-        &[this.addr()],
-        Some(&mut |voice: &mut Voice| voice.volume = v),
-    );
+    update_voices(e, &[this.addr()], Some(v));
     DS_OK
 }
 
@@ -3717,12 +3824,16 @@ fn heard(e: &mut Engine, this: Ptr, call: &str) {
             b.effect.map_or(String::new(), |fx| format!(", {fx}")),
         )
     };
-    let apl = state!(e)
-        .sound
-        .mix
-        .as_ref()
-        .is_some_and(|m| m.voices_locked().apl);
-    if f != rate && !apl && super::resampler::tables().is_none() {
+    // (Asked for last: it may wait for a mix.)
+    if f != rate
+        && super::resampler::tables().is_none()
+        && !state!(e).sound.apl
+        && !state!(e)
+            .sound
+            .mix
+            .as_ref()
+            .is_some_and(|m| m.voices_locked().apl)
+    {
         unheard(e, &what(&b));
     }
     refresh_voice(e, this.addr());
@@ -3784,23 +3895,23 @@ fn heard_now(e: &Engine, at: u32) -> Option<Heard> {
 /// A voice's heard frequency and 3D channel multipliers ([`heard_now`]).
 type Heard = (u32, Option<[f32; super::speakers::MAX_CHANNELS]>);
 
-/// Brings the voices of the buffers at `ats` up to date ([`refresh_voice`]), after `change` has run on the first one's
+/// Brings the voices of the buffers at `ats` up to date ([`refresh_voice`]), after `volume` was put in the first one's
 /// voice (a setting the call made: [`set_volume`]). The running game does it under ONE hold of the voices' lock
 /// ([`update_voices_together`]: the output's thread mixes a whole period under that lock, so each hold main takes may
 /// wait for a mix). An `NV_REPEATABLE` run does it as before, one call after another, each telling the clock first:
 /// every reading of its clock moves it on and every telling mixes up to it, so its recording stays byte for byte
 /// what it was.
-fn update_voices(e: &mut Engine, ats: &[u32], mut change: Option<&mut dyn FnMut(&mut Voice)>) {
+fn update_voices(e: &mut Engine, ats: &[u32], volume: Option<i32>) {
     if state!(e).sound.mix.is_none() || ats.is_empty() {
         return;
     }
     if state!(e).sound.virtual_out.is_none() {
-        return update_voices_together(e, ats, change);
+        return update_voices_together(e, ats, volume);
     }
-    if let Some(change) = change.as_mut() {
+    if let Some(volume) = volume {
         with_voice(e, ats[0], |m, at| {
             if let Some(voice) = m.all.get_mut(&at) {
-                change(voice);
+                voice.volume = volume;
             }
         });
     }
@@ -3814,7 +3925,7 @@ fn update_voices(e: &mut Engine, ats: &[u32], mut change: Option<&mut dyn FnMut(
 /// step by it after (`second_converter_on` moves only the playing buffers' cursors, which nothing here reads). The
 /// clock is told ([`tick`]) when at least one of them is a secondary buffer, before their settings are read (a lost
 /// device found there is followed first).
-fn update_voices_together(e: &mut Engine, ats: &[u32], change: Option<&mut dyn FnMut(&mut Voice)>) {
+fn update_voices_together(e: &mut Engine, ats: &[u32], volume: Option<i32>) {
     if state!(e).sound.mix.is_none() {
         return;
     }
@@ -3846,16 +3957,33 @@ fn update_voices_together(e: &mut Engine, ats: &[u32], change: Option<&mut dyn F
     let rate = mix.rate;
     let mut turned = false;
     {
-        let mut voices = mix.voices_locked();
+        // With the second converter on for every buffer, nothing below answers anything: a mix under way is not
+        // waited for ([`Post`]).
+        let free = if sound.apl && may_leave() {
+            mix.voices_if_free()
+        } else {
+            Some(mix.voices_locked())
+        };
+        let Some(mut voices) = free else {
+            mix.post.leave(|left| {
+                left.changes
+                    .extend(heard.iter().enumerate().map(|(i, &(at, heard))| Change {
+                        at,
+                        volume: volume.filter(|_| i == 0),
+                        heard,
+                        device: rate,
+                    }));
+            });
+            return;
+        };
         let m = &mut *voices;
-        let mut change = change;
         for &(at, h) in heard {
             let Some(v) = m.all.get_mut(&at) else {
                 continue;
             };
             if at == ats[0] {
-                if let Some(change) = change.take() {
-                    change(v);
+                if let Some(volume) = volume {
+                    v.volume = volume;
                 }
             }
             let Some((frequency, spatial)) = h else {
@@ -6873,6 +7001,7 @@ mod tests {
     fn hear(e: &mut Engine) -> Arc<Mutex<Voices>> {
         let voices = Arc::new(Mutex::new(Voices::default()));
         state!(e).sound.mix = Some(Mix {
+            post: voices.lock().unwrap().post.clone(),
             voices: voices.clone(),
             rate: 22050,
             output: None,
@@ -7195,7 +7324,9 @@ mod tests {
             for k in 0..6u32 {
                 let size = if k == 2 { 7000 } else { 44100 };
                 let (_, b) = create(&mut e, ds, 0x2e0, false, 1, size);
-                let samples: Vec<i16> = (0..size / 2).map(|i| ((i * (37 + k)) % 9000) as i16 - 4500).collect();
+                let samples: Vec<i16> = (0..size / 2)
+                    .map(|i| ((i * (37 + k)) % 9000) as i16 - 4500)
+                    .collect();
                 fill(&mut e, b, size, &samples);
                 e.vcall(b, 0x3c, &[(-300 * k as i32) as u32]);
                 if k % 2 == 1 {
@@ -7217,7 +7348,10 @@ mod tests {
                 if loose {
                     assert!(stream.loose(22050, 2, &mut out));
                 } else {
-                    voices.lock().unwrap().render_stream(Which::Game, 22050, 2, &mut out);
+                    voices
+                        .lock()
+                        .unwrap()
+                        .render_stream(Which::Game, 22050, 2, &mut out);
                 }
                 all.extend(out.iter().map(|x| x.to_bits()));
             }
@@ -7226,6 +7360,64 @@ mod tests {
         let whole = run(false);
         assert!(whole.iter().any(|&x| x != 0));
         assert_eq!(run(true), whole);
+    }
+
+    /// b253: with the voices' lock held elsewhere, a volume and a frequency are left in the post without a wait
+    /// (here a wait would never end), the last one left wins, and the mix after is the one of calls that found the
+    /// lock free. A buffer released with changes left takes them with it.
+    #[test]
+    fn changes_left_during_a_mix_are_heard_as_if_they_had_not_waited() {
+        let run = |busy: bool| {
+            let mut e = engine();
+            let ds = start_up(&mut e);
+            let voices = hear(&mut e);
+            let mut made = Vec::new();
+            for k in 0..4u32 {
+                let (_, b) = create(&mut e, ds, 0x2e0, false, 1, 44100);
+                let samples: Vec<i16> = (0..22050)
+                    .map(|i| ((i * (37 + k)) % 9000) as i16 - 4500)
+                    .collect();
+                fill(&mut e, b, 44100, &samples);
+                e.vcall(b, 0x30, &[0, 0, DSBPLAY_LOOPING]);
+                made.push(b);
+            }
+            // The second converter on: from here the calls may leave their changes.
+            e.vcall(made[0], 0x44, &[11025]);
+            assert!(state!(e).sound.apl);
+            let stream = Stream {
+                voices: voices.clone(),
+                which: Which::Game,
+            };
+            let mut all = Vec::new();
+            for period in 0..12i32 {
+                let held = busy.then(|| voices.lock().unwrap());
+                for (k, &b) in made.iter().enumerate() {
+                    if b == 0 {
+                        continue;
+                    }
+                    e.vcall(b, 0x3c, &[(-90 * period) as u32]);
+                    e.vcall(b, 0x3c, &[(-100 * period - 10 * k as i32) as u32]);
+                    // (`refresh_voice`: what a moved 3D sound does.)
+                    buffer(&mut e, Ptr::new(b)).frequency = 11025 + 100 * period as u32;
+                    refresh_voice(&mut e, b);
+                }
+                if let Some(held) = held {
+                    assert!(held.post.some.load(std::sync::atomic::Ordering::Relaxed));
+                    assert_eq!(held.all[&made[0]].volume, if period < 2 { 0 } else { -100 * (period - 1) });
+                }
+                if period == 6 {
+                    e.vcall(made[3], 8, &[]);
+                    made[3] = 0;
+                }
+                let mut out = vec![0f32; 2 * 220];
+                assert!(stream.loose(22050, 2, &mut out));
+                all.extend(out.iter().map(|x| x.to_bits()));
+            }
+            all
+        };
+        let free = run(false);
+        assert!(free.iter().any(|&x| x != 0));
+        assert_eq!(run(true), free);
     }
 
     #[test]

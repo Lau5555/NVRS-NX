@@ -1035,6 +1035,16 @@ mod device {
     }
 }
 
+/// Off the console: the two calls the platform layer makes outside the output (its tests run on a PC).
+#[cfg(not(target_os = "horizon"))]
+pub mod audout {
+    pub fn linea(texto: &str) {
+        eprintln!("{texto}");
+    }
+
+    pub fn stop_for_exit(_wait: std::time::Duration) {}
+}
+
 /// The console's sound out: libnx's `audout` service (48 kHz, two channels, 16-bit samples), fed
 /// from the mixer on a thread of its own. It is the port's whole sound on the Switch: libnx opens
 /// the device in its own format, so there is no endpoint mix format to ask for ([`device_mix`]
