@@ -35,7 +35,7 @@ con hormigas de fuego daba 8,4–10,5 en b229. Meta: 30 estables.
 5. Peleas grandes: ya tienen ruta (`ruta-combate.txt`), falta la primera medida.
 6. Repetir `bTaskletActorSceneGraphUpdates=1`: +6 % en una pasada, casi nada en otra.
 7. Cielo y bloom contra el original; comprobar que el menú rápido guarde.
-8. **PGO y LTO: para más adelante** (decisión de Lauty, 23/12). Hace falta que el CI acepte las dos
+8. **PGO: después de que una versión pase todas las pruebas** (decisión de Lauty, 24/12). LTO sigue para más adelante. Hace falta que el CI acepte las dos
    compilaciones, una ruta variada, ~20 minutos de partida suya, otra ruta para medir y el código
    congelado entre ambas. El componente viejo está recuperado en `~/fnv/pgo-notas/pgo/rt`.
 
@@ -2937,3 +2937,7 @@ final. Cada una con su tramo de antes. Leída por `ruta.rs` en la PC (57 pasos);
 menú de subir de nivel la cortaría. Las peleas no salen iguales: comparar varias pasadas y mirar los percentiles y los tirones, no sólo el promedio.
 `serie-general.sh NUEVA [BASE]` corre arranques, celdas, casino y combate. El informe agrega memoria libre mínima, temperatura y si el juego se cerró.
 La ruta de interiores sigue aparte hasta corregir sus avisos al entrar.
+
+**Primeras peleas medidas (b241, con fotos, una pasada cada una; aproximadas).** Goodsprings, 4 bandidos y 4 necrófagos: 7,4 y 6,5 FPS disparando, 7,7 y 9,1
+girando, contra 22,0 y 20,6 antes de la pelea. En la primera, el hilo de render ocupa 14 ms de unos 135: **lo que pesa es la lógica en el hilo principal**, no el dibujo.
+Falta el perfil. Las dos rutas se cortaron por carteles del juego (revisar el personaje, reputación); la ruta ahora los cierra y usa drogadictos en vez de bandidos.
