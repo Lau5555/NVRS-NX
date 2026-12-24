@@ -3232,3 +3232,19 @@ y sin compilar entero (va al CI).
   La prueba de nv-rs con cajas da hasta 7 mm de diferencia contra el paso normal: no es idéntica bit a bit.
   Mirar: caídas, cadáveres, sonidos y daño por choque, cuelgues. Las acciones (`applyAction`) corren sin candado.
 - **Animar menos seguido a los personajes lejanos: descartado por el usuario** (24/12), sin medir. El código se sacó.
+
+## Partida de Lauty en FNV-NX (24/12, versión de Xbox 360, 720p, relojes de fábrica)
+
+Registros en `~/fnv/medidas/cypher-1224` (`renut_001.log` cada 10 s, `rex_profile.log`, 8 capturas). El tramo de 30 FPS clavados del principio es el
+video de la introducción (un dibujo por cuadro), no un límite de FPS.
+
+| Lugar (captura) | FPS | GPU | Dibujos por cuadro | Mando → GPU terminada |
+|---|---|---|---|---|
+| Diálogo con Mitchell (16:20:51) | 31 | 32 ms | 130 | 88 ms |
+| Goodsprings, afuera (16:23:20 a 16:23:29) | 24–28 | 31–39 ms | 720–780 | 72–91 ms |
+| Junto a una puerta, tercera persona, consola de registro abierta en parte (16:24:00) | 19–22 | 44–52 ms | 780–810 | 87–125 ms |
+
+- Afuera el hilo principal suyo va al 75–86 %, su hilo de dibujo a 7–11 ms por cuadro y usa 2,2 a 2,9 núcleos: manda la GPU, como en nuestro salón.
+- No hay pelea ni salón en esta partida, y es otra versión del juego: no sirve para decir cuál port va mejor en esos lugares.
+- Para copiar la idea (no el código): un renglón cada 10 s con 1 % peor, cuadro más largo, GPU media y retraso del mando hasta la GPU terminada.
+- Paneles de desarrollo con L+R y la cruceta: arriba datos, derecha opciones, abajo consola (lee y cambia opciones por nombre), izquierda logros.
