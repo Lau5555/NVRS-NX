@@ -436,6 +436,12 @@ struct KernelLock {
     depth: AtomicU32,
     /// Threads waiting to take it.
     waiters: AtomicU32,
+    /// Switch (b253): a waiter was woken and has not run yet: the next releases have no one else to wake. Without
+    /// it each of them asked for `m`, which the system hands to the woken thread, and waited there until that
+    /// thread got a processor (3 of main's 227 ms in a fight). The waiter clears it before it looks at `owner`, and
+    /// a release writes `owner` before it reads this: either the release sees it cleared and wakes, or the waiter
+    /// sees the lock free.
+    waking: AtomicBool,
     /// An object's state changed while it was held ([`Ctx::changed`]): its release wakes waiters.
     dirty: AtomicBool,
     m: Mutex<()>,
@@ -475,6 +481,7 @@ impl KernelLock {
             holder_site: AtomicUsize::new(0),
             takes: AtomicU32::new(0),
             waiters: AtomicU32::new(0),
+            waking: AtomicBool::new(false),
             dirty: AtomicBool::new(false),
             m: Mutex::new(()),
             free: Condvar::new(),
@@ -599,6 +606,7 @@ impl KernelLock {
                     .saturating_sub(parked.elapsed());
                 if !left.is_zero() {
                     g = wait_for(&self.free, g, left);
+                    self.waking.store(false, Ordering::SeqCst);
                     continue;
                 }
                 let thread = self.holder.load(Ordering::Relaxed);
@@ -612,6 +620,7 @@ impl KernelLock {
                 });
             }
             g = wait(&self.free, g);
+            self.waking.store(false, Ordering::SeqCst);
         }
         self.waiters.fetch_sub(1, Ordering::SeqCst);
         seen
@@ -633,9 +642,15 @@ impl KernelLock {
             self.changed.notify_all();
         }
         self.owner.store(0, Ordering::SeqCst);
-        if self.waiters.load(Ordering::SeqCst) > 0 {
+        if self.waiters.load(Ordering::SeqCst) > 0 && !self.waking.load(Ordering::SeqCst) {
             let _g = guard(&self.m);
-            self.free.notify_one();
+            // Asked again under `m`: the waiter seen above may have taken the lock by itself meanwhile, and a mark
+            // left with nobody asleep to clear it would stop every later wake. Under `m` a counted waiter is asleep
+            // on `free` (or was woken, and the mark says so).
+            if self.waiters.load(Ordering::SeqCst) > 0 && !self.waking.load(Ordering::SeqCst) {
+                self.waking.store(true, Ordering::SeqCst);
+                self.free.notify_one();
+            }
         }
     }
 
@@ -683,7 +698,8 @@ impl KernelLock {
         }
         self.depth.store(0, Ordering::Relaxed);
         self.owner.store(0, Ordering::SeqCst);
-        if self.waiters.load(Ordering::SeqCst) > 0 {
+        if self.waiters.load(Ordering::SeqCst) > 0 && !self.waking.load(Ordering::SeqCst) {
+            self.waking.store(true, Ordering::SeqCst);
             self.free.notify_one();
         }
         let was = w.leave_guest();
@@ -4743,6 +4759,59 @@ mod tests {
         e.call(slot("SetEvent"), &args![event]);
         assert_eq!(e.call(wait, &args![semaphore, 0xffff_ffffu32]).eax, 0);
         assert_eq!(e.mem.u32(p + 16), 0x5a5a);
+    }
+
+    /// b253: releases one after another while a woken waiter has not run yet wake nobody again
+    /// ([`super::KernelLock::waking`]). No wake is lost: every thread gets the lock, one at a time, with fewer and
+    /// with more threads than this machine has processors.
+    #[test]
+    fn no_waiter_of_the_kernel_lock_is_left_asleep() {
+        use super::KernelLock;
+        use std::cell::UnsafeCell;
+        use std::sync::atomic::Ordering;
+        struct Shared {
+            lock: KernelLock,
+            count: UnsafeCell<u64>,
+        }
+        // SAFETY: `count` is read and written only under `lock` (what the test shows).
+        unsafe impl Sync for Shared {}
+        for (threads, turns) in [(2u64, 40_000u64), (4, 20_000), (24, 2_000)] {
+            let shared = std::sync::Arc::new(Shared {
+                lock: KernelLock::new(),
+                count: UnsafeCell::new(0),
+            });
+            let (done, all) = std::sync::mpsc::channel();
+            for me in 1..=threads {
+                let (shared, done) = (shared.clone(), done.clone());
+                std::thread::spawn(move || {
+                    for turn in 0..turns {
+                        let l = &shared.lock;
+                        // As [`KernelLock::lock`] without a world (its barrier is no part of this).
+                        if l.owner
+                            .compare_exchange(0, me, Ordering::Acquire, Ordering::Relaxed)
+                            .is_err()
+                        {
+                            l.acquire_here(me, None);
+                        }
+                        l.depth.store(1, Ordering::Relaxed);
+                        // SAFETY: as above.
+                        unsafe { *shared.count.get() += 1 };
+                        if (turn + me) % 97 == 0 {
+                            std::thread::yield_now();
+                        }
+                        l.unlock();
+                    }
+                    done.send(()).unwrap();
+                });
+            }
+            for _ in 0..threads {
+                all.recv_timeout(std::time::Duration::from_secs(60))
+                    .expect("a thread was left waiting for a free lock");
+            }
+            // SAFETY: the threads are done.
+            assert_eq!(unsafe { *shared.count.get() }, threads * turns);
+            assert_eq!(shared.lock.waiters.load(Ordering::SeqCst), 0);
+        }
     }
 
     /// Work outside the kernel lock: another thread takes the lock while it runs, and the holds

@@ -3059,6 +3059,16 @@ por defecto en la b252 (`=0` lo apaga). Con el ritmo queda como la b249 sin él 
   las voces está tomado, el cambio queda anotado y entra, en orden, antes de la voz siguiente. Sólo con el segundo convertidor encendido
   (`Sound::apl`); antes, se espera como siempre. 72 pruebas del módulo bien en la PC (`cargo test -p engine-platform --lib -- dsound`, ya
   compila ahí): la mezcla con el candado tomado es la misma muestra por muestra. **Falta medir en la consola.**
+- **Candado del núcleo (`KernelLock::unlock`, sin interruptor):** en Horizon, avisar a un hilo le entrega el candado interno antes de que
+  tenga procesador; la liberación siguiente lo pedía y esperaba ahí (3 de 227 ms del principal en la pelea, b250). Ahora, con un hilo ya
+  avisado que todavía no corrió, no se vuelve a avisar. **La primera versión perdía un despertar** (el que esperaba lo tomaba solo entre la
+  mirada y el aviso, y la marca quedaba puesta): lo encontró `no_waiter_of_the_kernel_lock_is_left_asleep`; se vuelve a mirar bajo `m`.
+- **Copia de sonidos:** un búfer nuevo ya no pide su bloque de ceros (el primer `Unlock` lo tiraba). En la pelea era la mayor espera del
+  asignador dentro de `Sound::copy`. Tocado sin escribir, recibe el silencio en `Play`.
+- **renut, 24/12:** sin cambios desde `5c5e409a` (20/12, el que ya teníamos). Lo que coincide o sirve: su arreglo 65 es esta misma espera
+  del candado (principal 5,6 % → 0,0 %, con `svcWaitForAddress`; el nuestro sólo evita el aviso de más). spacemarine: PGO + LTO y el
+  resto de esa versión, +4,5–5,4 % de FPS. NFSMW: el hilo pesado con todos los núcleos y preferencia por el 3, 25,0 → 27,7 (según su
+  autor; necesita NPDM, no pedido). Compilar un sombreador presta prioridad sólo si espera el hilo que dibuja (su 591).
 - Presa (cow 18 10): las fotos de PC no miran hacia ella; las paredes estiradas siguen sin comparar.
 
 ### Guía de rendimiento de FNV (performance.moddinglinked.com, leída entera el 24/12)

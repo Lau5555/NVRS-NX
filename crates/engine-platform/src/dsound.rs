@@ -2427,8 +2427,21 @@ fn zeroed(bytes: u32) -> Option<Vec<u8>> {
 
 /// A buffer's voice: its samples as they are now ([`buffer_samples`]), its settings, not playing.
 fn voice_of(e: &Engine, at: u32, b: &Buffer) -> Voice {
+    voice_with(e, b, buffer_samples(e, at, b))
+}
+
+/// Switch (b253): the silence of a buffer started or given an effect before anything was written to it, which its
+/// voice went without until now ([`insert_buffer`]).
+fn fill_unwritten(voice: &mut Voice, bytes: u32) {
+    if voice.data.is_empty() {
+        voice.data = zeroed(bytes).unwrap_or_default().into();
+    }
+}
+
+/// [`voice_of`] with the samples `data`.
+fn voice_with(e: &Engine, b: &Buffer, data: super::mixer::Pcm) -> Voice {
     let mut v = Voice::new(
-        buffer_samples(e, at, b),
+        data,
         u16::from_le_bytes([b.format[2], b.format[3]]),
         u16::from_le_bytes([b.format[14], b.format[15]]),
     );
@@ -3413,7 +3426,18 @@ fn insert_buffer(e: &mut Engine, b: Buffer) -> u32 {
     let table = state!(e).sound.buffer_vtable;
     let at = object(e, table);
     if b.flags & DSBCAPS_PRIMARYBUFFER == 0 {
-        let v = voice_of(e, at, &b);
+        // Switch (b253): no block of silence for a new buffer: the game writes it whole before playing it, and its first
+        // `Unlock` threw the block away (a block asked for and given back per shot fired, each waiting for the
+        // allocator). One played with nothing written gets it then ([`fill_unwritten`]).
+        let unwritten = b.window == 0
+            && b.effect.is_none()
+            && state_ref!(e).sound.samples_in != Some(Samples::Guest)
+            && !state_ref!(e).sound.samples.contains_key(&at);
+        let v = if unwritten {
+            voice_with(e, &b, Default::default())
+        } else {
+            voice_of(e, at, &b)
+        };
         with_voice(e, at, |m, at| {
             m.all.insert(at, v);
         });
@@ -4630,8 +4654,10 @@ fn play(e: &mut Engine, this: Ptr, reserved: u32, priority: u32, flags: u32) -> 
     let Play::Playing { base, .. } = play else {
         unreachable!()
     };
+    let bytes = buffer(e, this).bytes;
     with_voice(e, this.addr(), |m, at| {
         if let Some(voice) = m.all.get_mut(&at) {
+            fill_unwritten(voice, bytes);
             voice.looping = looping;
             if !was_playing {
                 // The effect starts over 32 frames before the play position (`10046fb8`).
@@ -4808,6 +4834,7 @@ fn set_fx(e: &mut Engine, this: Ptr, count: u32, descriptions: Ptr, results: Ptr
             let b = buffer(e, this).clone();
             with_voice(e, this.addr(), |m, at| {
                 if let Some(v) = m.all.get_mut(&at) {
+                    fill_unwritten(v, b.bytes);
                     let source = std::mem::take(&mut v.data);
                     v.data = source.clone();
                     v.fx = Some(Box::new(fx_chain(&b, source)));
@@ -5883,6 +5910,30 @@ mod tests {
             assert_eq!(v.data.len(), 44100, "{store:?}");
             assert_eq!(v.data[..2], [8, 0], "{store:?}");
         }
+    }
+
+    /// b253: a new buffer's voice asks for no block; played with nothing written it is as long and as silent as it
+    /// was (it ends where it did), and a write before or after that is heard whole.
+    #[test]
+    fn a_buffer_played_with_nothing_written_is_silence_of_its_length() {
+        let mut e = engine();
+        let ds = start_up(&mut e);
+        let voices = hear(&mut e);
+        let (_, b) = create(&mut e, ds, 0x2e0, false, 1, 44100);
+        assert!(voices.lock().unwrap().all[&b].data.is_empty());
+        e.vcall(b, 0x30, &[0, 0, 0]);
+        {
+            let v = voices.lock().unwrap();
+            assert_eq!(v.all[&b].data.len(), 44100);
+            assert!(v.all[&b].data.iter().all(|&x| x == 0));
+        }
+        fill(&mut e, b, 44100, &[8; 22050]);
+        assert_eq!(voices.lock().unwrap().all[&b].data[..2], [8, 0]);
+        // Read through without a write: still nothing asked for, still played as silence.
+        let (_, c) = create(&mut e, ds, 0x2e0, false, 1, 44100);
+        fill(&mut e, c, 44100, &[0; 22050]);
+        e.vcall(c, 0x30, &[0, 0, 0]);
+        assert_eq!(voices.lock().unwrap().all[&c].data.len(), 44100);
     }
 
     #[test]
@@ -7403,7 +7454,10 @@ mod tests {
                 }
                 if let Some(held) = held {
                     assert!(held.post.some.load(std::sync::atomic::Ordering::Relaxed));
-                    assert_eq!(held.all[&made[0]].volume, if period < 2 { 0 } else { -100 * (period - 1) });
+                    assert_eq!(
+                        held.all[&made[0]].volume,
+                        if period < 2 { 0 } else { -100 * (period - 1) }
+                    );
                 }
                 if period == 6 {
                     e.vcall(made[3], 8, &[]);
