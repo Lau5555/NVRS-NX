@@ -7257,6 +7257,37 @@ pub(crate) fn truncate(e: &mut Engine, value: f64) -> i32 {
     .i32()
 }
 
+/// Switch (b250): what [`truncate`] dropped of the stick's last yaw and pitch steps (`f32` bits; main's thread).
+static TURN_LEFT_OVER: [std::sync::atomic::AtomicU32; 2] = [
+    std::sync::atomic::AtomicU32::new(0),
+    std::sync::atomic::AtomicU32::new(0),
+];
+
+/// Switch (b250): the stick's step with what the last frame's truncation dropped, on the console unless
+/// `NVSW_GIRO_FINO=0`. The original drops it, so a slow turn is slower the shorter the frame: a stick at 0.3 looks up
+/// at 7 degrees a second at 60 FPS and 11 at 20. `value` is the step's size, never negative.
+fn turn_step(e: &mut Engine, axis: usize, value: f64) -> i32 {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let on = cfg!(target_os = "horizon")
+        && *ON.get_or_init(|| !std::env::var("NVSW_GIRO_FINO").is_ok_and(|v| v.trim() == "0"));
+    if !on {
+        return truncate(e, value);
+    }
+    let (whole, left) = with_left_over(
+        value,
+        f32::from_bits(TURN_LEFT_OVER[axis].load(std::sync::atomic::Ordering::Relaxed)),
+    );
+    TURN_LEFT_OVER[axis].store(left.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    whole
+}
+
+/// The whole steps in `value` and `left` together, and what is left over.
+fn with_left_over(value: f64, left: f32) -> (i32, f32) {
+    let sum = value + f64::from(left);
+    let whole = sum.trunc();
+    (whole as i32, (sum - whole) as f32)
+}
+
 /// A game setting that holds an integer (`0043d4d0`).
 fn setting_int(e: &mut Engine, setting: u32) -> i32 {
     let value = typed_call!(
@@ -8318,13 +8349,15 @@ fn apply_look_input(
             if pitch_curve < floor {
                 pitch_curve = floor;
             }
-            yaw = truncate(
+            yaw = turn_step(
                 e,
+                0,
                 (x87_step(yaw_curve as f64) * unit_x as f64 * yaw_speed as f64 * time_step as f64)
                     .value(),
             );
-            pitch = truncate(
+            pitch = turn_step(
                 e,
+                1,
                 (x87_step(pitch_curve as f64)
                     * unit_y as f64
                     * pitch_speed as f64
@@ -8336,6 +8369,11 @@ fn apply_look_input(
             }
             if pitch_up {
                 pitch = pitch.wrapping_neg();
+            }
+        } else {
+            // A stick at rest: the next turn starts whole.
+            for left in &TURN_LEFT_OVER {
+                left.store(0, std::sync::atomic::Ordering::Relaxed);
             }
         }
     } else {

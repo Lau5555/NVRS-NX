@@ -2988,3 +2988,9 @@ bit, `the_loose_mix_is_the_same_mix`) y las posiciones se cuentan de una vez (a 
 
 **BSA (24/12):** `Fallout - Textures2.bsa` rearmado sin compresión (`~/fnv/medidas/bsa-1224`, 10.605 archivos iguales, 916 → 1536 MiB) para
 comparar con `serie-bsa.sh`; el original no se toca. Archivos sueltos no: son ~180.000.
+
+**Mando y FPS (24/12, partidas de Lauty en b241 y b248, `jug_suma/jug_swaps` de `[pad173]`):** el retraso es de 2,2 a 2,7 cuadros a cualquier
+velocidad, o sea 74–86 ms a 30–35 FPS, 101–109 a 20–25, 139–148 a 15–20 y ~167 a 10–15: al variar los FPS varía el retraso. Además cada giro
+usa la duración del cuadro anterior (5 a 10 % de diferencia típica, 11 a 30 % en uno de cada diez), el paso del juego se corta en 166 ms (por
+debajo de 6 FPS todo va en cámara lenta) y el juego descarta los decimales del giro. Esto último se arregla en b250 (`NVSW_GIRO_FINO`,
+encendido; `=0` lo apaga). Para el retraso, medir `NVSW_STICK_FRESCO=1` con dos y tres imágenes (`ruta-mando-salon.txt`).
