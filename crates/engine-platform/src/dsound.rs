@@ -7832,7 +7832,8 @@ mod tests {
         let mut v = Voices::default();
         let mut out = vec![1.0f32; 6 * 10];
         super::super::sound_out::Source::render(&mut v, 48000, 6, &mut out);
-        assert!(out.iter().all(|&s| s == 1.0), "nothing is written");
+        // (The port writes the silence itself: the period before must not be heard again.)
+        assert!(out.iter().all(|&s| s == 0.0), "silence");
     }
 
     /// A lock inside a voice's period (the output thread's calls need not end on one): after the

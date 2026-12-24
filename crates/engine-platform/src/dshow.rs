@@ -1754,7 +1754,7 @@ mod tests {
         assert!(samples.runs().is_empty(), "nothing decoded at Run");
         samples.start();
         let mut plain = super::super::mixer::Voice::new(
-            whole.iter().flat_map(|s| s.to_le_bytes()).collect(),
+            whole.iter().flat_map(|s| s.to_le_bytes()).collect::<Vec<u8>>(),
             2,
             16,
         );

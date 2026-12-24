@@ -2446,6 +2446,17 @@ fn indice_sd(path: &[u8]) -> Option<crate::indice::Hay> {
     Some(hay)
 }
 
+/// b250: lo que contesta [`listing_of`] a una búsqueda con comodín en una carpeta que, según el índice, no es una
+/// carpeta. En cinco minutos de juego (24/12) 380 de esas búsquedas fueron a la SD: 4,9 s en total.
+#[cfg(not(windows))]
+fn sin_carpeta(hay: crate::indice::Hay) -> Option<u32> {
+    match hay {
+        crate::indice::Hay::Nada => Some(ERROR_PATH_NOT_FOUND),
+        crate::indice::Hay::Archivo => Some(ERROR_FILE_NOT_FOUND),
+        crate::indice::Hay::Carpeta => None,
+    }
+}
+
 #[cfg(windows)]
 fn indice_sd(_: &[u8]) -> Option<crate::indice::Hay> {
     None
@@ -2619,6 +2630,10 @@ fn find_first_wild(e: &mut Engine, text: &[u8], data: Ptr) -> u32 {
                 // nv-rs-nx 7277e258: listed with the kernel lock given back (the SD card is slow
                 // and the sound thread's searches held main's platform calls 15-20 ms a frame).
                 let listado = engine_core::real_threads::without_kernel_lock_if_outermost(e, || {
+                    // b250: los sonidos están en los BSA y su carpeta suelta no existe: el índice lo sabe.
+                    if let Some(codigo) = indice_sd(directory).and_then(sin_carpeta) {
+                        return Err(codigo);
+                    }
                     listing_of(&real_folders(directory), pattern, &shown)
                 });
                 let mut listados = LISTADOS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -5486,6 +5501,23 @@ mod tests_player_files {
         );
         assert!(list("a.txt.").len() == 1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// b250: el índice contesta lo mismo que la SD por una carpeta que no está o que es un archivo.
+    #[cfg(not(windows))]
+    #[test]
+    fn the_index_answers_a_search_as_the_disk_does() {
+        use crate::indice::Hay;
+        let base = std::env::temp_dir().join(format!("nvrs-b250-{}", std::process::id()));
+        std::fs::create_dir_all(base.join("fx")).unwrap();
+        std::fs::write(base.join("suelto"), b"x").unwrap();
+        let listar = |nombre: &str| listing_of(&[base.join(nombre)], b"*.wav", nombre);
+        for (nombre, hay) in [("no", Hay::Nada), ("no\\hay", Hay::Nada), ("suelto", Hay::Archivo)] {
+            assert_eq!(listar(nombre).err(), sin_carpeta(hay), "{nombre}");
+        }
+        assert!(listar("fx").is_ok_and(|v| v.is_empty()));
+        assert_eq!(sin_carpeta(Hay::Carpeta), None);
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]
