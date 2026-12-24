@@ -33,6 +33,15 @@ Perfil de una pelea con la b250, 227 ms por cuadro con el perfilador puesto ([pe
 | Animación de personajes (`parallel_update_animation_scenegraph`) | 15 | Abierto |
 | Scripts (`script_run`) | 8 | Abierto |
 
+**Qué decide la duración del cuadro.** El principal larga los hilos 31 y 32 (`008c78c0`), dibuja y actualiza el sonido **mientras ellos trabajan**, y después los
+espera. En la pelea grande el cuadro dura lo del hilo 32 (146 ms) más lo que el principal hace antes de largarlo y después de esperarlo (unos 81):
+
+- **Ahorrar en el sonido o el dibujo no acorta la pelea grande:** sólo alarga la espera. En la chica, con menos física, sí se nota.
+- **Lo que cuenta:** la física del 32, y del principal `main_update_non_render_safe_ai_tasks` (40 ms, después de la espera: huesos 15, proyectiles e impactos 13), jugador
+  (11), scripts (8) y lo anterior al largado.
+- La espera la agrega un arreglo de nv-rs (`NV_SCRIPTS_AFTER_AI_TASKS`, `crates/host/src/fixes.rs`): el juego original corre los scripts a la vez que la IA. **No quitarlo:**
+  sin él un script puede chocar con el paso de física y colgar el juego.
+
 **La clave es la física.** El hilo 32 gasta 126 ms en Havok (choques 72, integrar 55) y el 31 está quieto 215 de 227. Con menos de 20 FPS el juego da siempre
 3 pasos de física por cuadro, de unos 42 ms cada uno.
 
@@ -45,7 +54,7 @@ Perfil de una pelea con la b250, 227 ms por cuadro con el perfilador puesto ([pe
 **Qué haría falta:**
 1. Abaratar un paso de Havok. Código: `crates/engine-typed/src/havok/` y `crates/engine-havok/src/units/`. Falta el perfil completo del hilo 32; el de la b250 sólo
    guardó 40 funciones suyas.
-2. Que el principal haga algo útil mientras espera (`wait_for_threads_leaving_their_counts`, llamado desde `fn_008705d0_scripts_after_ai_tasks`).
+2. Adelantar a la espera algo de lo que el principal hace después, si se demuestra que no toca lo mismo que los hilos 31 y 32.
 3. Escena y animación: buscar trabajo repetido por hueso y por objeto quieto.
 
 ## 2. El hilo principal hace casi todo, también fuera de las peleas
