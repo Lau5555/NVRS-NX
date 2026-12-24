@@ -11,16 +11,13 @@ versión de PC** (no se ganan cuadros bajando gráficos). Leer esto primero; el 
 | `../AGENTS.md`, `../reglas.md` | Reglas de trabajo, trampas conocidas y cómo compilar |
 | `../upstream-sync.md` | Qué se integró de Phase y qué revisar antes de integrar |
 | `../RENUT-Y-OVERLAYS.md` | Técnicas de otros ports |
-| `perfiles/` | Hilo principal de la b241, ms por cuadro (casino y aire libre). Los renglones inclusivos se solapan |
+| `perfiles/` | Hilo principal, ms por cuadro: casino y aire libre (b241) y pelea (b250). Los renglones inclusivos se solapan |
 
 ## Estado
 
-- Rama `local/switch-phase-b222`. En la consola: b248 recién instalada, **sin resultados todavía**.
-- **b241** (última medida): aire libre 26,6 FPS; casino 20 cruzando y 23,9 quieto; **combate 6,5 a 9** (una pasada, con capturas).
-- **b243–b247**: más dibujos por plantilla (luces que se mueven, desvanecidos, esqueletos, reflejos, `Lighting30`). Sin medir.
-- **b248**: arranque sin la traba de SaltyNX. **Su arreglo del terreno lejano estaba mal**: los parches siguen (jugada el 24/12). Corregido para la b249.
-- **b249, en preparación** (todavía no está en la rama): una sola copia de cada sonido (`Pcm` en `ds-mix/src/mixer.rs`, `dsound.rs`) por el cierre sin memoria de la b241. `ds-mix` pasa sus
-  pruebas; sin correr en consola.
+- **Empezar por [PROBLEMAS.md](PROBLEMAS.md)**: los problemas más grandes, con medidas, y qué ya se probó en cada uno.
+- Rama `local/switch-phase-b222`, publicada hasta la **b252**, a medio medir. La b253 está escrita, sin publicar ni compilar.
+- Esta página conserva las medidas de la b241, la última con perfil del casino y del aire libre.
 
 ## Dónde se va el tiempo
 
@@ -37,20 +34,8 @@ Ms por cuadro del hilo principal, b241:
 
 - Los renglones se solapan. El perfil propio es plano: ninguna función pasa del 2 %.
 - **Al aire libre, `script_run` marca 9 ms, pero casi 6 son el teletransporte (`coc`) de la propia ruta.** No es un costo del juego.
-- **Combate:** el hilo de render ocupa unos 14 ms de un cuadro de 135. Lo demás es lógica en el hilo principal. **Falta el perfil.**
+- **Combate:** ver PROBLEMAS.md, punto 1.
 - **Interiores pesados** (Big Horn Saloon): ahí también manda la GPU, y el retraso del mando pasa de 65 a 150 ms.
-
-## Lo que más ayudaría
-
-1. **Perfil del combate:** una pelea sostenida en Goodsprings con `NVSW_PERFIL_HOST=1`. En la b241 el hilo principal es el **6**:
-   `NVSW_PERFIL_COMPLETO=5,6` y `NVSW_PERFIL_HILO=6`. Después, atacar lo que salga: IA, física, sonido, partículas o animación.
-2. **Leer el código** de esas partes en `crates/engine-typed/src/` (`ai`, `havok`, `game_sound`, `audio`, `animation`, `process`) buscando trabajo repetido por
-   cuadro, búsquedas lineales y copias. No hace falta consola.
-3. **Actualizar la escena y qué se ve:** son 28 ms sumados en el casino, con solapes.
-4. **Preparar un cuadro mientras se dibuja el anterior.** Los dos intentos de repartir trabajo fallaron: `NV_PAR_BONES` no ganó y `NV_PAR_RENDER=1` baja a 2–3 FPS
-   sin que se sepa por qué.
-5. **Mando:** `NVSW_STICK_FRESCO=1` bajó el retraso de 164 a 128 ms en la b207. Falta repetirlo en el salón.
-6. **Tirones:** personaje que aparece (~250 ms, su camino se calcula en el momento) y cruce de celdas.
 
 ## Reglas que no se rompen
 
