@@ -1117,35 +1117,102 @@ pub mod audout {
         ) -> u32;
     }
 
-    /// Opens the console's sound out, once in the run (`audoutInitialize` then
-    /// `audoutStartAudioOut`): false, said on stderr, when libnx refused (the game's sound is then
-    /// not heard). The host's start calls it (`[start] 8h.1 audout iniciado`) and the first stream
-    /// too; whoever comes second gets the first's answer.
+    /// b241: la salida de sonido ya está abierta y andando.
+    static ABIERTO: AtomicBool = AtomicBool::new(false);
+    /// b241: intentos de abrirla (el candado deja uno a la vez).
+    static INTENTOS: Mutex<u32> = Mutex::new(0);
+    /// b241: los intentos del arranque del host y la espera entre uno y otro.
+    const INTENTOS_AL_ARRANCAR: u32 = 5;
+    const ENTRE_INTENTOS: std::time::Duration = std::time::Duration::from_millis(50);
+    /// b241: cada cuántos búferes mudos prueba otra vez el hilo del sonido (unos 2 s).
+    const MUDOS_POR_INTENTO: u32 = 94;
+
+    /// b241: `NVSW_AUDOUT_FALLA=N` da por fallidos los primeros N intentos, para probar el camino.
+    fn fallas_pedidas() -> u32 {
+        std::env::var("NVSW_AUDOUT_FALLA").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0)
+    }
+
+    /// One attempt at opening the console's sound out (`audoutInitialize` then `audoutStartAudioOut`), nothing when it is
+    /// open already. libnx undoes a failed `audoutInitialize` itself, so it can be called again. A failure is said on
+    /// stderr and in `audio.txt`, and so is the attempt that succeeds after one.
+    fn intentar() -> bool {
+        let mut n = INTENTOS.lock().unwrap_or_else(|e| e.into_inner());
+        if ABIERTO.load(Ordering::Acquire) {
+            return true;
+        }
+        *n += 1;
+        let (que, rc) = if *n <= fallas_pedidas() {
+            ("NVSW_AUDOUT_FALLA", u32::MAX)
+        } else {
+            // SAFETY: libnx's audio out; 0 is success for both calls.
+            match unsafe { audoutInitialize() } {
+                0 => ("audoutStartAudioOut", unsafe { audoutStartAudioOut() }),
+                rc => ("audoutInitialize", rc),
+            }
+        };
+        if rc != 0 {
+            // Los primeros y después uno de cada 30: el hilo del sonido prueba toda la partida.
+            if *n <= INTENTOS_AL_ARRANCAR || *n % 30 == 0 {
+                let dicho = format!("sound: {que} failed (0x{rc:08x}), attempt {n}");
+                eprintln!("{dicho}");
+                linea(&dicho);
+            }
+            return false;
+        }
+        if *n > 1 {
+            let dicho = format!("sound: audout opened at attempt {n}");
+            eprintln!("{dicho}");
+            linea(&dicho);
+        }
+        ABIERTO.store(true, Ordering::Release);
+        true
+    }
+
+    /// Opens the console's sound out, at the host's start (`[start] 8h.1 audout iniciado`). b241: up to
+    /// [`INTENTOS_AL_ARRANCAR`] times. One failure (0xe401, 3 starts of 338) used to be kept for the whole run: the game was
+    /// told there is no sound device and never got to make its Direct3D device. When none works the game still has a
+    /// device ([`mix`]) and [`feed`] goes on trying.
     pub fn start_device() -> bool {
-        static OPENED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *OPENED.get_or_init(|| {
-            // SAFETY: libnx's audio out, opened once per process; 0 is success for both calls.
-            let init = unsafe { audoutInitialize() };
-            if init != 0 {
-                eprintln!(
-                    "sound: audoutInitialize failed (0x{init:08x}); the game's sound is not heard"
-                );
-                return false;
+        (0..INTENTOS_AL_ARRANCAR).any(|k| {
+            if k > 0 {
+                std::thread::sleep(ENTRE_INTENTOS);
             }
-            let started = unsafe { audoutStartAudioOut() };
-            if started != 0 {
-                eprintln!(
-                    "sound: audoutStartAudioOut failed (0x{started:08x}); the game's sound is not heard"
-                );
-                return false;
-            }
-            true
+            intentar()
         })
     }
 
-    /// The device's mix format ([`super::device_mix`]): the rate and channels libnx opens.
+    /// The device's mix format ([`super::device_mix`]): the rate and channels libnx opens. b241: always, the console has
+    /// its speakers whether or not they are open yet.
     pub fn mix() -> Option<(u32, Layout)> {
-        start_device().then_some((SAMPLE_RATE, Layout::STEREO))
+        Some((SAMPLE_RATE, Layout::STEREO))
+    }
+
+    /// b241: until the sound out opens, the mix is pulled at the device's pace and thrown away, so the game's sounds go on
+    /// and end, with an attempt every [`MUDOS_POR_INTENTO`] buffers. False when the thread has to end first.
+    fn esperar_dispositivo(source: &Mutex<dyn Source>, frames: &mut [f32], stop: &AtomicBool) -> bool {
+        let cada = std::time::Duration::from_micros(
+            (frames.len() / usize::from(CHANNELS)) as u64 * 1_000_000 / u64::from(SAMPLE_RATE),
+        );
+        let mut mudos = 0u32;
+        let mut sigue = std::time::Instant::now();
+        while !ABIERTO.load(Ordering::Acquire) {
+            if stop.load(Ordering::Relaxed) || SALIENDO.load(Ordering::Relaxed) {
+                return false;
+            }
+            if mudos % MUDOS_POR_INTENTO == 0 && intentar() {
+                break;
+            }
+            mudos = mudos.wrapping_add(1);
+            super::fill(source, SAMPLE_RATE, CHANNELS, frames, true);
+            sigue += cada;
+            let ahora = std::time::Instant::now();
+            if sigue > ahora {
+                std::thread::sleep(sigue - ahora);
+            } else {
+                sigue = ahora;
+            }
+        }
+        true
     }
 
     /// One buffer and the block it reads from. The block is never freed: libnx keeps it while it
@@ -1284,6 +1351,9 @@ pub mod audout {
         eprintln!("sound: audout: hilo del sonido arrancado");
         let mut slots: Vec<Slot> = (0..BUFFERS).map(|_| Slot::new()).collect();
         let mut frames = vec![0f32; (BUFFER_BYTES / 4) * usize::from(CHANNELS)];
+        if !esperar_dispositivo(&*source, &mut frames, &stop) {
+            return;
+        }
         for slot in &mut slots {
             give(&*source, &mut frames, &mut slot.buffer);
         }
@@ -1359,9 +1429,6 @@ pub mod audout {
     /// [`super::start`] on the console: the device opened and the feeder thread going, at the
     /// device's own format ([`SAMPLE_RATE`], [`CHANNELS`]) whatever layout is asked for.
     pub fn start(source: Arc<Mutex<dyn Source>>, _want: Option<Layout>) -> Result<Output, Refused> {
-        if !start_device() {
-            return Err(Refused::NoDevice);
-        }
         let stop = Arc::new(AtomicBool::new(false));
         let lost = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();

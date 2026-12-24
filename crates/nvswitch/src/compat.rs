@@ -301,22 +301,24 @@ const REENT_SIZE: usize = 0x240;
 const REENT_STDIN: usize = 0x08;
 /// `sizeof(__FILE)`, el elemento de `__sf`.
 const SF_SIZE: usize = 0xb8;
-/// Ranuras del pozo de `_reent`: una por **página de TLS distinta**, no por hilo creado. libnx le
-/// vuelve a dar la página de un hilo muerto al siguiente que crea, así que la ranura se recicla con
-/// la página ([`reent_slot`]) y una corrida larga (una pista de sonido o de música crea y entierra
+/// Ranuras del pozo de `_reent`: una por **región de TLS distinta**, no por hilo creado. El kernel le
+/// vuelve a dar la región de un hilo muerto al siguiente que se crea, así que la ranura se recicla con
+/// ella ([`reent_slot`]) y una corrida larga (una pista de sonido o de música crea y entierra
 /// su decodificador) no agota el pozo. Cada ranura es de 0x240 B.
-const REENTS: usize = 128;
-/// Lo que mide la página de TLS que el kernel le da a cada hilo.
-const TLS_PAGE: usize = 0x1000;
+const REENTS: usize = 512;
+/// Lo que mide la región de TLS que el kernel le da a cada hilo. b241: son 0x200 bytes, ocho hilos por página de
+/// 0x1000; hasta la b240 la ranura iba por página, así que hasta ocho hilos vivos compartían un `_reent` (`errno`,
+/// `deviceData`) y cada hilo nuevo lo ponía a cero con los otros usándolo.
+const TLS_REGION: usize = 0x200;
 
 #[repr(align(16))]
 struct ReentPool([u8; REENT_SIZE * REENTS]);
 
 /// Los `struct _reent` de los hilos, de a uno ([`newlib_reent`]).
 static mut REENT_POOL: ReentPool = ReentPool([0; REENT_SIZE * REENTS]);
-/// La página de TLS de cada ranura entregada, para reconocerla si el hilo vuelve ([`reent_slot`]).
-static mut REENT_PAGES: [usize; REENTS] = [0; REENTS];
-/// Cuántas ranuras se entregaron: las primeras [`REENT_USED`] de [`REENT_PAGES`].
+/// La región de TLS de cada ranura entregada, para reconocerla si el hilo vuelve ([`reent_slot`]).
+static mut REENT_REGIONS: [usize; REENTS] = [0; REENTS];
+/// Cuántas ranuras se entregaron: las primeras [`REENT_USED`] de [`REENT_REGIONS`].
 static REENT_USED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// El candado del reparto: los hilos del juego se crean de a varios a la vez.
 static REENT_TAKE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -395,14 +397,14 @@ fn texto_a(line: &mut [u8], mut at: usize, texto: &[u8]) -> usize {
     at + texto.len()
 }
 
-/// Bloque 64: la ranura de [`REENT_POOL`] para el hilo de esta página de TLS, con `true` si la
-/// ranura ya era suya y `false` si es nueva. `None` sólo si el pozo se llenó de páginas distintas.
+/// Bloque 64: la ranura de [`REENT_POOL`] para el hilo de esta región de TLS, con `true` si la
+/// ranura ya era suya y `false` si es nueva. `None` sólo si el pozo se llenó de regiones distintas.
 ///
 /// libnx no le da una página de TLS nueva a cada hilo: la de un hilo que muere vuelve al pozo del
 /// kernel y se la lleva el siguiente, así que el decodificador de la pista 12 cae en la misma
 /// página que el de la 3. Sin esta tabla, cada decodificador gastaba una ranura de las [`REENTS`] y
 /// una corrida larga se quedaba sin `_reent` en algún hilo.
-unsafe fn reent_slot(pagina: usize) -> Option<(usize, bool)> {
+unsafe fn reent_slot(region: usize) -> Option<(usize, bool)> {
     use std::sync::atomic::Ordering;
     while REENT_TAKE.swap(true, Ordering::Acquire) {
         core::hint::spin_loop();
@@ -411,14 +413,14 @@ unsafe fn reent_slot(pagina: usize) -> Option<(usize, bool)> {
     let mut out = None;
     for i in 0..usadas {
         // SAFETY: `i < usadas <= REENTS`.
-        if unsafe { REENT_PAGES[i] } == pagina {
+        if unsafe { REENT_REGIONS[i] } == region {
             out = Some((i, true));
             break;
         }
     }
     if out.is_none() && usadas < REENTS {
         // SAFETY: `usadas < REENTS`.
-        unsafe { REENT_PAGES[usadas] = pagina };
+        unsafe { REENT_REGIONS[usadas] = region };
         REENT_USED.store(usadas + 1, Ordering::Relaxed);
         out = Some((usadas, false));
     }
@@ -447,19 +449,19 @@ unsafe fn newlib_reent() {
     let tv = tp + TV_OFF;
     let magic = unsafe { core::ptr::read_volatile(tv as *const u32) };
     let slot = (tv + TV_REENT) as *mut *mut u8;
-    // La página de TLS es la identidad del hilo para el kernel: si libnx se la da a otro hilo más
+    // La región de TLS es la identidad del hilo para el kernel: si se la da a otro hilo más
     // adelante, ese hilo encuentra en la tabla su misma ranura y la reusa.
-    let pagina = tv & !(TLS_PAGE - 1);
-    let taken = unsafe { reent_slot(pagina) };
+    let region = tv & !(TLS_REGION - 1);
+    let taken = unsafe { reent_slot(region) };
     let r = match taken {
         Some((n, _)) => {
-            // SAFETY: `n < REENTS` lo garantiza `reent_slot`, y una página de TLS es de un solo
+            // SAFETY: `n < REENTS` lo garantiza `reent_slot`, y una región de TLS es de un solo
             // hilo vivo a la vez.
             let block = unsafe { core::ptr::addr_of_mut!(REENT_POOL.0) }.cast::<u8>();
             let r = unsafe { block.add(n * REENT_SIZE) };
             unsafe {
                 // Se arma como `_REENT_INIT_PTR` también cuando se recicla: el hilo anterior de la
-                // página pudo dejar `errno` puesto o un `__FILE` a medio abrir.
+                // región pudo dejar `errno` puesto o un `__FILE` a medio abrir.
                 core::ptr::write_bytes(r, 0, REENT_SIZE);
                 let sf = core::ptr::addr_of!(__sf);
                 for i in 0..3 {

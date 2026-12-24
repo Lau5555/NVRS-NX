@@ -2675,3 +2675,18 @@ al casino.
 de los que se mueven quedan dentro de la tolerancia. Las filas «(no puesto)» son registros que el dibujo de siempre no escribe. Quedan dos por mirar:
 `Toggles` verde (hay niebla o no), 375 dibujos: la firma mira `fog_index` antes de que el dibujo lo ponga, sin confirmar; y `LightData[1]` en la
 pasada 0x132, 371. Juntas, 1,6 % de lo comparado. `EmittanceColor` y `AmbientColor` siguen siendo restos de otro dibujo.
+
+## La traba al arrancar: el sonido (23/12)
+
+`stderr.txt` de la consola, 347 arranques: tres con `audoutInitialize failed (0x0000e401)` (índices 181, 336 y 340: b200 y dos de la b238), y son los
+tres que nunca presentaron un cuadro. Ninguna falla de sonido siguió de largo y ninguna traba tuvo el sonido abierto. `start.txt` ya lo decía
+(«8h.1 audout no arrancó»). En esas corridas la ventana hija es 0xb8 y no 0xc0: el hilo de sonido del juego no llegó a pedir sus dos recursos.
+
+- `start_device` guardaba el primer «no» para toda la corrida; `dsound` contestaba entonces `DSERR_NODRIVER` y el juego no llegaba a `CreateDevice`. Dónde
+  espera exactamente no se vio (las pilas de la b240 lo dirían); por qué falla `audoutInitialize` (0xe401 = kernel 114, handle inválido) tampoco.
+- **b241**: cinco intentos con 50 ms entre uno y otro; si ninguno abre, el juego igual tiene placa, el hilo del sonido tira la mezcla a ritmo real y prueba cada
+  2 s. `NVSW_AUDOUT_FALLA=N` da por fallidos los primeros N, para reproducirlo. Probado en la PC con libnx simulada; falta la consola.
+
+**`_reent` compartido** (también b241, hallado en el mismo repaso; sin prueba de que cause esta traba): la tabla de `compat.rs` repartía un `_reent` por página
+de TLS de 0x1000, pero el kernel pone ocho hilos por página (regiones de 0x200). Hasta ocho hilos vivos compartían `errno` y `deviceData`, y cada hilo nuevo los
+ponía a cero. Ahora es uno por región.
