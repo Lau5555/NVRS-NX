@@ -11,6 +11,10 @@
 //! Al principio de cada envío va siempre una (lo del envío anterior puede seguir en la GPU y la CPU
 //! pudo escribir buffers mapeados). La granularidad es el recurso entero. `NV_B_BARRERAS=todas`
 //! vuelve a la barrera entre cada comando del paso 3.
+//!
+//! b254, `NVSW_BARRERA_LIGERA=1`: entre comandos de los motores 3D y de cómputo alcanza con esperar a que
+//! terminen y soltar las cachés de texturas y shaders (los dos escriben y leen por la L2). La completa
+//! (frenar la cola entera y soltar la L2) queda para las copias, que no pasan por ella, y para el principio del envío.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -35,15 +39,24 @@ pub(crate) fn de_buffer(b: &Arc<BufferDk>) -> Id {
 pub(crate) struct Accesos {
     pub lee: Vec<Id>,
     pub escribe: Vec<(Id, bool)>,
+    /// Usa el motor de copias (o algo que no pasa por la L2): su barrera es la completa.
+    pub copia: bool,
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct Riesgos {
     escritos: HashMap<Id, bool>,
     leidos: HashSet<Id>,
+    /// Hubo una copia desde la última barrera.
+    copiado: bool,
 }
 
 impl Riesgos {
+    /// Si la barrera antes de `a` puede ser la ligera: ni lo grabado desde la última ni `a` copian.
+    pub fn alcanza_ligera(&self, a: &Accesos) -> bool {
+        !self.copiado && !a.copia
+    }
+
     /// Si `a` necesita una barrera antes.
     pub fn choca(&self, a: &Accesos) -> bool {
         a.lee.iter().any(|r| self.escritos.contains_key(r))
@@ -55,9 +68,11 @@ impl Riesgos {
     pub fn barrera(&mut self) {
         self.escritos.clear();
         self.leidos.clear();
+        self.copiado = false;
     }
 
     pub fn anotar(&mut self, a: Accesos) {
+        self.copiado |= a.copia;
         self.leidos.extend(a.lee);
         for (w, adjunto) in a.escribe {
             let e = self.escritos.entry(w).or_insert(adjunto);
@@ -72,9 +87,15 @@ pub(crate) fn todas() -> bool {
     *V.get_or_init(|| std::env::var("NV_B_BARRERAS").is_ok_and(|v| v.trim() == "todas"))
 }
 
+/// `NVSW_BARRERA_LIGERA=1` (leído una vez; por omisión, siempre la completa).
+pub(crate) fn ligeras() -> bool {
+    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *V.get_or_init(|| std::env::var("NVSW_BARRERA_LIGERA").is_ok_and(|v| v.trim() == "1"))
+}
+
 /// Lo que escriben las escrituras de la cola (con el motor de copias).
 pub(crate) fn de_la_cola(esc: &[Escritura]) -> Accesos {
-    let mut a = Accesos::default();
+    let mut a = Accesos { copia: !esc.is_empty(), ..Accesos::default() };
     for e in esc {
         match e {
             Escritura::Cero { buffer } | Escritura::Buffer { buffer, .. } => a.escribe.push((de_buffer(buffer), false)),
@@ -107,7 +128,10 @@ fn del_grupo(g: &BindGroupDk, a: &mut Accesos) {
 }
 
 pub(crate) fn de(c: &Comando) -> Accesos {
-    let mut a = Accesos::default();
+    let mut a = Accesos {
+        copia: !matches!(c, Comando::Pasada(_) | Comando::Computo(_) | Comando::Timestamp { .. }),
+        ..Accesos::default()
+    };
     match c {
         Comando::CopiarBuffer { origen, destino, .. } => {
             a.lee.push(de_buffer(origen));

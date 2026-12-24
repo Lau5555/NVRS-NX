@@ -215,6 +215,25 @@ typedef struct Slab {
     Slot *slots;
 } Slab;
 
+// b254: a shader program and where its only copy lives. The game's ~2,300 pipelines are made of ~290 programs, and
+// each pipeline kept its own copy in a memory block of its own (over half of all the blocks alive), so two pipelines
+// never had "the same shaders" for dkp_bind. A program stays until the context closes: its room is never written
+// again, so no list can meet other code at its address.
+typedef struct Program {
+    struct Program *next;
+    uint8_t hash[SHA256_HASH_SIZE];
+    size_t size;
+    DkShader shader;
+} Program;
+
+typedef struct CodeBlock {
+    struct CodeBlock *next;
+    DkMemBlock memory;
+    uint32_t used, room;
+} CodeBlock;
+
+enum { code_block_size = 1 << 20, program_buckets = 256 };
+
 typedef struct {
     DkDevice device;
     DkQueue queue;
@@ -243,6 +262,10 @@ typedef struct {
     DkFence frame_fences[4];
     bool frame_pending[4];
     uint32_t frames_presented;
+    // The shared programs, by their hash's first byte (code_lock).
+    Mutex code_lock;
+    Program *programs[program_buckets];
+    CodeBlock *code_blocks;
 } Context;
 
 typedef struct {
@@ -325,7 +348,7 @@ typedef struct {
 
 typedef struct {
     Context *ctx;
-    DkMemBlock code;
+    DkMemBlock code; // NULL: its programs are shared (shared_program)
     DkShader shaders[2];
     DkPrimitive primitive;
     bool restart_enable;
@@ -401,7 +424,7 @@ typedef struct {
 
 typedef struct {
     Context *ctx;
-    DkMemBlock code;
+    DkMemBlock code; // as Pipeline's
     DkShader shader;
 } ComputePipeline;
 
@@ -567,6 +590,7 @@ void *dkp_open(void) {
         return NULL;
     mutexInit(&ctx->queue_lock);
     mutexInit(&ctx->alloc_lock);
+    mutexInit(&ctx->code_lock);
     mutexInit(&pool_lock);
     pool_closed = false;
 
@@ -653,6 +677,18 @@ void dkp_close(void *ptr) {
         destroy_memory(slab->memory, slab->flags);
         free(slab->slots);
         free(slab);
+    }
+    for (uint32_t i = 0; i < program_buckets; ++i)
+        while (ctx->programs[i]) {
+            Program *program = ctx->programs[i];
+            ctx->programs[i] = program->next;
+            free(program);
+        }
+    while (ctx->code_blocks) {
+        CodeBlock *block = ctx->code_blocks;
+        ctx->code_blocks = block->next;
+        destroy_memory(block->memory, gpu_flags | DkMemBlockFlags_Code);
+        free(block);
     }
     flush_pool();
     destroy_memory(ctx->descriptors, gpu_flags);
@@ -945,6 +981,84 @@ static bool check_dksh(const uint8_t *bytes, size_t size, uint32_t type) {
            (type != 0 || !read_le32(entry + 28) || read_le32(entry + 24) < code);
 }
 
+// `NVSW_SHADERS_JUNTOS=0`: every pipeline keeps its own copy of its programs, as before b254.
+static int shared_code_state = -1; // -1: not read yet
+static bool shared_code(void) {
+    int s = __atomic_load_n(&shared_code_state, __ATOMIC_RELAXED);
+    if (s < 0) {
+        const char *v = getenv("NVSW_SHADERS_JUNTOS");
+        s = !(v && v[0] == '0' && v[1] == 0);
+        __atomic_store_n(&shared_code_state, s, __ATOMIC_RELAXED);
+    }
+    return s != 0;
+}
+
+// {programs, their bytes, times one was taken again, code blocks}.
+static uint64_t program_stats[4];
+void dkp_program_stats(uint64_t *out) {
+    for (int i = 0; i < 4; ++i)
+        out[i] = __atomic_load_n(&program_stats[i], __ATOMIC_RELAXED);
+}
+
+// The shared program of a DKSH image that check_dksh accepted: the one there is, or a new one. False: no memory, or
+// deko3d refused it.
+static bool shared_program(Context *ctx, const uint8_t *dksh, size_t size, DkStage stage, DkShader *out) {
+    uint8_t hash[SHA256_HASH_SIZE];
+    sha256CalculateHash(hash, dksh, size);
+    bool ok = false;
+    mutexLock(&ctx->code_lock);
+    Program **bucket = &ctx->programs[hash[0]];
+    for (Program *program = *bucket; program; program = program->next)
+        if (program->size == size && !memcmp(program->hash, hash, sizeof(hash))) {
+            ok = dkShaderGetStage(&program->shader) == stage;
+            if (ok)
+                *out = program->shader;
+            __atomic_fetch_add(&program_stats[2], 1, __ATOMIC_RELAXED);
+            goto done;
+        }
+    // DKSH sizes are multiples of DK_SHADER_CODE_ALIGNMENT, so whatever follows stays aligned.
+    CodeBlock *block = ctx->code_blocks;
+    if (!block || block->room - block->used < size) {
+        const uint32_t wanted = size + DK_SHADER_CODE_UNUSABLE_SIZE > code_block_size
+                                    ? (uint32_t)size + DK_SHADER_CODE_UNUSABLE_SIZE : code_block_size;
+        block = calloc(1, sizeof(*block));
+        if (!block)
+            goto done;
+        block->memory = make_memory(ctx->device, wanted, gpu_flags | DkMemBlockFlags_Code);
+        if (!block->memory) {
+            free(block);
+            goto done;
+        }
+        block->room = dkMemBlockGetSize(block->memory) - DK_SHADER_CODE_UNUSABLE_SIZE;
+        block->next = ctx->code_blocks;
+        ctx->code_blocks = block;
+        __atomic_fetch_add(&program_stats[3], 1, __ATOMIC_RELAXED);
+    }
+    Program *program = calloc(1, sizeof(*program));
+    if (!program)
+        goto done;
+    memcpy((uint8_t *)dkMemBlockGetCpuAddr(block->memory) + block->used, dksh, size);
+    DkShaderMaker maker;
+    dkShaderMakerDefaults(&maker, block->memory, block->used);
+    dkShaderInitialize(&program->shader, &maker);
+    if (!dkShaderIsValid(&program->shader) || dkShaderGetStage(&program->shader) != stage) {
+        free(program);
+        goto done;
+    }
+    block->used += (uint32_t)size;
+    memcpy(program->hash, hash, sizeof(hash));
+    program->size = size;
+    program->next = *bucket;
+    *bucket = program;
+    *out = program->shader;
+    __atomic_fetch_add(&program_stats[0], 1, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&program_stats[1], size, __ATOMIC_RELAXED);
+    ok = true;
+done:
+    mutexUnlock(&ctx->code_lock);
+    return ok;
+}
+
 void *dkp_pipeline(void *ptr, const DkpPipelineDesc *desc) {
     Context *ctx = ptr;
     if (!ctx || !desc || !check_dksh(desc->vert, desc->vert_size, 0) ||
@@ -955,26 +1069,34 @@ void *dkp_pipeline(void *ptr, const DkpPipelineDesc *desc) {
     if (!p)
         return NULL;
     p->ctx = ctx;
-    // DKSH sizes are multiples of DK_SHADER_CODE_ALIGNMENT, so the fragment program stays aligned.
-    p->code = make_memory(ctx->device, (uint64_t)desc->vert_size + desc->frag_size + DK_SHADER_CODE_UNUSABLE_SIZE,
-                          gpu_flags | DkMemBlockFlags_Code);
-    if (!p->code) {
-        free(p);
-        return NULL;
-    }
-    uint8_t *code = dkMemBlockGetCpuAddr(p->code);
-    memcpy(code, desc->vert, desc->vert_size);
-    memcpy(code + desc->vert_size, desc->frag, desc->frag_size);
-    DkShaderMaker maker;
-    dkShaderMakerDefaults(&maker, p->code, 0);
-    dkShaderInitialize(&p->shaders[0], &maker);
-    dkShaderMakerDefaults(&maker, p->code, (uint32_t)desc->vert_size);
-    dkShaderInitialize(&p->shaders[1], &maker);
-    if (!dkShaderIsValid(&p->shaders[0]) || dkShaderGetStage(&p->shaders[0]) != DkStage_Vertex ||
-        !dkShaderIsValid(&p->shaders[1]) || dkShaderGetStage(&p->shaders[1]) != DkStage_Fragment) {
-        destroy_memory(p->code, gpu_flags | DkMemBlockFlags_Code);
-        free(p);
-        return NULL;
+    if (shared_code()) {
+        if (!shared_program(ctx, desc->vert, desc->vert_size, DkStage_Vertex, &p->shaders[0]) ||
+            !shared_program(ctx, desc->frag, desc->frag_size, DkStage_Fragment, &p->shaders[1])) {
+            free(p);
+            return NULL;
+        }
+    } else {
+        // DKSH sizes are multiples of DK_SHADER_CODE_ALIGNMENT, so the fragment program stays aligned.
+        p->code = make_memory(ctx->device, (uint64_t)desc->vert_size + desc->frag_size + DK_SHADER_CODE_UNUSABLE_SIZE,
+                              gpu_flags | DkMemBlockFlags_Code);
+        if (!p->code) {
+            free(p);
+            return NULL;
+        }
+        uint8_t *code = dkMemBlockGetCpuAddr(p->code);
+        memcpy(code, desc->vert, desc->vert_size);
+        memcpy(code + desc->vert_size, desc->frag, desc->frag_size);
+        DkShaderMaker maker;
+        dkShaderMakerDefaults(&maker, p->code, 0);
+        dkShaderInitialize(&p->shaders[0], &maker);
+        dkShaderMakerDefaults(&maker, p->code, (uint32_t)desc->vert_size);
+        dkShaderInitialize(&p->shaders[1], &maker);
+        if (!dkShaderIsValid(&p->shaders[0]) || dkShaderGetStage(&p->shaders[0]) != DkStage_Vertex ||
+            !dkShaderIsValid(&p->shaders[1]) || dkShaderGetStage(&p->shaders[1]) != DkStage_Fragment) {
+            destroy_memory(p->code, gpu_flags | DkMemBlockFlags_Code);
+            free(p);
+            return NULL;
+        }
     }
 
     p->primitive = desc->primitive;
@@ -1074,6 +1196,13 @@ void *dkp_compute_pipeline(void *ptr, const uint8_t *dksh, size_t size) {
     if (!p)
         return NULL;
     p->ctx = ctx;
+    if (shared_code()) {
+        if (!shared_program(ctx, dksh, size, DkStage_Compute, &p->shader)) {
+            free(p);
+            return NULL;
+        }
+        return p;
+    }
     p->code = make_memory(ctx->device, (uint64_t)size + DK_SHADER_CODE_UNUSABLE_SIZE, gpu_flags | DkMemBlockFlags_Code);
     if (!p->code) {
         free(p);

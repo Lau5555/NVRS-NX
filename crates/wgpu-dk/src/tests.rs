@@ -209,21 +209,40 @@ fn la_barrera_va_solo_donde_hay_riesgo() {
     use crate::riesgos::{Accesos, Riesgos};
     let (t, u, b) = (1usize, 2usize, 3usize);
     let mut r = Riesgos::default();
-    let pasada_t = || Accesos { lee: vec![b], escribe: vec![(t, true)] };
+    let pasada_t = || Accesos { lee: vec![b], escribe: vec![(t, true)], copia: false };
     r.anotar(pasada_t());
     assert!(!r.choca(&pasada_t()), "otra pasada sobre el mismo adjunto: sin barrera");
     r.anotar(pasada_t());
-    let muestrea_t = Accesos { lee: vec![t], escribe: vec![(u, true)] };
+    let muestrea_t = Accesos { lee: vec![t], escribe: vec![(u, true)], copia: false };
     assert!(r.choca(&muestrea_t), "leer lo que dibujó la pasada anterior");
     r.barrera();
     r.anotar(muestrea_t);
-    let copia_a_t = Accesos { lee: vec![], escribe: vec![(t, false)] };
+    let copia_a_t = Accesos { lee: vec![], escribe: vec![(t, false)], copia: false };
     assert!(r.choca(&copia_a_t), "copiar sobre una textura que se está leyendo");
     r.barrera();
-    r.anotar(Accesos { lee: vec![], escribe: vec![(u, false)] });
-    assert!(r.choca(&Accesos { lee: vec![], escribe: vec![(u, true)] }), "dibujar sobre lo que acaba de escribir una copia");
-    let otra = Accesos { lee: vec![b], escribe: vec![(t, true)] };
+    r.anotar(Accesos { lee: vec![], escribe: vec![(u, false)], copia: false });
+    assert!(r.choca(&Accesos { lee: vec![], escribe: vec![(u, true)], copia: false }), "dibujar sobre lo que acaba de escribir una copia");
+    let otra = Accesos { lee: vec![b], escribe: vec![(t, true)], copia: false };
     assert!(!r.choca(&otra), "recursos distintos: sin barrera");
+}
+
+/// b254: la barrera ligera no va si copió algo desde la última barrera, ni antes de una copia.
+#[test]
+fn la_barrera_ligera_no_toca_las_copias() {
+    use crate::riesgos::{Accesos, Riesgos};
+    let dibuja = |t| Accesos { lee: vec![], escribe: vec![(t, true)], copia: false };
+    let lee = |t| Accesos { lee: vec![t], escribe: vec![(9, true)], copia: false };
+    let copia = |t| Accesos { lee: vec![], escribe: vec![(t, false)], copia: true };
+    let mut r = Riesgos::default();
+    r.anotar(dibuja(1));
+    assert!(r.choca(&lee(1)) && r.alcanza_ligera(&lee(1)), "de una pasada a una textura");
+    assert!(!r.alcanza_ligera(&copia(1)), "copiar lo recién dibujado");
+    // Una copia sin relación con lo que choca también la pide: `bridge.c` va a esperarla igual.
+    r.anotar(copia(5));
+    assert!(!r.choca(&lee(7)) && r.choca(&lee(1)) && !r.alcanza_ligera(&lee(1)));
+    r.barrera();
+    r.anotar(dibuja(1));
+    assert!(r.alcanza_ligera(&lee(1)), "pasada la completa, vuelve a alcanzar");
 }
 
 /// Plan 6b, E2b: la profundidad cargada con `textureLoad` llega a GLSL (como en la luz de escena).

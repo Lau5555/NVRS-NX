@@ -27,6 +27,8 @@ pub(crate) struct Cuenta {
     pub despachos: u64,
     pub pipelines_sin_objeto: u64,
     pub barreras: u64,
+    /// De `barreras`, las ligeras (`riesgos::ligeras`).
+    pub ligeras: u64,
 }
 
 impl Cuenta {
@@ -43,6 +45,7 @@ impl Cuenta {
         despachos: 0,
         pipelines_sin_objeto: 0,
         barreras: 0,
+        ligeras: 0,
     };
 }
 
@@ -83,6 +86,24 @@ pub(crate) fn enviar(listas: Vec<Vec<Comando>>) -> u64 {
             "[wgpu-dk] pipelines atados {}: {} repetidos sin escribir nada, {} con los shaders ya atados (NVSW_BIND_DIFF)",
             atados[0], atados[1], atados[2]
         ));
+        #[allow(unused_mut)]
+        let mut programas = [0u64; 4];
+        #[cfg(target_os = "horizon")]
+        unsafe {
+            crate::ffi::dkp_program_stats(programas.as_mut_ptr())
+        };
+        crate::marca(&format!(
+            "[base254] shaders: {} programas ({} KiB) en {} bloques, {} veces compartidos (NVSW_SHADERS_JUNTOS); barreras: {} de {} \
+             ligeras (NVSW_BARRERA_LIGERA={}); compresión del color {} (NVSW_COMPRESION)",
+            programas[0],
+            programas[1] >> 10,
+            programas[3],
+            programas[2],
+            cuenta.ligeras,
+            cuenta.barreras,
+            u8::from(crate::riesgos::ligeras()),
+            if crate::objetos::compresion() { "sí" } else { "no" }
+        ));
         crate::marca(&format!(
             "[wgpu-dk] envío {n}: {} pasadas, {} dibujos ({} salteados), {} despachos, {} clears, {} copias, \
              {} escrituras de la cola ({} KiB), {} comandos sin ejecutar, {} pipelines atados sin objeto, {} barreras; \
@@ -120,11 +141,12 @@ fn grabar(escrituras: &[memoria::Escritura], listas: &[Vec<Comando>], cuenta: &m
         }
         // Lo del envío anterior puede seguir en la GPU y la CPU pudo escribir buffers mapeados: una
         // barrera al principio, siempre.
-        barrera(cmd);
+        barrera(cmd, false);
         cuenta.barreras += 1;
         let mut extra = Vec::new();
         extra.extend(memoria::grabar(cmd, escrituras, cuenta));
         let todas = crate::riesgos::todas();
+        let ligeras = crate::riesgos::ligeras() && !todas;
         let mut riesgos = crate::riesgos::Riesgos::default();
         riesgos.anotar(crate::riesgos::de_la_cola(escrituras));
         let mut marcas = crate::tiempos::empezar(cmd, listas.iter().map(Vec::len).sum());
@@ -134,8 +156,10 @@ fn grabar(escrituras: &[memoria::Escritura], listas: &[Vec<Comando>], cuenta: &m
             for (i, c) in lista.iter().enumerate() {
                 let accesos = crate::riesgos::de(c);
                 if todas || riesgos.choca(&accesos) {
-                    barrera(cmd);
+                    let ligera = ligeras && riesgos.alcanza_ligera(&accesos);
+                    barrera(cmd, ligera);
                     cuenta.barreras += 1;
+                    cuenta.ligeras += u64::from(ligera);
                     riesgos.barrera();
                 }
                 riesgos.anotar(accesos);
@@ -174,16 +198,13 @@ fn grabar(escrituras: &[memoria::Escritura], listas: &[Vec<Comando>], cuenta: &m
 }
 
 /// La barrera conservadora: espera lo anterior e invalida las cachés de imagen, de shader y la L2
-/// (las copias y lo mapeado no pasan por la L2). `bridge.c` junta las seguidas en una.
+/// (las copias y lo mapeado no pasan por la L2). `bridge.c` junta las seguidas en una. `ligera`: sin la
+/// L2, y entonces `bridge.c` espera a los motores 3D y de cómputo sin frenar la cola (`riesgos`).
 #[cfg(target_os = "horizon")]
-fn barrera(cmd: Nat) {
+pub(crate) fn barrera(cmd: Nat, ligera: bool) {
     use crate::dk::*;
-    unsafe {
-        crate::ffi::dkp_barrier(
-            nativo::ptr(cmd),
-            DkInvalidateFlags_Image | DkInvalidateFlags_Shader | DkInvalidateFlags_L2Cache,
-        )
-    };
+    let l2 = if ligera { 0 } else { DkInvalidateFlags_L2Cache };
+    unsafe { crate::ffi::dkp_barrier(nativo::ptr(cmd), DkInvalidateFlags_Image | DkInvalidateFlags_Shader | l2) };
 }
 
 /// Las copias y clears del codificador (como `copy_*` y `clear_buffer` del puente anterior).

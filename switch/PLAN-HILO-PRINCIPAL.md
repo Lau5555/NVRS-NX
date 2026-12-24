@@ -3117,6 +3117,13 @@ y en `ruta-cargas` de b252 hay lugares donde el hilo de dibujo espera 41–49 ms
 4. **Pasada previa de profundidad (`NVSW_PREVIA_Z=2`)**: ya hecha, −3,6 ms de GPU en el salón; faltan fotos y repetirla donde mande la GPU.
 5. Constantes y vértices: `Vec` → intermedio → copia de la GPU (~750 KiB por cuadro). renut escribe directo en memoria que la GPU lee. Poco tiempo hoy
    (`subidas` 0,3 ms, `envio` 4,4), pero cada copia obliga a una barrera `Full`.
+**Escrito para la b254 (24/12; sin compilar para la consola ni medir).** Línea `[base254]` en el log cada 600 envíos.
+- `NVSW_SHADERS_JUNTOS` (**encendido**, `=0` lo apaga): un programa, una copia, en bloques de 1 MiB que duran hasta cerrar. Estrena el camino de `dkp_bind`
+  que no vuelve a atar shaders iguales (hasta ahora daba 0): si algo se dibuja con el shader de otro, mirar ahí primero.
+- `NVSW_BARRERA_LIGERA=1` (apagado): `Primitives` sin L2 entre pasadas y cómputo; completa si hay una copia de por medio y al principio del envío.
+- `NVSW_COMPRESION=1` (apagado): ahora sólo color. La profundidad queda para cuando se descomprima antes de leerla.
+- En la PC: 13 pruebas de `wgpu-dk`; 2.300 pipelines de 300 programas en un simulacro de deko3d (un bloque, ningún programa pisado); el Rust de consola,
+  sólo revisado de tipos. Medir por separado, con fotos: salón y un lugar donde mande la GPU.
 - Igual o ya resuelto: Zcull encendido, alto de bloque (89), posiciones de MSAA, factor de alfa, uam de renut, estados por diferencia. `tiledCache`
   está apagado también en renut. Sacar wgpu (E3) sigue sin ser lo primero.
 

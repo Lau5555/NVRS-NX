@@ -724,8 +724,10 @@ impl Drop for TextureDk {
     }
 }
 
-/// `NVSW_COMPRESION=1`: los render targets con compresión del hardware (por omisión no).
-fn compresion() -> bool {
+/// `NVSW_COMPRESION=1`: los render targets de color con compresión del hardware (por omisión no). b254: sólo los
+/// de color, como la swapchain: la unidad de texturas no lee la profundidad comprimida, y para leerla hay que
+/// descomprimirla antes (`dkCmdBufResolveDepthValues`), que acá no se hace.
+pub(crate) fn compresion() -> bool {
     static SI: std::sync::LazyLock<bool> =
         std::sync::LazyLock::new(|| std::env::var("NVSW_COMPRESION").is_ok_and(|v| v.trim() == "1"));
     *SI
@@ -770,10 +772,14 @@ pub(crate) fn textura_nativa(
     }
     if storage {
         flags |= dk::DkImageFlags_UsageLoadStore;
-    } else if uso.contains(wgpu::TextureUsages::RENDER_ATTACHMENT) && compresion() {
-        // Plan 6b, E4c: compresión de color y profundidad del hardware en los render targets (como la
-        // swapchain y los ejemplos de deko3d): menos ancho de banda en las pasadas que leen y escriben
-        // pantallas enteras (el desenfoque del Pip-Boy). Sin validar en la consola: a pedido.
+    } else if uso.contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
+        && dimension == wgpu::TextureDimension::D2
+        && !formato.is_depth_stencil_format()
+        && compresion()
+    {
+        // Plan 6b, E4c: compresión del hardware en los render targets de color (como la swapchain y los
+        // ejemplos de deko3d): menos ancho de banda en las pasadas que leen y escriben pantallas enteras
+        // (el desenfoque del Pip-Boy). Sin validar en la consola: a pedido.
         flags |= dk::DkImageFlags_HwCompression;
     }
     let desc = crate::ffi::TextureDesc { ty, format, flags, width, height, depth, mips, samples: muestras };

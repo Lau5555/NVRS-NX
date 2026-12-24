@@ -428,8 +428,8 @@ pub(crate) fn computo(cmd: Nat, ordenes: &[OrdenDeComputo], cuenta: &mut Cuenta)
                 e.preparar(2..3);
                 unsafe {
                     ffi::dkp_dispatch(e.cmd, *x, *y, *z);
-                    ffi::dkp_barrier(e.cmd, dk::DkInvalidateFlags_Image | dk::DkInvalidateFlags_Shader | dk::DkInvalidateFlags_L2Cache);
                 }
+                crate::ejecutar::barrera(cmd, crate::riesgos::ligeras());
                 cuenta.despachos += 1;
             }
         }
