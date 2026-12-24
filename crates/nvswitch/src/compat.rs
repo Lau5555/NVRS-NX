@@ -972,12 +972,17 @@ const SEEK_CUR: c_int = 1;
 // viaja en la CGU de std que el link sí usa, así que hay que definirlo. Se arma sobre `lseek` +
 // `read`, que es lo único que newlib ofrece por descriptor; el lock hace que dos `pread` sobre el
 // mismo archivo no se pisen el offset temporal.
-static POSITION: std::sync::Mutex<()> = std::sync::Mutex::new(());
+// b253: uno por descriptor (dos descriptores que caen en el mismo lugar esperan de más, nada peor). Con uno solo para
+// todos, quedaba tomado mientras la SD respondía, y el hilo principal esperaba la textura que leía otro hilo para leer
+// un registro de otro archivo. El servicio de archivos atiende tres sesiones a la vez (`__nx_fs_num_sessions`).
+static POSITION: [std::sync::Mutex<()>; 64] = [const { std::sync::Mutex::new(()) }; 64];
 
 /// Corre `op` con el descriptor en `offset` y devuelve la posición como estaba (POSIX: `pread` no
 /// mueve el offset del archivo).
 unsafe fn at_offset(fd: c_int, offset: i64, op: impl FnOnce(c_int) -> isize) -> isize {
-    let _guard = POSITION.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = POSITION[fd as usize % POSITION.len()]
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let here = unsafe { lseek(fd, 0, SEEK_CUR) };
     if here < 0 || unsafe { lseek(fd, offset, SEEK_SET) } < 0 {
         return -1;

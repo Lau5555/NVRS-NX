@@ -1619,10 +1619,17 @@ fn buffer_get_desc(e: &mut Engine, this: Ptr, out: Ptr) -> u32 {
     if out.is_null() {
         return D3DERR_INVALIDCALL;
     }
-    let Kind::Buffer { desc, .. } = object(e, this).kind.clone() else {
-        unreachable!("GetDesc is a buffer's slot")
+    // Switch (b253): only the words are taken. A clone of the object took a static buffer's bytes (`kept`) with it: the
+    // whole mesh copied into a new block and let go, at every question for its size.
+    let (words, count) = {
+        let Kind::Buffer { desc, .. } = &object(e, this).kind else {
+            unreachable!("GetDesc is a buffer's slot")
+        };
+        let mut words = [0u32; 6];
+        words[..desc.len()].copy_from_slice(desc);
+        (words, desc.len())
     };
-    for (i, word) in desc.iter().enumerate() {
+    for (i, word) in words[..count].iter().enumerate() {
         e.mem.set_u32(out.addr() + 4 * i as u32, *word);
     }
     D3D_OK

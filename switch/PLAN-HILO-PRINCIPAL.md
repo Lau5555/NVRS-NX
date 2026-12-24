@@ -3070,6 +3070,12 @@ por cuadro que ahora. b252 contra b251: +5 a +23 % en la grande y -11 % en `horm
   mirada y el aviso, y la marca quedaba puesta): lo encontró `no_waiter_of_the_kernel_lock_is_left_asleep`; se vuelve a mirar bajo `m`.
 - **Copia de sonidos:** un búfer nuevo ya no pide su bloque de ceros (el primer `Unlock` lo tiraba). En la pelea era la mayor espera del
   asignador dentro de `Sound::copy`. Tocado sin escribir, recibe el silencio en `Play`.
+- **Un candado de lectura por archivo (`compat.rs`, `at_offset`):** `pread` se arma con `lseek` + `read` bajo un candado, que era uno solo para
+  todos los archivos y quedaba tomado mientras la SD respondía. En los tirones guardados (`lecturas.py`), el principal lee a 11,0 KB/ms si
+  nadie más lee y a 5,5 si los otros leen más de 1 MB; el peor, 30 KB en 1.454 ms de un tirón de 2.019. Sólo 582 de 17.860 tirones tienen
+  lecturas del principal: quita algunos de los largos, no los FPS. Parte es la SD misma, así que falta medirlo. 480.000 lecturas cruzadas
+  (70 archivos, 8 hilos) byte por byte iguales en la PC; libnx guarda la posición por archivo y atiende tres sesiones.
+- **`GetDesc` de una malla** copiaba la malla entera (`Kind::clone`, con `kept`) para leer seis números: 0,9 de 227 ms en la pelea.
 - **renut, 24/12:** sin cambios desde `5c5e409a` (20/12, el que ya teníamos). Lo que coincide o sirve: su arreglo 65 es esta misma espera
   del candado (principal 5,6 % → 0,0 %, con `svcWaitForAddress`; el nuestro sólo evita el aviso de más). spacemarine: PGO + LTO y el
   resto de esa versión, +4,5–5,4 % de FPS. NFSMW: el hilo pesado con todos los núcleos y preferencia por el 3, 25,0 → 27,7 (según su
