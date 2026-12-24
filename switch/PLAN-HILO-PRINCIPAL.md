@@ -3020,3 +3020,7 @@ con 88 a 125 ms en el envío a la GPU: el anillo lleno que corrige el ritmo de l
 
 **b249, reparto de animaciones** (`bTaskletActorSceneGraphUpdates=1`, pelea, ABBA): +3,5 % antes de pelear, +14 % girando con las hormigas, el
 resto dentro del ruido; sin fallas. Se repite con la b250.
+
+**b250, segunda serie (24/12):** `NVSW_ESPEJOS=gpu` en `ruta-celdas` (ABBA): espejos de lectura de 160 a 6,5 MB, memoria libre mínima de 680 y 685 a
+832 y 833 MiB, FPS -1,6 y -0,7 % (ruido). Falta mirar fotos antes de prenderlo. Reparto de animaciones en pelea: sin ganancia clara (+2,5 % antes de
+pelear, dentro del ruido; una de sus dos pasadas la cortó un menú o una carga a mitad de la pelea): no se prende. Falta un perfil de pelea con la b250.
