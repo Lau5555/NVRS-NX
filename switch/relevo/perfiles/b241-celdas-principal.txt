@@ -1,0 +1,153 @@
+hilo 6 muestras 45338 escala 38.0
+=== PROPIO
+  4.74 svcSleepThread
+  2.63 svcWaitProcessWideKeyAtomic
+  0.70 <engine_core::engine::Engine>::vcall
+  0.61 engine_typed::dispatch::math::compose_registers
+  0.54 engine_typed::culling::visible::read_children_ahead
+  0.48 <engine_core::engine::Engine>::call
+  0.45 svcArbitrateLock
+  0.42 engine_core::x87::x87_dot3_store32
+  0.41 engine_typed::lockfree::iface::first_in_bucket_copy
+  0.34 memmove
+  0.30 svcSendSyncRequest
+  0.27 <d3d9_stream::native::Recorder>::emit
+  0.25 engine_platform::d3dx::matrix_inverse_sse2
+  0.25 engine_typed::culling::bound::merge
+  0.24 memset
+  0.22 d3dx_tex::dxt::newton_rgb::<d3dx_tex::num::P24>
+  0.22 <engine_core::engine::Engine>::call_next
+  0.22 engine_typed::draw::extract::try_extract_or_capture::<engine_typed::shader::batch::render_pass::{closure#0}>
+  0.20 svcSignalProcessWideKey
+  0.20 <engine_core::engine::Engine>::typed_overridden_listed
+  0.20 <engine_core::mem::Mem>::zero
+  0.19 engine_platform::dsound::cursors_at
+  0.19 engine_typed::dispatch::scene::update_downward
+  0.18 <engine_core::engine::Engine>::with_stack::<bool, engine_typed::script_lines::runner::run_lines::{closure#0}>
+  0.17 engine_typed::shader::accumulator::process_commands
+  0.16 engine_typed::culling::update::bound_update
+  0.15 engine_typed::shader::constants::set_shader_constants
+  0.15 engine_core::sync_direct::tls_get_value
+  0.14 <hashbrown::map::HashMap<core::any::TypeId, engine_core::extend::ExtSlot, core::hash::BuildHasherDefault<engine_core::engine::AddrHasher>>>::rustc_entry
+  0.14 engine_typed::scene::walk::downward_slot
+  0.14 <engine_core::engine::Engine>::with_stack::<(), engine_typed::process::levels::update_low::{closure#1}>
+  0.13 engine_core::x87::x87_div
+  0.13 engine_typed::shader::batch::standard_set_up_and_draw
+  0.13 engine_typed::render::stream::prepare_streams
+  0.12 <d3d9_stream::native::Recorder>::set_constants_with::<engine_platform::d3d9device::native::put_constants::{closure#0}>
+  0.12 engine_core::real_threads::device_set_constants
+  0.12 engine_platform::d3d9device::native::parts
+  0.12 engine_core::x87::x87_fsqrt64
+  0.12 <engine_core::engine::Engine>::with_stack::<(), engine_typed::culling::update::geometry_update_world_bound::{closure#0}>
+  0.11 engine_typed::shader::accumulator::set_world_transform
+  0.11 engine_typed::culling::process::bs_process
+  0.11 engine_typed::lockfree::map::iterate
+  0.11 engine_core::real_threads::interlocked_decrement
+  0.11 engine_typed::draw::packed::draw_shape
+  0.10 engine_core::x87::x87_mul_store32
+  0.10 engine_typed::culling::process::do_culling
+  0.10 engine_typed::shader::batch::render_pass
+  0.10 engine_typed::scene::maths::inverse_into
+  0.10 engine_core::real_threads::interlocked_increment
+  0.10 engine_typed::dispatch::extra::get_extra_data
+  0.10 engine_typed::culling::visible::node_on_visible
+  0.10 engine_core::real_threads::tls_get_value
+  0.10 engine_typed::dispatch::refs::lock
+  0.09 engine_typed::culling::bound::plane_distance
+  0.09 engine_typed::draw::extract::hash_property_textures_span
+  0.09 engine_typed::shader::batch::render_group
+  0.09 <engine_core::mem::Mem>::free_asked
+  0.09 <engine_core::mem::Mem>::atomic_u32
+  0.09 <engine_core::engine::Engine>::with_stack::<(), engine_typed::render::passes::render_passes::{closure#0}>
+  0.09 engine_core::sync_direct::interlocked_increment
+=== INCLUSIVO
+ 38.24 <engine_core::engine::Engine>::call
+ 37.94 engine_typed::draw::extract::STATE::{K#0}::{closure#0}::__RUST_STD_INTERNAL_VAL
+ 36.97 engine_typed::main_unit::unit::run_main
+ 36.90 <engine_core::engine::Engine>::with_stack::<u32, engine_typed::main_unit::unit::main::{closure#0}>
+ 36.85 <engine_typed::main_unit::unit::funcs::{closure#5} as core::ops::function::FnOnce<(&mut engine_core::engine::Engine, &[u32])>>::call_once
+ 35.04 std::sys::backtrace::__rust_begin_short_backtrace::<engine_core::thread_host::start_main_thread::{closure#0}, ()>
+ 34.98 <std::thread::lifecycle::spawn_unchecked<engine_core::thread_host::start_main_thread::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once:
+ 34.90 <std::sys::thread::unix::Thread>::new::thread_start
+ 34.76 __thread_entry
+ 34.68 nvhost::compat::thread_start
+ 34.61 _EntryWrap
+ 31.17 <engine_typed::main_unit::unit::funcs::{closure#86} as core::ops::function::FnOnce<(&mut engine_core::engine::Engine, &[u32])>>::call_once
+ 31.00 engine_typed::main_unit::unit::fn_0086e650
+ 17.05 <engine_core::engine::Engine>::vcall
+ 11.78 <engine_typed::main_unit::unit::funcs::{closure#108} as core::ops::function::FnOnce<(&mut engine_core::engine::Engine, &[u32])>>::call_once
+ 11.73 engine_typed::main_unit::unit::fn_0086ff70
+ 10.65 host::phys_blend::draw_frame_entry
+ 10.63 <engine_typed::setup::funcs::{closure#0} as core::ops::function::FnOnce<(&mut engine_core::engine::Engine, &[u32])>>::call_once
+ 10.63 engine_fallout_misc::units::fallout_misc::main_p2::fn_008706b0
+ 10.61 engine_typed::setup::world::world_frame
+  9.09 engine_typed::scripts::run::script_run
+  9.06 <engine_typed::scripts::funcs::{closure#214} as core::ops::function::FnOnce<(&mut engine_core::engine::Engine, &[u32])>>::call_once
+  9.02 engine_typed::scripts::run::manager_run
+  8.81 nvse::context::run
+  8.78 <engine_core::engine::Engine>::call_next
+  8.77 nvse::context::call_restoring
+  8.71 <engine_typed::script_lines::funcs::{closure#0} as core::ops::function::FnOnce<(&mut engine_core::engine::Engine, &[u32])>>::call_once
+  8.69 engine_typed::script_lines::runner::run_lines
+  8.58 <engine_core::engine::Engine>::with_stack::<bool, engine_typed::script_lines::runner::run_lines::{closure#0}>
+  8.16 engine_typed::dispatch::scene::update_downward
+  8.06 nvse::context::evaluate_line
+  7.78 <engine_typed::script_lines::funcs::{closure#3} as core::ops::function::FnOnce<(&mut engine_core::engine::Engine, &[u32])>>::call_once
+  7.76 engine_typed::script_lines::runner::run_line
+  7.38 engine_typed::culling::process::bs_process
+  6.83 engine_typed::setup::pass::world_pass
+  6.79 <engine_core::engine::Engine>::with_stack::<(), engine_typed::setup::pass::world_pass::{closure#0}>
+  6.62 <engine_core::engine::Engine>::with_stack::<bool, engine_typed::script_lines::runner::evaluate_command::{closure#0}>
+  6.58 <host::fixes::install_scripts_after_ai_tasks::{closure#0} as core::ops::function::FnOnce<(&mut engine_core::engine::Engine, &[u32])>>::call_once
+  6.58 engine_fallout_misc::units::fallout_misc::main_p2::fn_008705d0_scripts_after_ai_tasks
+  6.56 engine_typed::ai::player_character::player_character_center_on_cell
+  6.55 engine_typed::scripts::script_functions_p2::script_center_on_cell_function
+  6.55 <engine_typed::scripts::script_functions_p2::funcs::{closure#6} as core::ops::function::FnOnce<(&mut engine_core::engine::Engine, &[u32])>>::call_once
+  6.53 <engine_core::engine::Engine>::with_stack::<(), engine_typed::ai::player_character::player_character_center_on_cell::{closure#0}>
+  6.25 <engine_core::engine::Engine>::with_stack::<(), engine_typed::scripts::tesscript::with_scope_guard<(), engine_typed::scripts::tesscript::script_compile_and_run::{c
+  6.12 <engine_typed::scripts::funcs::{closure#644} as core::ops::function::FnOnce<(&mut engine_core::engine::Engine, &[u32])>>::call_once
+  6.03 engine_havok::units::havok_sdk::hkthreadmemory::hkmem_check::REMOVED::{K#0}::{closure#0}::__RUST_STD_INTERNAL_VAL
+  5.99 <engine_core::engine::Engine>::with_stack::<bool, nvse::compile_script::run_script_line2::{closure#0}::{closure#0}>
+  5.94 <engine_core::engine::Engine>::with_stack::<bool, nvse::events::with_guest_text<bool, nvse::compile_script::run_script_line2::{closure#0}>::{closure#0}>
+  5.87 nvse::compile_script::run_script_line2
+  5.84 <engine_core::engine::Engine>::with_stack::<(), engine_typed::ai::player_character::player_character_position_player::{closure#0}>
+  5.80 host::ejecutar_linea_de_consola
+  5.80 engine_typed::ai::player_character::position_player_in_frame
+  5.75 host::correr_pendientes
+  5.73 engine_typed::cell_refs::tes::fn_00454450
+  5.66 nvse::tick::tick
+  5.60 engine_typed::shader::batch::render_pass
+  4.81 <host::fixes::install_io_wait::{closure#0} as core::ops::function::FnOnce<(&mut engine_core::engine::Engine, &[u32])>>::call_once
+  4.80 engine_bs::units::bsmain::iomanager::drain
+  4.74 svcSleepThread
+  4.69 std::thread::functions::sleep
+  4.69 __syscall_nanosleep
+  4.67 engine_typed::draw::drivers::accumulator_draw
+  4.61 engine_typed::shader::batch::render_pass_reference
+  4.27 engine_typed::draw::drivers::draw_types
+  4.26 engine_typed::draw::own::with_cursors::<(), engine_typed::draw::drivers::draw_types::{closure#0}>
+  4.25 engine_typed::draw::capture::own_image::<(), engine_typed::draw::own::with_cursors<(), engine_typed::draw::drivers::draw_types::{closure#0}>::{closure#2}>
+  4.16 engine_typed::shader::batch::render_group
+  4.01 engine_typed::main_unit::unit::main_update_non_render_safe_ai_tasks
+  3.80 engine_typed::shader::batch::render_standard
+  3.71 engine_typed::shader::batch::standard_set_up_and_draw
+  3.71 engine_typed::animation::queued::update_scene_graph_no_controller
+  3.66 engine_typed::draw::drivers::first_half
+  3.65 <engine_core::engine::Engine>::with_stack::<(), engine_typed::animation::queued::update_scene_graph_no_controller::{closure#0}>
+  3.24 <engine_typed::game_update::funcs::{closure#0} as core::ops::function::FnOnce<(&mut engine_core::engine::Engine, &[u32])>>::call_once
+  3.24 engine_typed::game_update::scripts::frame_scripts
+  3.24 <engine_typed::game_update::funcs::{closure#8} as core::ops::function::FnOnce<(&mut engine_core::engine::Engine, &[u32])>>::call_once
+  3.20 engine_typed::game_update::scripts::run_scripts_pass
+  3.12 <engine_typed::draw::funcs::{closure#53} as core::ops::function::FnOnce<(&mut engine_core::engine::Engine, &[u32])>>::call_once
+  3.11 engine_typed::draw::drivers::world_draw_first
+  3.07 engine_typed::culling::visible::node_on_visible
+  3.07 <engine_typed::draw::funcs::{closure#56} as core::ops::function::FnOnce<(&mut engine_core::engine::Engine, &[u32])>>::call_once
+  3.01 engine_core::real_threads::real_sleep
+  3.01 <engine_core::real_threads::sync_import::{closure#8} as core::ops::function::FnOnce<(&mut engine_core::engine::Engine, &[u32])>>::call_once
+  3.01 engine_core::real_threads::real_sleep_here
+  2.94 engine_typed::process::bones::parallel_update_animation_scenegraph
+  2.94 <engine_core::engine::Engine>::with_stack::<(), engine_typed::process::bones::parallel_update_animation_scenegraph::{closure#0}>
+  2.92 engine_typed::process::bones::serial_loop
+  2.92 <engine_typed::animation::funcs::{closure#32} as core::ops::function::FnOnce<(&mut engine_core::engine::Engine, &[u32])>>::call_once
+  2.91 engine_typed::animation::queued::update_queued_scenegraph
+  2.90 engine_typed::game_update::frame::update_player
