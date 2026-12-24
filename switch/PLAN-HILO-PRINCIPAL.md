@@ -3056,3 +3056,19 @@ por defecto en la b252 (`=0` lo apaga). Con el ritmo queda como la b249 sin él 
 - Igual bit a bit que antes en 72 000 tramos con voces al azar (PC; la variante NEON sólo se revisó en el
   ensamblador) y 63 pruebas del módulo. En la PC, 1,5 a 1,9 veces más rápido. **Falta medir en la consola.**
 - Presa (cow 18 10): las fotos de PC no miran hacia ella; las paredes estiradas siguen sin comparar.
+
+### Guía de rendimiento de FNV (performance.moddinglinked.com, leída entera el 24/12)
+
+- **Ya lo tenemos:** índice de celdas para todos los archivos (`NV_CELL_OFFSETS`), zlib nuevo (`native_inflate`), texturas sin copia en
+  RAM (`NVSW_ESPEJOS=gpu`, b252; es el `bUseDefaultPoolForTextures` de NVTF), reloj y montón de NVTF, 30 FPS con dos refrescos por cuadro.
+- **No aplica:** controladores, energía y modos de Windows, DXVK, Flip Model, RTSS, HDR.
+- **A medir:** *Depth Resolve*. Con `bDoDepthOfField=1` el juego dibuja otra vez la escena para tener profundidad (diálogos, bajo el agua,
+  cámara de muerte). Medir un diálogo con y sin; si pesa, darle al efecto la profundidad que ya existe. Idea, sin código del mod.
+- **A repasar:** *Engine Optimizations* de Stewie: la guía no lista qué cambia.
+
+**Tirones al cruzar celdas (b251, `ruta-celdas`), hallados al comprobar lo anterior:**
+- El peor, 333 a 493 ms, sale siempre al cruzar la misma celda: el principal duerme 194 a 352 ms, ~200 a 356 siestas de ~1 ms, al
+  descargar una celda. **Culpable sin confirmar**; el candado de vueltas queda descartado (haría 10 000 vueltas antes). La b253 lo escribe
+  en `tirones.txt` («most of it … in …»).
+- 187 y 60 ms: el principal espera el candado de caras (`011d5a9c`) mientras un hilo de carga arma una cabeza y lee la SD sin soltarlo.
+- 174 y 118 ms: `OnIdle` espera a otro hilo del juego.

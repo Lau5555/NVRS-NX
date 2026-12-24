@@ -222,6 +222,8 @@ pub struct Frame {
     pub game: Vec<u64>,
     pub stream: Vec<u64>,
     pub longest_wait: (u64, WaitKind, u32),
+    /// The place main slept in the longest (Switch, b253).
+    pub longest_sleep: Option<engine_core::hitch::SleepPlace>,
     pub largest_read: (u64, String),
     /// Who held the kernel lock in main's longest wait for it of 1 ms or more (`engine_core::hitch::LockHolder`).
     pub lock_holder: Option<engine_core::hitch::LockHolder>,
@@ -1165,6 +1167,24 @@ impl Frame {
                 g(Count::Sleeps)
             ),
         );
+        if let Some(p) = self.longest_sleep {
+            let calls: Vec<String> = p
+                .calls
+                .iter()
+                .filter(|c| **c != 0)
+                .map(|c| format!("{c:08x}"))
+                .collect();
+            put(
+                p.ns / TENTH_MS,
+                format!(
+                    "most of it {:.1} ms ({}x Sleep({})) in {}",
+                    ms(p.ns),
+                    p.times,
+                    p.asked,
+                    calls.join(" < ")
+                ),
+            );
+        }
         let (wns, wkind, wsite) = self.longest_wait;
         put(
             wns / TENTH_MS,
@@ -1785,6 +1805,7 @@ impl HitchLog {
         self.game = game_now;
         self.stream = stream_now;
         let longest_wait = engine_core::hitch::take_longest_wait();
+        let longest_sleep = engine_core::hitch::take_longest_sleep();
         let largest_read = engine_core::hitch::take_largest_read();
         let lock_holder = engine_core::hitch::take_lock_holder(e.kernel.id());
         let section_holder = engine_core::hitch::take_section_holder(e.kernel.id());
@@ -1860,6 +1881,7 @@ impl HitchLog {
             game: game.to_vec(),
             stream,
             longest_wait,
+            longest_sleep,
             largest_read,
             lock_holder,
             section_holder,

@@ -602,6 +602,50 @@ pub fn main_wait(kind: WaitKind, site: u32, ns: u64) {
     }
 }
 
+/// One place main slept in (Switch, b253): the last game functions on its call stack, the innermost first, the
+/// milliseconds asked for, and the time and number of its sleeps.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SleepPlace {
+    pub calls: [u32; 6],
+    pub asked: u32,
+    pub ns: u64,
+    pub times: u32,
+}
+
+/// The places main slept in since the last [`take_longest_sleep`]: at most sixteen (more go uncounted).
+static SLEEP_PLACES: std::sync::Mutex<Vec<SleepPlace>> = std::sync::Mutex::new(Vec::new());
+
+/// Main slept `ns` having asked for `asked` ms; `calls` as in [`SleepPlace`]. Called only by main, a few times a frame.
+pub fn main_sleep(calls: [u32; 6], asked: u32, ns: u64) {
+    let mut places = SLEEP_PLACES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let at = places
+        .iter()
+        .position(|p| p.calls == calls && p.asked == asked);
+    if let Some(p) = at.and_then(|i| places.get_mut(i)) {
+        p.ns += ns;
+        p.times += 1;
+    } else if places.len() < 16 {
+        places.push(SleepPlace {
+            calls,
+            asked,
+            ns,
+            times: 1,
+        });
+    }
+}
+
+/// The place main slept in the longest in all since the last take, then none.
+pub fn take_longest_sleep() -> Option<SleepPlace> {
+    let mut places = SLEEP_PLACES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let longest = places.iter().copied().max_by_key(|p| p.ns);
+    places.clear();
+    longest
+}
+
 /// The longest wait since the last take (ns, kind, site), then none.
 pub fn take_longest_wait() -> (u64, WaitKind, u32) {
     let ns = LONGEST_NS.swap(0, Relaxed);
@@ -698,6 +742,23 @@ mod tests {
             take_longest_wait().0 < HOUR,
             "taken: none of this test's waits left"
         );
+    }
+
+    /// Main's sleeps add up by place, and the place slept in the longest is given once.
+    #[test]
+    fn main_s_sleeps_add_up_by_place() {
+        let _l = WAIT_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        const HOUR: u64 = 3_600_000_000_000;
+        let _ = take_longest_sleep();
+        main_sleep([1, 2, 3, 0, 0, 0], 1, 2 * HOUR);
+        main_sleep([1, 2, 3, 0, 0, 0], 0, 3 * HOUR);
+        main_sleep([1, 2, 3, 0, 0, 0], 1, 2 * HOUR);
+        let p = take_longest_sleep().expect("a place");
+        assert_eq!((p.calls, p.asked, p.times), ([1, 2, 3, 0, 0, 0], 1, 2));
+        assert_eq!(p.ns, 4 * HOUR);
+        assert!(take_longest_sleep().map_or(true, |p| p.ns < HOUR));
     }
 
     /// Main's waits for a critical section in Havok's reference functions are its waits for the global

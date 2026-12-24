@@ -3050,6 +3050,14 @@ fn sleep(e: &mut Engine, ms: u32) {
             stats.wait_at(kind, wait_site(e), arg, d);
         }
         hitch_wait(crate::hitch::WaitKind::Sleep, wait_site(e), d);
+        if role() == 0 && crate::hitch::on() {
+            let mut calls = [0; 6];
+            for (to, from) in calls.iter_mut().zip(e.call_stack.iter().rev().skip(1)) {
+                *to = *from;
+            }
+            let ns = d.as_nanos().min(u128::from(u64::MAX)) as u64;
+            crate::hitch::main_sleep(calls, ms, ns);
+        }
     }
     park_here_keeping(e);
     main_stop_check(e);
