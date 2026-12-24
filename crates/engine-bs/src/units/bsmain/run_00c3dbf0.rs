@@ -255,7 +255,8 @@ fn play_pace(queued: u32, pending: u32) -> u32 {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     static LAST: std::sync::Mutex<(Option<Instant>, Option<(Instant, u32, u32, u32)>)> =
         std::sync::Mutex::new((None, None));
-    let on = *ON.get_or_init(|| std::env::var("NVSW_CARGA_RITMO").map_or(true, |v| v.trim() != "0"));
+    let on =
+        *ON.get_or_init(|| std::env::var("NVSW_CARGA_RITMO").map_or(true, |v| v.trim() != "0"));
     let now = Instant::now();
     let mut last = LAST
         .lock()
