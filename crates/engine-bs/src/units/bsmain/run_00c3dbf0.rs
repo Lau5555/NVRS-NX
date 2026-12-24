@@ -232,7 +232,8 @@ fn backlog_catch_up(e: &Engine, queued: u32) -> (bool, u32) {
 /// Switch (b250): how many 60 FPS frames the last frame took, 1 to [`MOST_PACE`]: what the loads' and the walk's
 /// milliseconds a frame are multiplied by. The row's 1 ms a frame drains a border's pile in about 60 frames: a second
 /// on a PC, three at the console's 20 FPS, by when the objects are near and appear whole instead of fading in.
-/// 1 off the console and with `NVSW_CARGA_RITMO=0`.
+/// Measured on the console (b250, a run across borders): never 32 finishes waiting, so nothing to gain, and 1 to 3 %
+/// slower. Off (1) unless `NVSW_CARGA_RITMO=1`.
 pub static PLAY_PACE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
 /// (With the row's 1 ms: below the game's own 5 ms a frame.)
 pub const MOST_PACE: u32 = 3;
@@ -242,15 +243,18 @@ pub fn pace_for(us: u64) -> u32 {
     ((us + 8_333) / 16_667).clamp(1, u64::from(MOST_PACE)) as u32
 }
 
-/// The console's piles of 32 finishes or more: since when, its frames, its most; one line when it's gone.
+/// The loads under way ([`PENDING_COUNT`], and the finishes waiting) from [`PILE`] on: since when, the frames, the
+/// most of each; one line when they're done. It says whether a border's objects are late by the reads or the finishes.
 #[cfg(target_os = "horizon")]
-fn play_pace(queued: u32) -> u32 {
+const PILE: u32 = 8;
+#[cfg(target_os = "horizon")]
+fn play_pace(queued: u32, pending: u32) -> u32 {
     use std::sync::atomic::Ordering::Relaxed;
     use std::time::Instant;
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    static LAST: std::sync::Mutex<(Option<Instant>, Option<(Instant, u32, u32)>)> =
+    static LAST: std::sync::Mutex<(Option<Instant>, Option<(Instant, u32, u32, u32)>)> =
         std::sync::Mutex::new((None, None));
-    let on = *ON.get_or_init(|| !std::env::var("NVSW_CARGA_RITMO").is_ok_and(|v| v.trim() == "0"));
+    let on = *ON.get_or_init(|| std::env::var("NVSW_CARGA_RITMO").is_ok_and(|v| v.trim() == "1"));
     let now = Instant::now();
     let mut last = LAST
         .lock()
@@ -259,13 +263,14 @@ fn play_pace(queued: u32) -> u32 {
         .0
         .replace(now)
         .map_or(0, |then| (now - then).as_micros() as u64);
-    if queued >= PLAY_BACKLOG_PER_MS {
-        let pile = last.1.get_or_insert((now, 0, 0));
+    if queued.max(pending) >= PILE {
+        let pile = last.1.get_or_insert((now, 0, 0, 0));
         pile.1 += 1;
         pile.2 = pile.2.max(queued);
-    } else if let Some((since, frames, most)) = last.1.take() {
+        pile.3 = pile.3.max(pending);
+    } else if let Some((since, frames, most, reads)) = last.1.take() {
         eprintln!(
-            "[carga250] {most} cargas por terminar, listas en {} ms y {frames} cuadros (ritmo {})",
+            "[carga251] {reads} cargas en curso y {most} por terminar, listas en {} ms y {frames} cuadros (ritmo {})",
             (now - since).as_millis(),
             u32::from(on)
         );
@@ -276,7 +281,7 @@ fn play_pace(queued: u32) -> u32 {
 }
 
 #[cfg(not(target_os = "horizon"))]
-fn play_pace(_: u32) -> u32 {
+fn play_pace(_: u32, _: u32) -> u32 {
     PLAY_PACE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
@@ -293,6 +298,9 @@ pub fn play_budget_forget(e: &Engine) {
 /// The `LockFreePriorityQueue`'s count of queued tasks (`+0x0c`: its slot `0x0c`, `0084e3a0`, returns it;
 /// `IncrementCount` and `DecrementCount`, slots `0x04` and `0x08`, change it with interlocked operations).
 const QUEUE_COUNT: u32 = 0x0c;
+
+/// The IO manager's count of loads under way.
+const PENDING_COUNT: u32 = 0x18;
 
 /// The play budget (milliseconds) for `budget` and `queued` finishes waiting: one more millisecond for each
 /// [`PLAY_BACKLOG_PER_MS`] of them, at most [`PLAY_BACKLOG_MAX_EXTRA_MS`] more.
@@ -336,7 +344,7 @@ pub fn fn_00c3dbf0_play_budget(e: &mut Engine, this: Ptr) -> bool {
         eprintln!("loads finished in small steps: a catch-up ran {ended} frames");
     }
     // Switch (b250): a long frame gives the loads the time its 60 FPS frames would have, the walk apart.
-    let pace = play_pace(queued);
+    let pace = play_pace(queued, e.mem.u32(this.addr().wrapping_add(PENDING_COUNT)));
     let budget = budget.saturating_mul(pace);
     let play = if catch_up {
         play_budget_for_backlog(budget, queued)
