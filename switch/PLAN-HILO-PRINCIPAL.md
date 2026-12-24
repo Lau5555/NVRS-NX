@@ -3024,3 +3024,7 @@ resto dentro del ruido; sin fallas. Se repite con la b250.
 **b250, segunda serie (24/12):** `NVSW_ESPEJOS=gpu` en `ruta-celdas` (ABBA): espejos de lectura de 160 a 6,5 MB, memoria libre mínima de 680 y 685 a
 832 y 833 MiB, FPS -1,6 y -0,7 % (ruido). Falta mirar fotos antes de prenderlo. Reparto de animaciones en pelea: sin ganancia clara (+2,5 % antes de
 pelear, dentro del ruido; una de sus dos pasadas la cortó un menú o una carga a mitad de la pelea): no se prende. Falta un perfil de pelea con la b250.
+
+**Árboles y paisaje lejano como `medium.ini` (b250, `ruta-celdas`, dos pasadas):** `fTreeLoadDistance=25000`: igual en FPS, dibujos y fotos del lago
+(ahí no aporta). `fBlockLoadDistanceLow=50000` con `fSplitDistanceMult=1`: -2,3 y -6,3 % y unos 90 MB. Sin cambiar en la configuración del usuario.
+Fotos con `NVSW_ESPEJOS=gpu`: iguales a las normales; queda por defecto en la consola desde la b252 (`=0` lo apaga). Ninguna foto con suelo gris.

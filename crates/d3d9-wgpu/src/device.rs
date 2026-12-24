@@ -13873,7 +13873,8 @@ pub struct CardFacts {
 
 /// Switch (b250): where the bytes of a compressed level stay for a game that reads it back. They were kept twice,
 /// here and on the GPU: 170 MB after five minutes of play. `NVSW_ESPEJOS=gpu`: only there. `=comprobar`: twice,
-/// and compared. Anything else: twice, as before.
+/// and compared. `=0`: twice, as before. The console's is `gpu` (b252: 187 kinds of level compared, none different;
+/// 150 MB more free at the same frame rate).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mirrors {
     Kept,
@@ -13885,6 +13886,7 @@ fn mirrors() -> Mirrors {
     match std::env::var("NVSW_ESPEJOS").as_deref().map(str::trim) {
         Ok("gpu") => Mirrors::OnGpu,
         Ok("comprobar") => Mirrors::Check,
+        Err(_) if cfg!(target_os = "horizon") => Mirrors::OnGpu,
         _ => Mirrors::Kept,
     }
 }
