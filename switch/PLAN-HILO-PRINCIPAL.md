@@ -3302,3 +3302,19 @@ Dos pasadas de cada build, partida 17, reloj de fábrica. Memoria libre mínima 
    vez de comprobarse. Más riesgo: un puntero malo podría caer en memoria del host y arruinarla en silencio.
 4. **Cuadros solapados** (fase B): sigue siendo lo que más puede dar al aire libre, y lo más riesgoso.
 5. **Hipótesis, sin comprobar:** instalado como programa propio en vez de NRO, el código podría ir en páginas de 2 MB, y permitiría pedir el cuarto núcleo.
+
+## b254: cierre al cargar una partida (24/12)
+
+- **Qué pasó:** 4 cierres en 4 cargas, los 4 iguales (`read of unmapped memory`, `00865360 < 008492b0 < 005c54d0`). La b253 carga bien.
+- **Dónde:** `load_controller_manager` (`00564010`), en el `strcmp` en línea. El rastro sale con `NVSW_FAULT_LOG=ARCHIVO`.
+- **Causa:** error del compilador (rustc 1.101.0-nightly db8f076d2, LLVM 23.1.1). Al vectorizar un bucle con dos salidas borra las dos comparaciones: avanza de a 16 bytes sin mirar nada,
+  los textos dan iguales y sigue leyendo hasta salirse de la memoria. En la b254 y la b255 está en `00564010` y `0055ffa0`; en la b253 no aparece esa forma.
+- **Reproducido en la PC** con el mismo compilador y la definición de la Switch, en un crate de 30 líneas.
+- **Arreglo:** `llvm-args: -enable-early-exit-vectorization=false` en `aarch64-nintendo-horizon.json`. En el ejemplo el bucle desaparece. Falta compilar y probar en la consola.
+  Costo posible: los bucles con salida temprana van de a un elemento. Hay que medirlo contra la b253.
+- **Comprobar en cada build:** `switch/scripts/perf/bucles_vacios.py ELF SÍMBOLOS 20`.
+
+## Cambio de arma (24/12)
+
+- Perfil de la b253 (40 cambios contra quieto): `reload_targets` cuesta unos 100 ms por cambio, mitad al guardar y mitad al sacar.
+- Arreglo escrito en `574d608af` (`controller_sequence.rs`). Sin compilar para la consola ni medir.
