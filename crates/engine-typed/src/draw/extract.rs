@@ -129,6 +129,29 @@ const UNLIT_PROPERTY: u32 = 0x010a_e670;
 const UNLIT_WORLD_REG: u16 = 8;
 const UNLIT_WORLD_VIEW_REG: u16 = 0x24;
 const UNLIT_VIEW_DIR_REG: u16 = 0x29;
+/// Switch (b247): the lighting 3.0 shader (`lighting30`), its slots as the exe's, and the constants its passes
+/// 0x181 and 0x190 send: the fog, the ambient, the eye from the object, the emittance, the material and the
+/// lights (a row for their number, then each one's colour and place).
+const LIGHTING30: u32 = 0x010b_a0f8;
+const LIGHTING30_BEGIN_PASS: u32 = 0x00bb_e020;
+const LIGHTING30_SLOTS: [(u32, u32); 9] = [
+    (SLOT_GEOMETRY_A, 0x00bb_e650),
+    (SLOT_GEOMETRY_B, 0x00bb_ef90),
+    (0x80, 0x00bb_c5c0),
+    (SLOT_GEOMETRY_DONE, 0x00bb_eef0),
+    (SLOT_BEGIN_PASS, LIGHTING30_BEGIN_PASS),
+    (0xfc, 0x00bb_e120),
+    (0x13c, 0x00c0_cd80),
+    (0x140, 0x00c0_cf10),
+    (SLOT_DRAW, STANDARD_PREPARE_STREAMS),
+];
+const L30_SWITCH_FOG: u32 = 0x0120_13b0;
+const L30_EYE_FROM_OBJECT: u32 = 0x0120_1b40;
+const L30_EMITTANCE: u32 = 0x0120_1b50;
+const L30_MATERIAL: u32 = 0x0120_1b60;
+const L30_LIGHTS: u32 = 0x0120_1c70;
+/// The texture its pass 0x181 takes beside its property's (`lighting30::stage_constants`).
+const L30_TEXTURE: u32 = 0x011f_9530;
 /// The renderer's inverse view matrix (`draw::defined`).
 const INVERSE_VIEW: u32 = 0xa40;
 
@@ -309,6 +332,104 @@ struct SkinCapture {
     /// The Direct3D 9 objects the partitions' draws name.
     objects: Vec<u32>,
     sun: ([f32; 3], [f32; 3]),
+}
+
+/// Switch (b247): a lighting 3.0 draw's capture under way.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct L30Capture {
+    on: bool,
+    /// It sent a constant no template of this shader follows.
+    lost: bool,
+    eye: bool,
+    /// The first light's colour row, and how many lights there are.
+    colours: Option<(u16, u8)>,
+}
+
+impl L30Capture {
+    /// A constant sent; `out` and `rows` take what follows the object, the camera and the lights.
+    fn note(
+        &mut self,
+        (pixel, register): (bool, u16),
+        data: u32,
+        count: u32,
+        out: &mut DynamicBindings,
+        rows: &mut LightRows,
+    ) {
+        match (data, pixel) {
+            (L30_SWITCH_FOG, false) | (ADDR_L30_AMBIENT | L30_EMITTANCE | L30_MATERIAL, true) => {}
+            (L30_EYE_FROM_OBJECT, true) if count == 1 => {
+                out.eye_ps_reg = register;
+                self.eye = true;
+            }
+            (L30_LIGHTS, true) if self.colours.is_none() && count % 2 == 1 => {
+                let lights = count / 2;
+                self.lost |= lights > 8;
+                self.colours = Some((register + 1, u8::try_from(lights).unwrap_or(0)));
+                rows.note_every(2, true, register + 2, 0, lights);
+            }
+            _ => self.lost = true,
+        }
+    }
+
+    /// Whether the template can follow a draw with `lights`.
+    fn follows(&self, lights: u32) -> bool {
+        self.eye && !self.lost && (self.colours).is_some_and(|(_, n)| u32::from(n) == lights)
+    }
+}
+
+/// What a lighting 3.0 draw's constants and stages come from beside what every lit draw's do
+/// (`lighting30::setup_constants`, `stage_textures`): the property's emittance and textures, the first light's
+/// direction and alpha, and `frame` ([`FrameGlobals::lighting30`]). `state` is the geometry's properties. `None` for a draw
+/// with more than that, or whose lights aren't a directional one and then point ones, as the shader takes them.
+fn lighting30_signature(
+    e: &Engine,
+    state: u32,
+    property: u32,
+    (count, list): (u32, u32),
+    frame: u64,
+) -> Option<u64> {
+    let word = |at: u32| e.global::<u32>(at);
+    if property == 0 || list == 0 || !(1..=8).contains(&count) {
+        return None;
+    }
+    // (Darkened, the point lights get the exe's zero colour.)
+    if !(e.global::<f32>(property.wrapping_add(0x6c)) >= 1.0) {
+        return None;
+    }
+    let (material, stencil) = (word(state + 8), word(state + 0x10));
+    if material == 0 || (stencil != 0 && super::packet::ni_property_flags(e, stencil) & 1 != 0) {
+        return None;
+    }
+    let mode = super::packet::shader_mode(e);
+    if matches!(mode, 8 | 0xa | 0xf) {
+        return None;
+    }
+    let mut h = mix(frame, mode);
+    for i in 0..count {
+        let pass_light = word(list.wrapping_add(4 * i));
+        if pass_light == 0 {
+            return None;
+        }
+        let light = word(pass_light.wrapping_add(0xf8));
+        let point = word(pass_light.wrapping_add(0xf4)) & 0xff != 0;
+        if light == 0 || point != (i != 0) {
+            return None;
+        }
+        if i == 0 {
+            h = mix(h, word(pass_light.wrapping_add(0xd4)));
+            for at in [LIGHT_DIR_X_OFF, LIGHT_DIR_Y_OFF, LIGHT_DIR_Z_OFF] {
+                h = mix(h, word(light.wrapping_add(at)));
+            }
+        }
+    }
+    for at in [0x84, 0x88, 0x8c, 0x90] {
+        h = mix(h, word(property.wrapping_add(at)));
+    }
+    for at in [0xac, 0xb0, 0xb4] {
+        let source = word(property.wrapping_add(at));
+        h = mix(h, if source == 0 { 0 } else { word(source) });
+    }
+    Some(h)
 }
 
 /// Switch (b245): a skin's partitions as its draw would draw them now.
@@ -531,9 +652,17 @@ struct FrameGlobals {
     pass_230_steady: bool,
     /// Switch (b235): the fog as the unlit shader takes it ([`unlit_fog`]).
     unlit_fog: u64,
+    /// Switch (b247): what the lighting 3.0 draws take from the frame.
+    lighting30: u64,
 }
 
 fn snapshot_globals(e: &mut Engine) -> FrameGlobals {
+    let unlit_fog = unlit_fog(e);
+    let mut lighting30 = mix(unlit_fog, e.global::<u32>(L30_TEXTURE));
+    lighting30 = mix(
+        lighting30,
+        e.global::<u32>(crate::shader::lighting::THRESHOLD),
+    );
     let hdr_on = e.global::<u8>(HDR_FLAG) != 0;
     let no_extra = e.global::<u8>(NO_EXTRA_LIGHT_SCALE) != 0;
     let extra_bits = e.global::<u32>(EXTRA_LIGHT_SCALE);
@@ -552,7 +681,8 @@ fn snapshot_globals(e: &mut Engine) -> FrameGlobals {
         hdr_light_scale_bits: hdr_bits,
         hdr_extra_mix_bits: hdr_bits.wrapping_mul(31).wrapping_add(extra_bits),
         pass_230_steady,
-        unlit_fog: unlit_fog(e),
+        unlit_fog,
+        lighting30: mix(lighting30, u32::from(no_extra)),
     }
 }
 
@@ -574,6 +704,7 @@ struct ExtractState {
     captured_rows: LightRows,
     captured_alpha: AlphaRow,
     captured_skin: SkinCapture,
+    captured_l30: L30Capture,
     next_template_id: u32,
     last_destroy_gen: u64,
     cache: FastMap<DrawKey, CachedDraw>,
@@ -628,6 +759,7 @@ impl Default for ExtractState {
             captured_rows: LightRows::default(),
             captured_alpha: AlphaRow::default(),
             captured_skin: SkinCapture::default(),
+            captured_l30: L30Capture::default(),
             next_template_id: 1,
             last_destroy_gen: 0,
             cache: FastMap::default(),
@@ -771,8 +903,12 @@ pub(crate) fn note_constant_upload(program_type: u32, register: u32, data: u32, 
             captured_rows: light_rows,
             captured_alpha: alpha,
             captured_skin: skin,
+            captured_l30: lighting30,
             ..
         } = &mut *st;
+        if lighting30.on {
+            return lighting30.note((is_pixel, reg), data, count, out, light_rows);
+        }
         if data == ADDR_OBJECT_TO_CUBE && out.flags & 1 == 0 {
             // (With a skin it is the first light's matrix from the camera: `geometry::obj_to_cube`.)
             skin.lost = true;
@@ -1361,6 +1497,10 @@ where
         if unlit_shader && !(follows_signs() && (0x42..=0x51).contains(&pass_type)) {
             return Probe::Ineligible("sin luz: pasada");
         }
+        let lighting30 = vtable == LIGHTING30;
+        if lighting30 && !(follows_lighting30() && matches!(pass_type, 0x181 | 0x190)) {
+            return Probe::Ineligible("luz 3.0: pasada");
+        }
 
         // Single page-table lookup for the whole NiGeometry object (vtable, controllers, bound,
         // world transform, property state, model data, skin instance).
@@ -1560,6 +1700,16 @@ where
         let is_fc_fd = pass_type == 0x0fc || pass_type == 0x0fd;
         let globals = st.globals;
         let state = geom_addr.wrapping_add(NiGeometry::m_PropertyState.off);
+        // (With the lights', not the property's: outside the sun and the fog drift, and there the plain way is cheaper.)
+        let lighting30_sig = if lighting30 {
+            let lights = (light_count, light_list);
+            match lighting30_signature(e, state, shader_prop, lights, globals.lighting30) {
+                Some(sig) if known_fade.is_some() => sig,
+                _ => return Probe::Ineligible("luz 3.0: estado propio"),
+            }
+        } else {
+            0
+        };
         let mut lights_alone = 0;
         let (light_sig, colour_sig, place_sig, sun_info) = if unlit_shader {
             let Some(sig) = unlit_signature(e, state, shader_prop, globals.hdr_on) else {
@@ -1588,7 +1738,7 @@ where
             lights_alone = light_sig;
             let light_sig =
                 hash_darkness_and_material(e, light_sig, state, shader_prop, globals.hdr_on);
-            (light_sig, colour_sig, place_sig, sun_info)
+            (light_sig ^ lighting30_sig, colour_sig, place_sig, sun_info)
         };
         // Switch (b246): a faded point light's colour goes with the draw; a directional one's doesn't.
         let (light_sig, colour_sig) = if !fades_lights {
@@ -1669,7 +1819,7 @@ where
                     || c.prop_flags2 != prop_flags2
                     || alpha_breaks(
                         &c.alpha_row,
-                        follows_alpha() && !unlit_shader,
+                        follows_alpha() && !unlit_shader && !lighting30,
                         (c.alpha_bits, c.fade_bits),
                         (alpha_bits, fade_bits),
                     )
@@ -1713,7 +1863,7 @@ where
                         (light_count, light_list),
                         shader_prop,
                         globals.hdr_on,
-                        c.colour_reg,
+                        (c.colour_reg, if lighting30 { 2 } else { 1 }),
                         c.colour_rows,
                         light_fade,
                     )
@@ -2131,6 +2281,10 @@ where
                     sun: (cur_sun_diff, cur_sun_amb),
                     ..SkinCapture::default()
                 };
+                st.captured_l30 = L30Capture {
+                    on: vtable == LIGHTING30,
+                    ..L30Capture::default()
+                };
             });
             // (A skin's are armed one by one: [`capture_partition`].)
             if !is_skinned {
@@ -2200,7 +2354,12 @@ where
                     eye: [discovered.eye_vs_reg, discovered.eye_ps_reg],
                     direction: [discovered.eye_dir_vs_reg, discovered.eye_dir_ps_reg],
                 });
-            let unfollowed = is_skinned && skin_registers.is_none();
+            let lighting30 = STATE.with(|s| std::mem::take(&mut s.borrow_mut().captured_l30));
+            let pass_lights = u32::from(e.mem.u8(pass.addr().wrapping_add(9)));
+            let unfollowed = (is_skinned && skin_registers.is_none())
+                || (lighting30.on && !lighting30.follows(pass_lights));
+            let (colour_reg, rows) =
+                (lighting30.colours).unwrap_or((discovered.light0_col_ps_reg, rows));
             if unfollowed {
                 // Not tried again for a while: a capture costs more than the draw.
                 STATE.with(|s| {
@@ -2273,7 +2432,7 @@ where
                 lights_alone,
                 place_sig,
                 colour_sig,
-                colour_reg: discovered.light0_col_ps_reg,
+                colour_reg,
                 // (With the lights' places in the same signature, the rows alone don't say what changed.)
                 colour_rows: if elsewhere || points == PointLights::Apart {
                     0
@@ -2385,6 +2544,12 @@ fn check_vtable_pair(e: &Engine, geometry: Ptr<NiGeometry>, shader: u32) -> bool
     if e.global::<u32>(shader) == UNLIT_SHADER {
         return e.wraps_at(UNLIT_BEGIN_PASS).is_empty()
             && UNLIT_SLOTS
+                .iter()
+                .all(|&(slot, target)| crate::slot_target(e, shader, slot) == target);
+    }
+    if e.global::<u32>(shader) == LIGHTING30 {
+        return e.wraps_at(LIGHTING30_BEGIN_PASS).is_empty()
+            && LIGHTING30_SLOTS
                 .iter()
                 .all(|&(slot, target)| crate::slot_target(e, shader, slot) == target);
     }
@@ -2926,6 +3091,15 @@ pub(crate) fn follows_skins() -> bool {
     })
 }
 
+/// Switch (b247), `NVSW_LUZ30_PLANTILLA=0`: the lighting 3.0 draws go the plain way, as before. The eye and the
+/// lights reach them from the object's place, so they need [`follows_moves`].
+fn follows_lighting30() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        follows_moves() && !std::env::var("NVSW_LUZ30_PLANTILLA").is_ok_and(|v| v.trim() == "0")
+    })
+}
+
 /// Switch (b235), `NVSW_CARTELES_PLANTILLA=0`: the unlit draws (signs, neons, screens) go the plain way, as
 /// before.
 fn follows_signs() -> bool {
@@ -3035,13 +3209,13 @@ fn shine_fade(e: &Engine, property: u32, flags: u32, flags2: u32, distance: u32)
 }
 
 /// The colour rows of a pass's point lights, from `register` on and `rows` at most, as
-/// `lighting::light_setup` makes them; `fade`: what the pass fades them by.
+/// `lighting::light_setup` makes them, `every` registers apart; `fade`: what the pass fades them by.
 fn point_light_colours(
     e: &Engine,
     (count, list): (u32, u32),
     shader_prop: u32,
     hdr_on: bool,
-    register: u16,
+    (register, every): (u16, u16),
     rows: u8,
     fade: f32,
 ) -> LightColours {
@@ -3073,7 +3247,7 @@ fn point_light_colours(
             colour
         };
         out.rows[out.len] = (
-            register.wrapping_add(u16::try_from(i).unwrap_or(0)),
+            register.wrapping_add(u16::try_from(i).unwrap_or(0) * every),
             [r * fade, g * fade, b * fade, alpha],
         );
         out.len += 1;
@@ -3298,6 +3472,64 @@ mod extract_tests {
         assert!(!check_vtable_pair(&e, Ptr::new(geom), shader));
     }
 
+    /// The two lights of a pass 0x181: their number in c20, then each one's colour and place.
+    #[test]
+    fn a_lighting30_capture_finds_its_rows() {
+        let (mut out, mut rows) = (DynamicBindings::default(), LightRows::default());
+        let mut seen = L30Capture::default();
+        for (pixel, register, data, count) in [
+            (false, 44, L30_SWITCH_FOG, 2),
+            (true, 0, ADDR_L30_AMBIENT, 1),
+            (true, 1, L30_EYE_FROM_OBJECT, 1),
+            (true, 2, L30_EMITTANCE, 1),
+            (true, 3, L30_MATERIAL, 1),
+            (true, 20, L30_LIGHTS, 5),
+        ] {
+            seen.note((pixel, register), data, count, &mut out, &mut rows);
+        }
+        assert!(seen.follows(2) && !seen.follows(3));
+        assert_eq!((seen.colours, out.eye_ps_reg), (Some((21, 2)), 1));
+        // The renderer scales neither the sun's colour nor the ambient here.
+        assert_eq!(
+            (out.light0_col_ps_reg, out.ambient_ps_reg),
+            (NONE_REG, NONE_REG)
+        );
+        assert_eq!(rows.registers(2).collect::<Vec<_>>(), [(22, 0), (24, 1)]);
+        seen.note((true, 9), ADDR_L30_EYE, 1, &mut out, &mut rows);
+        assert!(!seen.follows(2));
+    }
+
+    #[test]
+    fn a_lighting30_draw_has_a_directional_light_and_then_point_ones() {
+        let mut e = Engine::new();
+        let state = e.mem.alloc(0x20);
+        let property = e.mem.alloc(0x100);
+        let material = e.mem.alloc(0x50);
+        let list = e.mem.alloc(8);
+        let lights = [e.mem.alloc(0x100), e.mem.alloc(0x100)];
+        let pass_lights = [e.mem.alloc(0x100), e.mem.alloc(0x100)];
+        e.mem.set_u32(state + 8, material);
+        e.mem.set_f32(property + 0x6c, 1.0);
+        for (i, at) in [(0, list), (1, list + 4)] {
+            e.mem.set_u32(at, pass_lights[i]);
+            e.mem.set_u32(pass_lights[i] + 0xf8, lights[i]);
+        }
+        e.mem.set_u32(pass_lights[1] + 0xf4, 1);
+        let sig = |e: &Engine| lighting30_signature(e, state, property, (2, list), 7);
+        let first = sig(&e);
+        assert!(first.is_some());
+        // The point light goes with the draw; the glow of the property doesn't.
+        e.mem.set_f32(lights[1] + LIGHT_POS_X_OFF, 5.0);
+        assert_eq!(sig(&e), first);
+        e.mem.set_f32(property + 0x84, 0.5);
+        assert_ne!(sig(&e), first);
+        e.mem.set_u32(pass_lights[0] + 0xf4, 1);
+        assert_eq!(sig(&e), None);
+        e.mem.set_u32(pass_lights[0] + 0xf4, 0);
+        e.mem.set_f32(property + 0x6c, 0.5);
+        assert_eq!(sig(&e), None);
+    }
+
     /// A flickering point light changes the colours' signature and not the draw's; its row is the
     /// colour times the strength, the property's darkness and the pass light's weight.
     #[test]
@@ -3322,15 +3554,15 @@ mod extract_tests {
             (h, c, p)
         };
         let before = sigs(&e);
-        let row = point_light_colours(&e, (1, list), property, true, 3, 2, 1.0);
+        let row = point_light_colours(&e, (1, list), property, true, (3, 1), 2, 1.0);
         assert_eq!(
             (row.len, row.rows[0]),
             (1, (3, [0.8 * 2.0 * 0.5, 0.0, 0.0, 0.75]))
         );
-        let row = point_light_colours(&e, (1, list), property, false, 3, 2, 1.0);
+        let row = point_light_colours(&e, (1, list), property, false, (3, 1), 2, 1.0);
         assert_eq!(row.rows[0].1[0], 0.8 * 0.5);
         // Faded, but for what isn't colour.
-        let row = point_light_colours(&e, (1, list), property, false, 3, 2, 0.5);
+        let row = point_light_colours(&e, (1, list), property, false, (3, 1), 2, 0.5);
         assert_eq!(row.rows[0].1, [0.8 * 0.5 * 0.5, 0.0, 0.0, 0.75]);
         assert!(only_point_lights(&e, 1, list));
         e.mem.set_u32(pass_light + 0xf4, 0x100);

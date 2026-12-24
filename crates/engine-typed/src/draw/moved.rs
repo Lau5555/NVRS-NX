@@ -9,8 +9,9 @@ const VERTEX: u16 = 0x100;
 /// Which light rows a capture sent, and to which registers.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct LightRows {
-    /// The first register (with [`VERTEX`] for the vertex program's), its light and how many follow.
-    list: [(u16, u8, u8); 4],
+    /// The first register (with [`VERTEX`] for the vertex program's), its light, how many follow and how many
+    /// registers apart.
+    list: [(u16, u8, u8, u8); 4],
     len: u8,
     /// Something of the lights' places also went where it isn't followed: a move captures again.
     pub(super) lost: bool,
@@ -19,6 +20,18 @@ pub(super) struct LightRows {
 impl LightRows {
     /// `count` rows sent from light `first` on.
     pub(super) fn note(&mut self, pixel: bool, register: u16, first: u32, count: u32) {
+        self.note_every(1, pixel, register, first, count);
+    }
+
+    /// [`LightRows::note`] for rows `every` registers apart.
+    pub(super) fn note_every(
+        &mut self,
+        every: u8,
+        pixel: bool,
+        register: u16,
+        first: u32,
+        count: u32,
+    ) {
         let at = usize::from(self.len);
         let (Ok(first), Ok(count)) = (u8::try_from(first), u8::try_from(count)) else {
             self.lost = true;
@@ -29,7 +42,7 @@ impl LightRows {
             return;
         }
         let register = if pixel { register } else { register | VERTEX };
-        self.list[at] = (register, first, count);
+        self.list[at] = (register, first, count, every);
         self.len += 1;
     }
 
@@ -40,11 +53,18 @@ impl LightRows {
 
     /// Every register and its light, for the lights below `lights`.
     pub(super) fn registers(&self, lights: u32) -> impl Iterator<Item = (u16, u32)> + '_ {
-        (self.list[..usize::from(self.len)].iter()).flat_map(move |&(register, first, count)| {
-            (0..count)
-                .map(move |k| (register + u16::from(k), u32::from(first) + u32::from(k)))
-                .filter(move |&(_, light)| light < lights.min(8))
-        })
+        (self.list[..usize::from(self.len)].iter()).flat_map(
+            move |&(register, first, count, every)| {
+                (0..count)
+                    .map(move |k| {
+                        (
+                            register + u16::from(k) * u16::from(every),
+                            u32::from(first) + u32::from(k),
+                        )
+                    })
+                    .filter(move |&(_, light)| light < lights.min(8))
+            },
+        )
     }
 }
 
@@ -122,6 +142,9 @@ mod tests {
         rows.note(true, 19, 1, 2);
         let got: Vec<_> = rows.registers(2).collect();
         assert_eq!(got, [(0x119, 0), (0x11a, 1), (19, 1)]);
+        let mut apart = LightRows::default();
+        apart.note_every(2, true, 22, 0, 2);
+        assert_eq!(apart.registers(8).collect::<Vec<_>>(), [(22, 0), (24, 1)]);
         assert!(rows.any() && !rows.lost);
         for _ in 0..3 {
             rows.note(true, 40, 0, 1);

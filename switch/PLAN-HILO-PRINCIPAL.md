@@ -2867,3 +2867,18 @@ El resto (`0x132`, `0x0d0`, `0x0c9`...) sí es de la b243.
 - **Reflejos (`0x244` a `0x24b`):** la distancia sólo llega a la cuarta palabra de la fila de ambiente (alfa por desvanecido); va con `ONLY_ALPHA`. Eran 4 a 7 capturas
   por cuadro. Los que además multiplican por la luminancia no se siguen: la fila no coincide al capturar.
 - `NVSW_FUNDIDO_PLANTILLA=0` apaga las dos cosas. Banco: 13 de 13. **Falta medir** contra el interruptor y con `NVSW_ESCENA_COMPROBAR=20`.
+
+### `Lighting30` por plantilla · b247 · Claude · 24/12
+
+La b247 contiene las b245 y b246, cuya CI (51499067308) se canceló para no compilar tres veces lo mismo. En el casino son 1,4 a 4 dibujos por cuadro, 0,2 a 0,6 ms.
+
+El relevamiento de la b229 (`claude-b229-ini-casino-1420/escena.txt`) dice qué mandan las pasadas `0x181` y `0x190`: matriz (vs c0), niebla (vs c44), ambiente
+(ps c0), ojo desde el objeto (ps c1), emisión (ps c2), material (ps c3) y luces (ps c20: una fila con la cantidad y después color y lugar de cada una).
+
+- **Siguen al dibujo:** ojo, colores y lugares de las luces. Son las mismas cuentas de b232, b239 y b243, con las filas salteadas de a dos.
+- **En la firma:** emisión, texturas, material, niebla, umbral, modo, y dirección y alfa de la direccional. Van en la firma de luces: si cambian seguido
+  (afuera, con el sol), el dibujo vuelve al camino normal en vez de recapturar sin parar.
+- **Quedan como antes:** otras pasadas, dibujos con piel, luz oscurecida (`+0x6c` menor que 1), plantilla de recorte activa, modos 8, 10 y 15, y listas que no sean
+  una direccional y después puntuales. Una captura que manda una constante no prevista se descarta y no se reintenta por 300 cuadros.
+- Los métodos de la clase se comprobaron en la tabla `010ba0f8` del ejecutable.
+- `NVSW_LUZ30_PLANTILLA=0` la apaga. Banco: 15 de 15. **Falta medir**, con `NVSW_ESCENA_COMPROBAR=20` primero: nada de esto corrió en la consola.
