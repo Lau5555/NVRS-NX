@@ -3034,3 +3034,7 @@ de la IA (`wait_for_threads_leaving_their_counts`). El segundo gasta 126 ms en e
 El sonido bajó de 79 a 39 ms. `bhk_world_accumulate_step` da pasos de `fMaxTime` (16 ms), hasta 3 por cuadro: por debajo de 20 FPS son siempre 3, y cada
 paso cuesta unos 42 ms. En prueba: `HAVOK:fMaxTime=0.0333` (`serie-fisica.sh`). De los 126 ms, 18 eran leer vectores de cuatro en cuatro palabras fuera de
 línea: `Mem::u32x4`, `f32x4` y sus escrituras (dos accesos de ocho bytes, en línea) reemplazan 214 de esas funciones de Havok, sin medir.
+
+**`HAVOK:fMaxTime=0.0333` en pelea (b250, ABBA, dos pasadas): descartado.** Pelea chica -11 y -22 %, grande -13 y -23 %, después de la grande 5,8 contra
+15,1 FPS (ambas pasadas); hormigas entre igual y -9 %. Fuera de la pelea, igual. Con tres pasos igual por cuadro, cada uno sale más caro. Queda por medir
+`NVSW_FISICA_PASOS` (b252) y las lecturas de a cuatro.
