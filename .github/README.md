@@ -9,7 +9,7 @@ The goal: a stable **30 FPS without overclocking**.
 |---|---|---|
 | ![Goodsprings at night](../switch/capturas/goodsprings.jpg) | ![The casino in Primm, with residents](../switch/capturas/casino.jpg) | ![The Pip-Boy](../switch/capturas/pipboy.jpg) |
 
-**[Download the latest public build](https://github.com/Lau5555/NVRS-NX/releases)** (b170, 2026-12-18). No game files
+**[Download the latest public build](https://github.com/Lau5555/NewVegas-nx/releases)** (b170, 2026-12-18). No game files
 are included: you need your own copy of the game.
 
 ## What works
@@ -50,22 +50,22 @@ Everything here is in the test builds, not in the public download yet.
 
 ## How to try it
 
-1. Copy `nvswitch-b.nro` from the [Releases page](https://github.com/Lau5555/NVRS-NX/releases) to
+1. Copy `nvswitch-b.nro` from the [Releases page](https://github.com/Lau5555/NewVegas-nx/releases) to
    `sdmc:/switch/nv-rs-switch/nvswitch.nro`.
-2. Copy the `.ini` files from [`switch/config/`](https://github.com/Lau5555/NVRS-NX/tree/switch-b170/switch/config)
+2. Copy the `.ini` files from [`switch/config/`](https://github.com/Lau5555/NewVegas-nx/tree/switch-b170/switch/config)
    next to it.
 3. Put your own `FalloutNV.exe` and `Data/` folder in `sdmc:/switch/fnv-game-link/`.
 4. Start it as an application (a forwarder, or hold R while opening a game), not from the album.
 
-**Found a problem?** [Report it here](https://github.com/Lau5555/NVRS-NX/issues), in English or Spanish: the build, the place,
+**Found a problem?** [Report it here](https://github.com/Lau5555/NewVegas-nx/issues), in English or Spanish: the build, the place,
 what happened, and a screenshot if you can.
 
 ## For developers
 
-- [Current code](https://github.com/Lau5555/NVRS-NX/tree/local/switch-phase-b222), and its
-  [work log and measurements](https://github.com/Lau5555/NVRS-NX/blob/local/switch-phase-b222/switch/PLAN-HILO-PRINCIPAL.md)
+- [Current code](https://github.com/Lau5555/NewVegas-nx/tree/local/switch-phase-b222), and its
+  [work log and measurements](https://github.com/Lau5555/NewVegas-nx/blob/local/switch-phase-b222/switch/PLAN-HILO-PRINCIPAL.md)
   (in Spanish).
-- [Technical notes and how to build](https://github.com/Lau5555/NVRS-NX/blob/local/switch-phase-b222/switch/README.md).
+- [Technical notes and how to build](https://github.com/Lau5555/NewVegas-nx/blob/local/switch-phase-b222/switch/README.md).
 - The main limit is the CPU: most of each frame goes to one game thread.
 
 ## En español
@@ -73,7 +73,7 @@ what happened, and a screenshot if you can.
 Es Fallout: New Vegas en la Switch, para consolas con Atmosphère. **Se puede jugar, pero todavía va lento:** la versión
 pública (b170) da 16–17 FPS caminando por Goodsprings. Las versiones de prueba dan 23,5–28,5 FPS en terreno abierto,
 20 cruzando el casino de Primm y de 5 a 10 en combate, lo más lento hoy. El 99 % de las funciones del juego ya es código nativo.
-La meta es 30 FPS estables sin overclock. No incluye archivos del juego: hace falta tu propia copia. Si encontrás una falla, [avisá acá](https://github.com/Lau5555/NVRS-NX/issues).
+La meta es 30 FPS estables sin overclock. No incluye archivos del juego: hace falta tu propia copia. Si encontrás una falla, [avisá acá](https://github.com/Lau5555/NewVegas-nx/issues).
 
 ## Credits and license
 
