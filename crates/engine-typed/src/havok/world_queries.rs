@@ -3988,6 +3988,8 @@ pub fn bhk_world_update(e: &mut Engine, this: Ptr<BhkWorld>) -> bool {
                     )
                 );
             }
+            #[cfg(target_os = "horizon")]
+            crate::havok::cuenta::tras_paso(e, world);
         }
         let length = e.global::<f32>(GLOBAL_STEP_LENGTH);
         typed_call!(

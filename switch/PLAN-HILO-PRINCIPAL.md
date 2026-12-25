@@ -3421,3 +3421,18 @@ En % del cuadro, por sitio de llamada dentro de `0086e650` (`hijos.py`):
 - Cuenta de lo que se puede ganar, si lo demás no cambia: un paso de Havok 40 % más corto quita 22 puntos, +28 % de FPS; sin los avisos, +3 %; los huesos en dos hilos, cerca de +4 %.
 - El hilo 31 espera el 93 % del tiempo: hay un núcleo para `NVSW_FISICA_HILOS=1`.
 - No seguir por ahora con el sonido para la pelea (candado de voces 2,2 %, bloques nuevos 1,6 %): está en el tramo que no cuenta.
+
+### Cómo reducir la física (25/12)
+
+**Dónde se va, en % del cuadro:** choques 33 (23 son cuerpos contra terreno y edificios: 9 buscar los triángulos, 13 probarlos), articulaciones e integración 20.
+
+**Con todos muertos la pelea sigue costando.** `combate-grande-despues`, 30 pasadas de b250 a b256: entre 62 y 172 ms, sin relación con los dibujos
+(1.250 en 63 ms, 750 en 172). En `combate-chico-despues` baja en escalones sin cambiar los dibujos (131 → 116 → 94 → 70 ms). Hipótesis, sin probar: cuerpos
+que siguen despiertos. Una isla se duerme con más de 5 comprobaciones quietas (`00cf8da0`), una cada 4 pasos: al menos 24 pasos, 0,4 s a 60 por
+segundo y 1,6 s a 15. Además, por debajo de 20 FPS la física va en cámara lenta (3 pasos de 16 ms por cuadro) y los cuerpos tardan más en caer y quedar quietos.
+
+- **Para probarlo:** `NVSW_FISICA_CUENTA=1` (b258, apagado) escribe cada 2 s islas, cuerpos despiertos, animados, quietos e islas mezcladas (`[fisica258]`).
+- **Descartado leyendo:** que Havok junte cadáveres en una isla. `m_minDesiredIslandSize` ya es 0 con `iSimType` 1. En el modo de varios hilos toma `+0xd4` de la
+  configuración: ahí sí puede juntarlos. Mirar los tramos «después» con `NVSW_FISICA_HILOS=1`.
+- **Candidato:** la búsqueda de triángulos se rehace en cada paso; `calcAabbAndQueryTree` acepta una caja guardada y `00d2d890` le pasa 0. Tope: 9 puntos, menos lo que
+  cuesten los triángulos de más de una caja agrandada. Hay que invalidarla si cambia la forma.

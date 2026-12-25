@@ -152,6 +152,8 @@ pub mod convex_sweep_shape;
 pub mod convex_transform_shape;
 pub mod convex_vertices_shape;
 pub mod counted_block_helpers;
+#[cfg(target_os = "horizon")]
+pub mod cuenta;
 pub mod cylinder_shape;
 pub mod data_containers;
 pub mod data_object_utilities;
