@@ -783,9 +783,13 @@ impl Recorder {
     /// empty after it (the measured runtime's answer, as the model leaves it).
     pub fn draw_up(&mut self, kind: u32, count: u32, stride: u32, vertices: &[u8]) {
         self.draw_up_with(kind, count, stride, vertices.len(), |words| {
-            for (w, b) in words.iter_mut().zip(vertices.chunks(4)) {
+            let (whole, rest) = vertices.as_chunks::<4>();
+            for (w, b) in words.iter_mut().zip(whole) {
+                *w = u32::from_le_bytes(*b);
+            }
+            if let (false, Some(w)) = (rest.is_empty(), words.get_mut(whole.len())) {
                 let mut x = [0u8; 4];
-                x[..b.len()].copy_from_slice(b);
+                x[..rest.len()].copy_from_slice(rest);
                 *w = u32::from_le_bytes(x);
             }
         });
@@ -899,11 +903,16 @@ impl Recorder {
     pub fn scene(&mut self, bytes: &[u8]) {
         self.put(SCENE, bytes.len().div_ceil(4) as u32);
         self.arena.push(bytes.len() as u32);
-        self.arena.extend(bytes.chunks(4).map(|b| {
+        // (b258: whole words. With the length of each piece unknown the copy was a `memmove` call a word, 0.7 % of the
+        // main thread outdoors.)
+        let (words, rest) = bytes.as_chunks::<4>();
+        self.arena
+            .extend(words.iter().map(|b| u32::from_le_bytes(*b)));
+        if !rest.is_empty() {
             let mut x = [0u8; 4];
-            x[..b.len()].copy_from_slice(b);
-            u32::from_le_bytes(x)
-        }));
+            x[..rest.len()].copy_from_slice(rest);
+            self.arena.push(u32::from_le_bytes(x));
+        }
     }
 
     /// The objects a draw made now would name: shaders, declaration, indices, streams and textures
