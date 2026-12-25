@@ -29,7 +29,7 @@ y ~24 quieto. Meta: 30 estables.
 
 **Pendiente, en orden**
 
-1. Terminar las pruebas de la b257 (qué parte ayuda y caché de sonido); decidir los arreglos, unirla a la b258 y, con permiso, compilar.
+1. Terminar las pruebas de la b257 (caché de sonido); decidir los arreglos, unirla a la b258 y, con permiso, compilar.
 2. Peleas: física en dos hilos, y estudiar cómo aplazar las escrituras a la física (lo hace Fallout 4).
 3. Tirones: guardar, cambio de arma, cruce de celdas, personaje que aparece (~250 ms), pipelines nuevas.
 4. Preparar un cuadro mientras se dibuja el anterior: lo que más podría dar y lo más riesgoso.

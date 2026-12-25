@@ -20,13 +20,13 @@ Todos los ms son por cuadro y los porcentajes salen de perfiles, con el perfilad
 FPS a relojes de fábrica, 2 pasadas con la b253 y 3 con la b256 (celdas: una con la b253). Sin repetir desde antes: casino 20 cruzando y 23,9 quieto (b241);
 interiores pesados 18, ahí manda la GPU (b251). La b257 está en la tabla de abajo. **Las peleas no salen iguales:** la misma configuración dio 144 y 189 ms en dos pasadas del grupo grande.
 
-**Qué parte de la b257 ayuda** (25/12, FPS promedio disparando, girando y después; ruta de combate, ABCCBA con la segunda pasada de la b256 pendiente):
+**Qué parte de la b257 ayuda** (25/12, FPS promedio disparando, girando y después; ruta de combate, ABCCBA, 2 pasadas de cada una):
 
-| Pelea | b256 (1 pasada) | b257, sólo memoria contigua (2) | b257 completa (2) |
+| Pelea | b256 | b257, sólo memoria contigua | b257 completa |
 |---|---:|---:|---:|
-| Chica | 13,6 | 17,4 | 16,6 |
-| Hormigas (sin el «después») | 10,5 | 11,7 | 11,5 |
-| Grande | 7,7 | 11,2 | 10,9 |
+| Chica | 13,0 | 17,3 | 16,6 |
+| Hormigas (sin el «después») | 10,6 | 11,9 | 11,5 |
+| Grande | 7,4 | 11,9 | 10,9 |
 
 «Sólo memoria» es la b257 con `NV_PAR_RENDER=0` y `NVSW_ADELANTO=0`. La mejora viene de la memoria contigua; los otros dos no suman nada visible. No comparar esta tabla con la de arriba: junta otros tramos.
 

@@ -35,7 +35,7 @@ de la versión de PC** (perfil `medium.ini`). No se ganan cuadros bajando gráfi
 1. **La b256 está terminada** (25/12). `NVSW_BARRERA_LIGERA=1` no cambia nada; `NVSW_COMPRESION=1` da +2 a +4 % con la misma imagen y queda encendida en la b258. `NVSW_FISICA_HILOS=1` se cierra al
    cargar: el arreglo está en la b258.
 2. El perfil de guardar ya está leído (en el plan y en PROBLEMAS.md).
-3. **Terminar las pruebas de la b257**: qué parte ayuda (`serie-solo-memoria.sh`, falta la segunda pasada de la b256) y la caché de sonido (`serie-sonido.sh`). Con eso, decidir qué arreglos entran en la b258 y mostrarle la lista al usuario.
+3. **Terminar las pruebas de la b257**: falta la caché de sonido (`serie-sonido.sh`). Con eso, decidir qué arreglos entran en la b258 y mostrarle la lista al usuario.
 4. Unir la b257: chocan `PARCHE`, `controller_sequence.rs` (queda la versión de esta rama, que es la más nueva) y `PLAN-HILO-PRINCIPAL.md`. **Con el visto bueno del usuario**, subir y compilar la b258 en el CI. **Regla del usuario: una build nueva sólo cuando la anterior está probada entera y revisada.**
 5. Medir la b258 con la lista de abajo.
 6. **PGO sólo después de que una build pase todas las pruebas.** Mostrar antes el cambio del CI y esperar respuesta.
