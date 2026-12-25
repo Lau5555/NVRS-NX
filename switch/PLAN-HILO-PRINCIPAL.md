@@ -3515,7 +3515,15 @@ Sólo se probó en el bloque 17, a 11 FPS, junto con otras: no se podía ver. Pr
 - *El guardado en sí*, cerca de 1 s con los otros hilos quietos: falta el perfil (`serie-perfil-guardar.sh b256`, 14 guardados seguidos).
 
 **Referencias:** `momusdigital/fnv_decomp`, `f3_decomp` y `f4_decomp` (CC0) traen los nombres originales por dirección (`// @fnv 0x...`): buscar ahí qué es cada `fn_00XXXXXX` antes de dar una función por vista.
-`f4_decomp` está casi todo sin nombres. El port a PS Vita quedó abandonado.
+`f4_decomp` (Fallout 4 de PC, `a401d70`) trae unos 6.200 nombres `Clase::función` en los comentarios; buscar por nombre, no por archivo. El port a PS Vita quedó abandonado.
+
+**Qué hace Fallout 4 con lo que a nosotros nos cuesta (25/12, leído en `f4_decomp`, nada portado).**
+- *Un cuadro son listas de trabajos con nombre y puntos de encuentro* (`140cbc250`, 6 hilos por omisión): `DuringMainRender`, `ActorUpdate`, `AfterActorUpdate`, `RagdollVelocity`, `AfterPhysics`, `PostPhysicsUpdate`, `CellAttach`...
+  Las tareas se toman de una lista común; acá las clases de trabajo tienen hilo fijo (31 y 32).
+- *Cada personaje es un trabajo* (`ProcessLists::UpdateActorAnimScenegraph`, `140f0d1d0`), y se puede porque las escrituras a la física se guardan y se aplican después (`hknpBSWorld::DeferPhysicsCommands`).
+  Es la pieza que nos falta: sin ella guiones, personajes y física escriben sobre lo mismo (por eso no se quita la espera de `NV_SCRIPTS_AFTER_AI_TASKS`). **Idea a estudiar**, grande.
+- *Descarte por grupos* (`CullingJob::BatchCull`, `141cd0ce0`): los hilos piden grupos de una lista con un candado cortísimo. Acá se midió repartirlo (`NV_PAR_RENDER`) y se hundía; la corrección está en la b257, sin medir.
+- *Guardar*: también en el hilo principal y de una vez; escribir primero en memoria ya lo hacemos. No trae solución.
 
 **Mover trabajo del hilo 32 al 31: no hay nada que ganar** (25/12, perfil de la b253, pelea grande). Antes del paso de Havok el 32 hace detección (2,2), movimiento (3,8)
 y menores; el 31 trabaja en paralelo unos 9 puntos (animación, combate, magia, actores altos). Los dos llegan ocupados al paso; el 31 queda libre recién cuando Havok
