@@ -56,7 +56,13 @@ pub fn calc_aabb(e: &mut Engine, transform: Ptr, half: Ptr, centre: Ptr, toleran
     let read3 = |e: &Engine, at: u32| [0u32, 4, 8].map(|k| e.mem.f32(at.wrapping_add(k)));
     let [hx, hy, hz] = read3(e, h);
     let [cx, cy, cz] = read3(e, c);
-    let columns = [0u32, 0x10, 0x20, 0x30].map(|k| load(e, t.wrapping_add(k)));
+    // Written out (b258), as in `maths::columns`: the array's `map` stayed a call.
+    let columns = [
+        load(e, t),
+        load(e, t.wrapping_add(0x10)),
+        load(e, t.wrapping_add(0x20)),
+        load(e, t.wrapping_add(0x30)),
+    ];
     let mut low = [0.0f32; 4];
     let mut high = [0.0f32; 4];
     for lane in 0..4 {

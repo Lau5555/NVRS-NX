@@ -311,7 +311,10 @@ fn quantise(e: &Engine, input: u32, sum: Vec4) -> [i32; 4] {
         min4(scaled, load_vec(e, UPPER_CLAMP)),
         load_vec(e, LOWER_CLAMP),
     );
-    clamped.map(|lane| engine_core::x87::fistp(x87_load32(lane.to_bits())))
+    // Written out (b258), as in `maths::columns`: the array's `map` stayed a call.
+    let [x, y, z, w] = clamped;
+    let integer = |lane: f32| engine_core::x87::fistp(x87_load32(lane.to_bits()));
+    [integer(x), integer(y), integer(z), integer(w)]
 }
 
 fn store_quantised(

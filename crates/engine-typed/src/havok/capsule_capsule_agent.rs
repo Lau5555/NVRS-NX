@@ -30,7 +30,13 @@ pub(super) fn low_id(id: u32) -> u16 {
 
 /// The four rows of the matrix at the start of a motion.
 pub(super) fn load_matrix(e: &Engine, motion: u32) -> [Vec4; 4] {
-    [0, 0x10, 0x20, 0x30].map(|offset| sdk::load4(e, motion + offset))
+    // Written out (b258), as in `maths::columns`: the array's `map` stayed a call.
+    [
+        sdk::load4(e, motion),
+        sdk::load4(e, motion + 0x10),
+        sdk::load4(e, motion + 0x20),
+        sdk::load4(e, motion + 0x30),
+    ]
 }
 
 /// Lane-exact `x * row0 + y * row1 + z * row2 + row3` the way the exe's SSE loop does it:
@@ -50,7 +56,10 @@ pub(super) fn world_ends(e: &Engine, body: u32) -> [Vec4; 2] {
     let shape = e.mem.u32(body);
     let motion = e.mem.u32(body + 8);
     let rows = load_matrix(e, motion);
-    [0x20, 0x30].map(|offset| transform_point(&rows, sdk::load4(e, shape + offset)))
+    [
+        transform_point(&rows, sdk::load4(e, shape + 0x20)),
+        transform_point(&rows, sdk::load4(e, shape + 0x30)),
+    ]
 }
 
 /// The capsule radius of the shape of `body`, as the bits an x87 load and store leaves.

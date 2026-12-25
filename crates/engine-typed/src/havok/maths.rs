@@ -74,7 +74,12 @@ pub(super) fn rotate(v: Vec4, columns: &[Vec4; 3]) -> Vec4 {
 
 /// The three columns at `at`.
 pub(super) fn columns(e: &Engine, at: u32) -> [Vec4; 3] {
-    [0u32, 0x10, 0x20].map(|offset| load(e, at.wrapping_add(offset)))
+    // Written out (b258): the compiler left the array's `map` as a call of its own, 1.1 % of a fight's physics.
+    [
+        load(e, at),
+        load(e, at.wrapping_add(0x10)),
+        load(e, at.wrapping_add(0x20)),
+    ]
 }
 
 // Typed from 00cb21e0
@@ -343,7 +348,13 @@ pub fn set_transformed_pos(e: &mut Engine, this: Ptr, transform: Ptr, vector: Pt
 
 /// A transform's three rotation columns and its translation (+0x30).
 pub(super) fn columns4(e: &Engine, at: u32) -> [Vec4; 4] {
-    [0u32, 1, 2, 3].map(|c| load(e, at.wrapping_add(0x10 * c)))
+    // Written out (b258), as in [`columns`].
+    [
+        load(e, at),
+        load(e, at.wrapping_add(0x10)),
+        load(e, at.wrapping_add(0x20)),
+        load(e, at.wrapping_add(0x30)),
+    ]
 }
 
 /// `setTransformedPos`'s sums: `(y * c1 + x * c0) + (z * c2 + t)` lane by lane.

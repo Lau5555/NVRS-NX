@@ -204,7 +204,14 @@ pub fn hkp_gsk_get_closest_feature(
     let t = this.addr();
     let ta = t + 0x20;
     let tb = t + 0xa0;
-    let rows = [0u32, 0x10, 0x20, 0x30].map(|o| ld(e, transform.addr() + o));
+    // Written out (b258), as in `maths::columns`: the array's `map` stayed a call.
+    let from = transform.addr();
+    let rows = [
+        ld(e, from),
+        ld(e, from + 0x10),
+        ld(e, from + 0x20),
+        ld(e, from + 0x30),
+    ];
     let mut k = e.mem.u32(t + 4).wrapping_sub(1);
     loop {
         let v = ld(e, t.wrapping_add(0xe0).wrapping_add(k.wrapping_mul(16)));

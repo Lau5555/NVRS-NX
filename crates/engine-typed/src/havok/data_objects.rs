@@ -592,7 +592,13 @@ pub(super) fn lane_sum(lanes: Lanes) -> u32 {
 }
 
 pub(super) fn lanes_op(dest: Lanes, source: Lanes, op: fn(f32, f32) -> f32) -> Lanes {
-    [0, 1, 2, 3].map(|lane| sse(dest[lane], source[lane], op))
+    // Written out (b258), as in `maths::columns`: the array's `map` stayed a call.
+    [
+        sse(dest[0], source[0], op),
+        sse(dest[1], source[1], op),
+        sse(dest[2], source[2], op),
+        sse(dest[3], source[3], op),
+    ]
 }
 
 pub(super) fn load_lanes(e: &Engine, addr: u32) -> Lanes {

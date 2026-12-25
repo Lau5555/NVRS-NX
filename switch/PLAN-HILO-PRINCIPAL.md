@@ -3477,6 +3477,11 @@ usa `iNumHavokThreads=2` (acá, medido, no mejoró). No encontré en los revisad
   para las dos marcas de tiempo de cada triángulo (las marcas pesan 0,56 en total en esa lectura).
 - **Afuera:** el armado de articulaciones (`hk_solver_build_jacobian_from_atoms_not_contact`, marco de 2.176 bytes): sin prueba de que nada se lea antes de escribirse.
 
+**Listas chicas que el compilador dejó como llamadas** (25/12, mismo perfil): `[0, 0x10, ...].map(|k| load(...))` quedó sin incrustar en las funciones que más se usan. Suma cerca de 2,8 % del hilo 32:
+matrices de 3 y 4 columnas 1,86, cuantizar cajas 0,38, `lanes_op` 0,27, puntas de cápsulas 0,23. **Para la b258, sin compilar ni medir:** escritas a mano en `maths::columns` y `columns4`, `capsule_aabb`,
+`load_matrix` y `world_ends`, `calc_aabb`, `hkp_gsk_get_closest_feature`, `quantise` y `lanes_op`. Las lecturas siguen costando: se gana la llamada y la vuelta, no los 2,8 enteros. En el hilo principal casi no aparece.
+Con `quien_paga.py` (fuera del repositorio) se ve qué sitio paga cada función: lee la instrucción de llamada de cada dirección del perfil.
+
 **Mover trabajo del hilo 32 al 31: no hay nada que ganar** (25/12, perfil de la b253, pelea grande). Antes del paso de Havok el 32 hace detección (2,2), movimiento (3,8)
 y menores; el 31 trabaja en paralelo unos 9 puntos (animación, combate, magia, actores altos). Los dos llegan ocupados al paso; el 31 queda libre recién cuando Havok
 empieza (espera la etapa 7 del 32: 52,8). Lo que baja el cuadro es el paso mismo: dos hilos, terreno guardado o menos pares.

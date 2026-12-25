@@ -66,7 +66,7 @@ fn margin(e: &Engine, this: u32, tolerance: f32) -> f32 {
 pub fn capsule_aabb(e: &mut Engine, this: Ptr, transform: Ptr, tolerance: f32, aabb: Ptr) {
     let at = this.addr();
     let margin = margin(e, at, tolerance);
-    let columns = [0u32, 0x10, 0x20, 0x30].map(|c| load(e, transform.addr().wrapping_add(c)));
+    let columns = maths::columns4(e, transform.addr());
     let moved = |p: Vec4| -> Vec4 {
         core::array::from_fn(|lane| {
             (p[1] * columns[1][lane] + p[0] * columns[0][lane])
