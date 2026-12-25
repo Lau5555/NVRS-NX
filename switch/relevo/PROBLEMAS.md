@@ -135,6 +135,9 @@ Quieto al aire libre (perfil de la b253, 56 ms por cuadro) espera cerca del 2 %.
 
 ## Descartado con medidas: no repetir
 
+- **PGO (b257, 25/12):** misma versión con y sin perfil, ABBA, dos pasadas: celdas −0,1 % y +0,7 % a favor de la normal; casa, salón y Wrangler entre −1,2 % y +2,5 % para PGO, todo dentro del ruido. La ruta de peleas se
+  canceló por pedido del usuario: ahí no hay dato. Rama `local/switch-b257-pgo`.
+
 `HAVOK:fMaxTime=0.0333` (−11 a −23 %) · `bTaskletActorSceneGraphUpdates` y `NV_PAR_BONES` (sin ganancia clara) · `NVSW_SHADERS_JUNTOS=0` (igual) · `NVSW_PRIORIDADES` para el hilo de dibujo (pelea y celdas, igual) · partículas en otro hilo (`bUseThreadedParticleSystem`, 22,40 contra 22,40 FPS) · `NVSW_BARRERA_LIGERA=1` (celdas, +0,3 %, ruido) · mover trabajo del hilo 32 al 31
 antes del paso (ya está repartido) · bajar gráficos o animar menos seguido a los personajes lejanos (decisión del usuario).
 
