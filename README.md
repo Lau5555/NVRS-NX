@@ -62,7 +62,7 @@ and how to pick it up.
 | ✅ | **Launcher** | Play, mods, saves, settings and crash reports in one window. |
 | ✅ | **Windows, Linux, macOS** | Released for all three. |
 | 🔨 | **Mods** | `.esp`/`.esm` mods and mod installers work; xNVSE, JIP LN NVSE and UI Organizer are built in. A player reports Tale of Two Wastelands working. Other `.dll` plugins don't load yet. |
-| 🔨 | **Native code** | About 9,500 of the game's 47,800 functions rewritten in native Rust so far; the rest are in [batches anyone can claim](NATIVE-BATCHES.md). |
+| ✅ | **Native code** | 47,513 of the game's 47,770 functions (99%) have a native Rust version in the current Switch builds, nearly all of them from [phase-1ne's fork](https://github.com/phase-1ne/nv-rs). See the [counts by subsystem](https://github.com/Lau5555/NVRS-NX/blob/local/switch-phase-b222/NATIVE-BATCHES.md). |
 | 🔨 | **Graphics** | Vulkan by default (Metal on macOS). Optional new lighting: ambient occlusion and sun shadows (Shift+F11 in the game). |
 | ⬜ | **Co-op, VR** | Planned; co-op has no design yet. |
 
