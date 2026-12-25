@@ -160,11 +160,28 @@ ya casi no se lee de la SD (3 lecturas contra 32).
 **Causas revisadas en el código (25/12; una revisión externa hecha con Amp llegó también a la primera):**
 1. *La cola del próximo tiro* (`queue_next_attack`, `player_character.rs`). La condición coincide con la del exe (`00948e74`–`00948e94`, límite 0,5 s). Pero el Service Rifle usa Attack3 (`2haattack3.kf`: 0,567 s, marca `a:` en 0,167 s),
    igual desde la cadera que apuntando: sólo descarta toques en los primeros ~67 ms después del tiro. No explica la diferencia entre posturas.
-2. *Más probable, sin probar:* `actor_start_attack` (`00893a40`, `actor_p3.rs`) devuelve falso si la animación de apuntar (grupo 4) o las de arriba y abajo (5 y 6) están en transición (estado distinto de 1). El que llama borra igual
+2. *Posible, sin probar (no explica por sí sola que apretar más ayude):* `actor_start_attack` (`00893a40`, `actor_p3.rs`) devuelve falso si la animación de apuntar (grupo 4) o las de arriba y abajo (5 y 6) están en transición (estado distinto de 1). El que llama borra igual
    `ATTACK_QUEUED`, así que el toque se pierde; en un arma semiautomática, mantener apretado no reintenta. Es lógica del juego original.
 3. *El mando:* `mando_actual` guarda si hubo toque, no cuántos. No explica la diferencia entre posturas.
 
-**Prueba que falta:** toques reales de ZR con el kit, contando balas, desde la cadera y apuntando.
+**Medido en la consola (25/12), contando balas en pantalla con toques del mando virtual:**
+
+| Prueba (Service Rifle, quieto, sin pelea) | Balas / toques |
+|---|---:|
+| Cadera, 60 ms, pausa 0,3 s (b258 / b257) | 10/10 · 8/10 |
+| Cadera, 60 ms, pausa 0,6 s (b258 / b257) | 10/10 · 10/10 |
+| Cadera, 60 ms, pausa 1,5 s (b258 / b257) | 4/10 · 1/10 |
+| Cadera, 200 ms, pausa 0,6 s (b258 / b257) | 8/10 · 5/10 |
+| b258, cadera, 60 ms, uno cada 1,5 s | 3/20 |
+| b258, apuntando, 60 ms, uno cada 1,5 s | 4/20 |
+| b258, cadera, 200 ms, uno cada 1,5 s | 11/20 |
+| b258, cadera, 500 ms, uno cada 1,5 s | 20/20 |
+| b258, apuntando, 500 ms, uno cada 1,5 s | 20/20 |
+
+Las cuatro primeras filas grababan el sonido y corrían más lentas (unos 10 a 30 FPS); las cinco últimas, a unos 47 FPS.
+
+En esta prueba manda cuánto se aprieta y cuánto pasó desde el tiro anterior, no la postura. Con toques seguidos salen los 10: el botón llega al juego. Con el arma en reposo, un toque corto casi nunca dispara y uno de
+medio segundo siempre. Falta saber si `fn_00948310` rechaza la pulsación y dispara después por el botón mantenido, o si empieza el tiro y soltar lo cancela.
 
 - **Un toque corto de ZR a veces no dispara.** El juego lee el mando 3 veces por cuadro: `Controls::Poll` (la que manda), la interfaz (¿hay mando?) y la vibración. Las tres gastaban `PULSADOS`/`SOLTADOS`
   (`horizon_window.rs`), así que un toque que cayera antes de una de las otras dos se perdía. Arreglado para la b258: sólo la lectura a `GAME_PAD_STATE` los gasta; las demás usan `PadSource::peek_state`. Falta probarlo en la consola.
