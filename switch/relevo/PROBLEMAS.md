@@ -4,7 +4,7 @@ Para un agente que llega de cero. Port de nv-rs (Fallout: New Vegas en Rust) a u
 relojes de fábrica y calidad de PC** (perfil `medium.ini`). No se ganan cuadros bajando gráficos. Reglas y mapa del proyecto: [README.md](README.md).
 
 **Builds:** la **b256** está terminada. La **b257** (memoria contigua, `NV_PAR_RENDER`, lectura adelantada) es la más rápida medida y no tuvo cierres; le falta una sesión larga.
-La **b258** se jugó 22 minutos sin cierres, pero no está aprobada (ZR y sonido). La **b259** está escrita, sin medir (última sección). La b254 y la b255 no se usan (error del compilador, ya resuelto).
+La **b258** se jugó 22 minutos sin cierres, pero no está aprobada (ZR y sonido). La **b259** está medida (última sección); falta jugarla. La b254 y la b255 no se usan (error del compilador, ya resuelto).
 Todos los ms son por cuadro y los porcentajes salen de perfiles, con el perfilador puesto. Los renglones inclusivos se solapan: no se suman.
 
 ## Dónde estamos
@@ -164,7 +164,7 @@ ya casi no se lee de la SD (3 lecturas contra 32).
    `ATTACK_QUEUED`, así que el toque se pierde; en un arma semiautomática, mantener apretado no reintenta. Es lógica del juego original.
 3. *El mando:* `mando_actual` guarda si hubo toque, no cuántos. No explica la diferencia entre posturas.
 
-**Medido en la consola (25/12), contando balas en pantalla con toques del mando virtual:**
+**Medido en la consola (25/12), contando balas en pantalla con toques del mando virtual. ESTA TABLA NO VALE: la Wi-Fi perdía los toques antes del juego (ver «Medido en la b259»):**
 
 | Prueba (Service Rifle, quieto, sin pelea) | Balas / toques |
 |---|---:|
@@ -233,7 +233,17 @@ Falta saber si `fn_00948310` rechaza la pulsación y dispara después por el bot
 - **Sonido con 4 búferes:** el margen real tras devolver uno es de 64 ms, no 85. Probar 6 y 4 por separado. No vaciar las dos listas de mensajes en el mismo cuadro: cambia el orden.
 - **Foto al final:** si el dibujo no responde, la espera no tiene plazo. Probar sólo en ranuras descartables.
 
-## Escrito para la b259 (25/12), sin medir
+## Medido en la b259 (25/12)
+
+- **ZR: 60 de 60.** Service Rifle, quieto, sin pelea, un toque cada 1,5 s: cadera 60 ms 20/20, apuntando 60 ms 20/20, cadera 30 ms 10/10, cadera 200 ms 10/10. Lo dicen el rastro y las balas en pantalla. Del toque a la bala: 76 ms de mediana, 109 el peor.
+- **Las medidas anteriores estaban mal.** `press` y `release` iban en dos mensajes por Wi-Fi y la consola los recibía de a tandas; si caían juntos, el toque desaparecía antes del juego. Con entregas cada ~307 ms la cuenta da 3,9, 13 y 20 de 20 para 60, 200 y 500 ms; se midió 3, 11 y 20.
+  En esa misma prueba con la b259 el juego registró 29 toques y los 29 dispararon. **Para toques cortos usar `clickSeq +ZR,W60,-ZR`**, que cronometra la consola.
+- **Sigue abierto:** el usuario notó toques perdidos desde la cadera con el mando real, jugando. Esta prueba no cubre pelea, movimiento ni otras armas. Falta que juegue con `NVSW_RASTRO_TIRO=1`.
+- **Sonido:** la cola de 6 bloques (128 ms) no se vació en pelea chica, pelea grande y cargas: la mezcla más lenta tardó 61 ms y la espera más larga fue de 38. No se escuchó ni se midieron los disparos que faltan (`choose_record`).
+- **Guardado:** en una carpeta aparte, tres guardados con el mismo nombre y una carga en la misma sesión; quedó un solo `.fos`, sin restos. En otra corrida se guardó encima de ese archivo: el contenido cambió y tampoco quedaron restos. Un `.nvsw-old` puesto a mano volvió a su nombre al arrancar y otro, con la copia nueva ya puesta, se borró.
+  **Sin probar:** cargar la copia de la SD después de reiniciar, y un corte de luz real. `NV_SAVE_OUT` sólo acepta carpetas dentro de `own/`: las rutas viejas, con `ruta-prueba`, no copiaban nada.
+
+## Qué cambió en la b259
 
 - **Guardado:** el arreglo de la segunda revisión, con la terminación `.nvsw-old`. Vale para `.fos`, `.nvse` y el `.ini`. Al arrancar, antes de listar las partidas, se repone la que haya quedado apartada. La prueba aislada cubre cada punto de corte.
 - **Sonido:** 6 bloques en la cola del dispositivo, 128 ms en vez de 171. No arregla los disparos que faltan (`choose_record`, sin medir).
