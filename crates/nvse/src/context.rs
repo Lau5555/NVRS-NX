@@ -109,6 +109,17 @@ fn lines(e: &mut Engine) -> &mut Vec<Line> {
     e.ext::<Nvse>().context.lines.entry(thread).or_default()
 }
 
+/// Both stacks of this thread, for a wrap that needs the two: one look for the thread, one taking of the shared slot.
+/// The wraps run for every script and every script line; asking for each stack apart took five a line (Switch, b258).
+fn stacks(e: &mut Engine) -> (&mut Vec<Context>, &mut Vec<Line>) {
+    let thread = current_id(e);
+    let state = &mut e.ext::<Nvse>().context;
+    (
+        state.contexts.entry(thread).or_default(),
+        state.lines.entry(thread).or_default(),
+    )
+}
+
 /// The running script's context on this thread (xNVSE's `GetExecutingScriptContext`).
 pub fn current(e: &Engine) -> Option<Context> {
     let thread = current_id(e);
@@ -161,11 +172,6 @@ pub fn pop(e: &mut Engine) {
     contexts(e).pop();
 }
 
-/// The depths of this thread's context and line stacks.
-fn depths(e: &mut Engine) -> (usize, usize) {
-    (contexts(e).len(), lines(e).len())
-}
-
 /// Calls the next link; when it stops (a panic unwinding through it), this thread's context and
 /// line stacks go back to the depths `saved` before the stop goes on, as `Engine::call_next`
 /// does for its own record, so no entry of the stopped call is left for a later one.
@@ -185,8 +191,9 @@ fn call_restoring(e: &mut Engine, addr: u32, a: &[u32], saved: (usize, usize)) -
 /// `PostScriptExecute` after (`Hooks_Other.cpp` (xNVSE)).
 fn run(e: &mut Engine, a: &[u32]) -> Ret {
     let (runner, script, reference) = (a[0], a[1], a[2]);
-    let saved = depths(e);
-    contexts(e).push(Context {
+    let (contexts_here, lines_here) = stacks(e);
+    let saved = (contexts_here.len(), lines_here.len());
+    contexts_here.push(Context {
         script,
         runner,
         owner_ref: reference,
@@ -203,9 +210,10 @@ fn run(e: &mut Engine, a: &[u32]) -> Ret {
 /// `InitActionList` (`005e1160`), wrapped: the push only past the exe's test of the script word.
 fn init_action_list(e: &mut Engine, a: &[u32]) -> Ret {
     let (runner, script, reference) = (a[0], a[1], a[2]);
-    let saved = depths(e);
+    let (contexts_here, lines_here) = stacks(e);
+    let saved = (contexts_here.len(), lines_here.len());
     if script != 0 {
-        contexts(e).push(Context {
+        contexts_here.push(Context {
             script,
             runner,
             owner_ref: reference,
@@ -246,13 +254,14 @@ fn evaluate_line(e: &mut Engine, a: &[u32]) -> Ret {
         line: a[7],
         ..Line::default()
     };
-    if let Some(top) = contexts(e).last_mut() {
+    let (contexts_here, lines_here) = stacks(e);
+    if let Some(top) = contexts_here.last_mut() {
         if top.runner == line.runner {
             top.line = line.line;
         }
     }
-    let saved = depths(e);
-    lines(e).push(line);
+    let saved = (contexts_here.len(), lines_here.len());
+    lines_here.push(line);
     let ret = call_restoring(e, EVALUATE_LINE.addr(), a, saved);
     lines(e).pop();
     ret

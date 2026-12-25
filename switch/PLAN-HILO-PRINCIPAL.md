@@ -3490,3 +3490,7 @@ hay que empezar a cargar, y para eso revisa todas las casillas del mapa una por 
 quieto afuera, 0,6 en pelea (perfil de la b253). Ahora saltea bajo el mismo candado las casillas de cabeza nula y busca como antes desde la primera ocupada o la última.
 Vale también para `0044c640` y `00906570`. Modelo comparado en 60.000 mapas al azar: mismo resultado y mismo estado del iterador. Falta compilar (CI) y medir.
 En ese caso el hilo principal casi no espera (~2 %): cada ahorro ahí llega al cuadro. La maquinaria de llamadas (`vcall`, `call`, `typed_overridden_listed`…) suma ~6 % y ya estaba afinada.
+
+**Guiones: el envoltorio de xNVSE por línea (b258).** `evaluate_line` pedía cinco veces la ficha del hilo (hilo actual, candado de `ext::<Nvse>`, dos diccionarios) por cada
+línea de guion; ahora dos. `run` e `init_action_list` bajan de tres a una antes de la llamada. `contexts` + `lines` pesan 1,55 % del hilo principal quieto afuera (perfil de la
+b253): se espera recuperar alrededor de la mitad. Sin interruptor: mismo comportamiento, 691 pruebas de `nvse` bien. Queda `site_handlers` (1,2 % con lo que llama adentro).
