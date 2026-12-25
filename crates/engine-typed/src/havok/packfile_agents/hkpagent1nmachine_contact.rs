@@ -32,10 +32,9 @@ pub(super) fn copy_units(e: &mut Engine, from: u32, to: u32, units: i32) {
     let mut done = 0u32;
     let mut left = units;
     loop {
-        for word in 0..4 {
-            let value = e.mem.u32(from + 16 * done + 4 * word);
-            e.mem.set_u32(to + 16 * done + 4 * word, value);
-        }
+        // (b258: a unit in one go, not word by word; every entry kept is copied at every step.)
+        let unit = e.mem.u32x4(from + 16 * done);
+        e.mem.set_u32x4(to + 16 * done, unit);
         done += 1;
         left -= 1;
         if left <= 0 {

@@ -101,9 +101,20 @@ fn store_vec(e: &mut Engine, address: u32, lanes: Vec4) {
 
 /// A bit-for-bit copy of `words` dwords.
 pub(in crate::havok) fn copy_words(e: &mut Engine, from: u32, to: u32, words: u32) {
-    for word in 0..words {
+    let mut word = 0;
+    // Four words at a time (b258: the transform copied for every triangle), unless `to` starts inside the four being
+    // read, where a word written is read again.
+    if !(1..16).contains(&to.wrapping_sub(from)) {
+        while word + 4 <= words {
+            let four = e.mem.u32x4(from + 4 * word);
+            e.mem.set_u32x4(to + 4 * word, four);
+            word += 4;
+        }
+    }
+    while word < words {
         let value = e.mem.u32(from + 4 * word);
         e.mem.set_u32(to + 4 * word, value);
+        word += 1;
     }
 }
 
