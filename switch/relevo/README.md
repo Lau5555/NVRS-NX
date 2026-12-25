@@ -20,7 +20,7 @@ de la versión de PC** (perfil `medium.ini`). No se ganan cuadros bajando gráfi
 | **b253** | Medida. Un cierre en una pelea larga | **La recomendada para jugar, por ahora** |
 | b254, b255 | Cierres por un error del compilador, ya esquivado | No |
 | **b256** | En pruebas. Más rápida que la b253 en casi todo y sin cierres con la configuración normal. Es la que está en la ruta B de la SD | Para medir |
-| **b257** | La b256 más memoria contigua, `NV_PAR_RENDER` y lectura adelantada. **Pelea: +22 a +66 % en casi todos los tramos** contra la b256 (2 pasadas ABBA); celdas +3,2 y +0,8 %. Interiores: Wrangler +14 a +22 %, los demás iguales o hasta +3 %. Sin cierres | Falta saber qué parte lo da: en celdas, apagar `NV_PAR_RENDER` o `NVSW_ADELANTO` no cambia nada; se está midiendo en pelea |
+| **b257** | La b256 más memoria contigua, `NV_PAR_RENDER` y lectura adelantada. **Pelea: +22 a +66 % en casi todos los tramos** contra la b256 (2 pasadas ABBA); celdas +3,2 y +0,8 %. Interiores: Wrangler +14 a +22 %, los demás iguales o hasta +3 %. Sin cierres | **Medida entera.** Por descarte, la mejora viene de la memoria contigua: apagar `NV_PAR_RENDER` o `NVSW_ADELANTO` no la quita, ni en celdas ni en pelea (la pelea grande varía hasta 14 % con `NV_PAR_RENDER=0`, con una sola pasada de base: no concluye). Falta una sesión larga jugada y guardar |
 | **b258** | Escrita, **sin compilar para la consola ni medir** | — |
 
 - El código de la b258 está en `local/switch-phase-b222`; la b257, en `local/switch-phase-b255-cinco`. **Son ramas separadas: la b258 no trae los cambios de la b257.** Si la b257
@@ -34,7 +34,7 @@ de la versión de PC** (perfil `medium.ini`). No se ganan cuadros bajando gráfi
 1. **La b256 está terminada** (25/12). `NVSW_BARRERA_LIGERA=1` no cambia nada; `NVSW_COMPRESION=1` da +2 a +4 % con la misma imagen y queda encendida en la b258. `NVSW_FISICA_HILOS=1` se cierra al
    cargar: el arreglo está en la b258.
 2. El perfil de guardar ya está leído (en el plan y en PROBLEMAS.md).
-3. **Medir la b257** entera, y además con `NV_PAR_RENDER=0`, con `NVSW_ADELANTO=0` y con las dos, contra la b256.
+3. La b257 ya está medida. **Unirla a la b258** con el visto bueno del usuario: chocan `PARCHE`, `controller_sequence.rs` (queda la versión de esta rama, que es la más nueva) y `PLAN-HILO-PRINCIPAL.md`.
 4. **Pedir permiso** y compilar la b258 en el CI. **Regla del usuario: una build nueva sólo cuando la anterior está probada entera y revisada.**
 5. Medir la b258 con la lista de abajo.
 6. **PGO sólo después de que una build pase todas las pruebas.** Mostrar antes el cambio del CI y esperar respuesta.
