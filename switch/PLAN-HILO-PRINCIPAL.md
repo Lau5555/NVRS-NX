@@ -3318,3 +3318,14 @@ Dos pasadas de cada build, partida 17, reloj de fábrica. Memoria libre mínima 
 
 - Perfil de la b253 (40 cambios contra quieto): `reload_targets` cuesta unos 100 ms por cambio, mitad al guardar y mitad al sacar.
 - Arreglo escrito en `574d608af` (`controller_sequence.rs`). Sin compilar para la consola ni medir.
+
+## Pelea con la b253: referencia, perfil y un cierre (24/12)
+
+- **Referencia** (dos pasadas): antes 20,1; chica disparando 7,7 y girando 10,6; hormigas disparando 8,1; grande disparando 4,4; granadas 4,6–4,8. Mínimo libre 809 MiB.
+  La ruta saca el cartel de reputación de los Powder Gangers antes de medir (`AddReputationExact 001558e6 0 100`): cortaba las pasadas.
+- **Perfil** (`claude-b253-perfil-combate-2105`, enemigos sumándose, 7,4 → 3,2 FPS), en parte del tiempo de cada hilo:
+  - Principal: 38 % esperando a los hilos de tareas, 17 % `main_update_non_render_safe_ai_tasks`, 13 % dibujo del mundo, 10 % sonido (con la b252 era 33 %, en otra pelea).
+  - Hilo 32: ocupado 62 %; la física es 54 % (choques 33, integrar y resolver 20).
+  - Lo que hoy decide el cuadro es la física. Lo próximo a medir es `NVSW_FISICA_HILOS=1`.
+- **Un cierre:** `read of unmapped memory at 00000103 (in 0086e650 < 0086a850)` a los 180 s, tercera tanda de enemigos, con el perfilador. No está en ningún registro anterior.
+  La repetición igual, con `NVSW_FAULT_LOG`, terminó bien. Causa desconocida.
