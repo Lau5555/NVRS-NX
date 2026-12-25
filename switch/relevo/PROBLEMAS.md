@@ -152,8 +152,16 @@ una rama propia, y no compilar otra build mientras la anterior no esté probada 
 ## Partida del usuario con la b257 (25/12): gatillo y sonido
 
 **Con la b258 (22 minutos, sin cierres) siguen los dos.** ZR: apuntando anda bien, desde la cadera a veces no dispara; `peek_state` no alcanzó. Los disparos todavía suenan tarde o faltan a veces, aunque el del rifle
-ya casi no se lee de la SD (3 lecturas contra 32). **Sospecha, sin probar:** `queue_next_attack` (`00948310`) sólo guarda un toque hecho durante la animación del tiro anterior si cae en cierto tramo; si no, lo descarta.
-Es lógica del juego original: comparar con PC antes de cambiarla. **Prueba que falta:** toques reales de ZR con el kit, contando balas, desde la cadera y apuntando.
+ya casi no se lee de la SD (3 lecturas contra 32). 
+
+**Causas revisadas en el código (25/12; una revisión externa hecha con Amp llegó también a la primera):**
+1. *La cola del próximo tiro* (`queue_next_attack`, `player_character.rs`). La condición coincide con la del exe (`00948e74`–`00948e94`, límite 0,5 s). Pero el Service Rifle usa Attack3 (`2haattack3.kf`: 0,567 s, marca `a:` en 0,167 s),
+   igual desde la cadera que apuntando: sólo descarta toques en los primeros ~67 ms después del tiro. No explica la diferencia entre posturas.
+2. *Más probable, sin probar:* `actor_start_attack` (`00893a40`, `actor_p3.rs`) devuelve falso si la animación de apuntar (grupo 4) o las de arriba y abajo (5 y 6) están en transición (estado distinto de 1). El que llama borra igual
+   `ATTACK_QUEUED`, así que el toque se pierde; en un arma semiautomática, mantener apretado no reintenta. Es lógica del juego original.
+3. *El mando:* `mando_actual` guarda si hubo toque, no cuántos. No explica la diferencia entre posturas.
+
+**Prueba que falta:** toques reales de ZR con el kit, contando balas, desde la cadera y apuntando.
 
 - **Un toque corto de ZR a veces no dispara.** El juego lee el mando 3 veces por cuadro: `Controls::Poll` (la que manda), la interfaz (¿hay mando?) y la vibración. Las tres gastaban `PULSADOS`/`SOLTADOS`
   (`horizon_window.rs`), así que un toque que cayera antes de una de las otras dos se perdía. Arreglado para la b258: sólo la lectura a `GAME_PAD_STATE` los gasta; las demás usan `PadSource::peek_state`. Falta probarlo en la consola.
