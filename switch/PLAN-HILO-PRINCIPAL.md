@@ -3508,7 +3508,7 @@ Leyeron la rama, sin medir en la Switch. Su cuenta: los arreglos seguros juntos 
 | Lo que señalan | Peso medido | Estado |
 |---|---:|---|
 | Recorrido del árbol MOPP (`00dd1400`): 640 bytes a cero por recursión y el gestor de memoria por hoja | 3,2 el recorrido entero | Confirmado; hecho para la b258, sin compilar ni medir |
-| Choque contra triángulos (`bv_tree_process`): copias palabra por palabra, transformación y cápsula recalculadas | 13,2 el paso por triángulos | Sin verificar en el código; el que más pesa |
+| Choque contra triángulos (`bv_tree_process`): copias palabra por palabra, transformación y cápsula recalculadas | 13,2 el paso por triángulos | Copias confirmadas: de a 16 bytes para la b258 (100.000 copias al azar iguales en un modelo), sin compilar ni medir. Falta lo que se recalcula por triángulo |
 | Resolver contactos (`solver::iterations`) y armarlos (`hk_simple_contact…build_jacobian`) | 6,3 y 2,8 | Sin verificar; cuidado con el orden de redondeo x87 |
 | Poner en cero (todo el hilo) | 1,6 | Conocido y repartido |
 | Lecturas de TLS (todo el hilo) | 0,9 | Conocido |
