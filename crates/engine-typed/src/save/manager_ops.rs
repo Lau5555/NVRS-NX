@@ -902,6 +902,7 @@ pub fn fn_00850ba0(e: &mut Engine, _unused_this: Ptr) {
         0x00c3_e310,
         crate::io_tasks::fn_00c3e310(e, crate::word_as(io_manager))
     );
+    let started = std::time::Instant::now();
     loop {
         let path_manager = typed_call!(
             crate::forms::FAMILY,
@@ -925,6 +926,12 @@ pub fn fn_00850ba0(e: &mut Engine, _unused_this: Ptr) {
             0x006e_bc50,
             crate::pathing::path_messages::update_manager(e, crate::word_as(path_manager))
         );
+    }
+    // Main turns here until the path searches under way end (`BGSSaveLoadManager::StartSaveGame`):
+    // no new one starts, but a long one holds the whole save. Said, so a slow save tells which part it was.
+    let waited = started.elapsed().as_millis();
+    if waited >= 20 {
+        println!("save: waited {waited} ms for the path searches under way");
     }
 }
 

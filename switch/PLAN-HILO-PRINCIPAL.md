@@ -3501,9 +3501,18 @@ Con `quien_paga.py` (fuera del repositorio) se ve qué sitio paga cada función:
 
 **Prioridades del hilo de dibujo, celdas (25/12, b256, ABBA): descartadas.** `NVSW_PRIORIDADES=nv-render=2c,nv-wgpu-submit=2c`: norte 28,36 contra 28,53 FPS, oeste 23,46 contra 23,52. En la pelea tampoco ganó.
 
-**Las partículas en otro hilo: a probar de nuevo, sin compilar** (25/12). Quieto afuera, la cola `011ca174` gasta 4,8 % del principal en los controladores de los sistemas de partículas (el cálculo
+**Las partículas en otro hilo: descartadas** (25/12, b256, ABBA, quieto afuera: 22,40 contra 22,40 FPS, sin cierres). Lo que se había pensado: Quieto afuera, la cola `011ca174` gasta 4,8 % del principal en los controladores de los sistemas de partículas (el cálculo
 del sistema, 2,5; lo que emiten, 2,0) y dibujarlas, 1,4. El juego trae `General:bUseThreadedParticleSystem` (0 de fábrica): `NiParticleSystem::UpdateSystem` entrega el cálculo a un hilo de tareas. **Tope: 2,5 puntos.**
 Sólo se probó en el bloque 17, a 11 FPS, junto con otras: no se podía ver. Prueba: `NVSW_INI=General:bUseThreadedParticleSystem:1` en la b256, celdas, ABBA; mirar cierres y que humo y chispas se vean igual.
+
+**Guardar partida: de 0,5 a 3,6 s en un solo cuadro (25/12, en estudio).** Hay al menos dos partes, y no van juntas:
+- *Espera de las rutas.* `00850ba0` es `BGSSaveLoadManager::StartSaveGame`: pausa `PathManager` e `IOManager` y gira hasta que terminan las búsquedas de camino en curso (no entran nuevas: `00aa6220` reserva
+  la escritura). Encaja con el guardado de 2046 ms (principal 396 pedidos de memoria, otros hilos 162.339). La b258 anota `save: waited N ms`. Salida posible: pedir la pausa y empezar a guardar recién cuando
+  esté lista, como ya hace el juego con `NavMeshObstacleManager` (estado 1). Sin escribir.
+- *El guardado en sí*, cerca de 1 s con los otros hilos quietos: falta el perfil (`serie-perfil-guardar.sh b256`, 14 guardados seguidos).
+
+**Referencias:** `momusdigital/fnv_decomp`, `f3_decomp` y `f4_decomp` (CC0) traen los nombres originales por dirección (`// @fnv 0x...`): buscar ahí qué es cada `fn_00XXXXXX` antes de dar una función por vista.
+`f4_decomp` está casi todo sin nombres. El port a PS Vita quedó abandonado.
 
 **Mover trabajo del hilo 32 al 31: no hay nada que ganar** (25/12, perfil de la b253, pelea grande). Antes del paso de Havok el 32 hace detección (2,2), movimiento (3,8)
 y menores; el 31 trabaja en paralelo unos 9 puntos (animación, combate, magia, actores altos). Los dos llegan ocupados al paso; el 31 queda libre recién cuando Havok
