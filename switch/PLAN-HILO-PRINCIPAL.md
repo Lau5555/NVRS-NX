@@ -3520,6 +3520,10 @@ En ese caso el hilo principal casi no espera (~2 %): cada ahorro ahí llega al c
 línea de guion; ahora dos. `run` e `init_action_list` bajan de tres a una antes de la llamada. `contexts` + `lines` pesan 1,55 % del hilo principal quieto afuera (perfil de la
 b253): se espera recuperar alrededor de la mitad. Sin interruptor: mismo comportamiento, 691 pruebas de `nvse` bien. Queda `site_handlers` (1,2 % con lo que llama adentro).
 
+**Guiones: la anotación de cada llamada envuelta (b258).** `Engine::call_next` buscaba tres veces en un diccionario por hilo para anotar y borrar una sola entrada, y cada línea de guion pasa
+dos veces por ahí. Ahora es una lista corta con el hilo en cada entrada. Pesa 0,66 % propio quieto afuera y 0,31 en la pelea (perfil de la b253): **es el tope, se recupera una parte.** Sin interruptor.
+40 pruebas de la parte y 691 de `nvse` bien; en `engine-core` fallan sólo las dos viejas de familias. `site_handlers` propio pesa 0,18: no vale tocarlo.
+
 **Sonido: cada disparo copiaba sus muestras dos veces (b258).** `fresh_samples` pedía el bloque, lo llenaba de ceros y después copiaba encima: 1,56 % del hilo principal en la
 pelea (perfil de la b253), 1,19 en el pedido y los ceros y 0,37 en la copia. Ahora copia directo de a 4 KB; si no hay memoria el sonido se pierde como antes. La copia pasará a pagar
 parte de lo que pagaban los ceros (traer la memoria), así que se espera recuperar entre 0,4 y 0,9. 73 pruebas de `dsound` bien. Sin interruptor.

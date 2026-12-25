@@ -1386,6 +1386,8 @@ pub(crate) struct Chain {
 /// its chain and the call-stack depth of the call it belongs to.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Active {
+    /// The game thread the link runs on (`thread_host::current_id`).
+    thread: u32,
     addr: u32,
     level: usize,
     depth: usize,
@@ -1492,10 +1494,12 @@ pub(crate) struct ExtendState {
     /// thread on the Switch; a `TypeId` is already a hash, so the cheap mix spreads it as well.
     pub(crate) slots: crate::engine::AddrMap<std::any::TypeId, ExtSlot>,
     pub(crate) chains: crate::engine::AddrMap<u32, Chain>,
-    /// The links running through [`Engine::call_next`], per game thread (`thread_host::current_id`):
-    /// each thread has its own call stack (`thread_host` swaps them), so a link's depth means
-    /// something only on its own thread.
-    pub(crate) active: crate::engine::AddrMap<u32, Vec<Active>>,
+    /// The links running through [`Engine::call_next`], innermost last, each with its game thread
+    /// (`thread_host::current_id`): each thread has its own call stack (`thread_host` swaps them),
+    /// so a link's depth means something only on its own thread. One short list, not a map by
+    /// thread: a real thread's engine runs one thread alone, and every script line passes here
+    /// twice, which took six map lookups (Switch, b258).
+    pub(crate) active: Vec<Active>,
     pub(crate) sites: crate::engine::AddrMap<u32, SiteHandlers>,
     pub(crate) tables: ScriptTables,
     /// xNVSE's `TogglePlayerControlsAlt::g_disabledControls` (`Hooks_Gameplay.cpp`): the controls
@@ -1832,7 +1836,7 @@ impl ExtendState {
             id: next_engine_id(),
             slots: crate::engine::AddrMap::default(),
             chains: Default::default(),
-            active: crate::engine::AddrMap::default(),
+            active: Vec::new(),
             sites: Default::default(),
             tables: ScriptTables::default(),
             controls_alt: Default::default(),
@@ -1865,7 +1869,7 @@ impl ExtendState {
                 })
                 .collect(),
             chains: self.chains.clone(),
-            active: crate::engine::AddrMap::default(),
+            active: Vec::new(),
             sites: self.sites.clone(),
             tables: self.tables,
             controls_alt: self.controls_alt.clone(),
@@ -2240,18 +2244,17 @@ impl Engine {
         let level = self
             .extend
             .active
-            .get(&thread)
-            .into_iter()
-            .flatten()
+            .iter()
             .rev()
-            .find(|a| a.addr == addr && a.depth == depth)
+            .find(|a| a.thread == thread && a.addr == addr && a.depth == depth)
             .map_or(top, |a| a.level);
         assert!(
             level > 0,
             "call_next({addr:08x}) from its base: there is no next link"
         );
         let next = chain.links[level - 1].1;
-        self.extend.active.entry(thread).or_default().push(Active {
+        self.extend.active.push(Active {
+            thread,
             addr,
             level: level - 1,
             depth,
@@ -2259,8 +2262,10 @@ impl Engine {
         // A stop (a panic) unwinding through the link must not leave its entry behind: a later
         // call at the same depth would take it for its own.
         let ret = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| next(self, args)));
-        if let Some(entries) = self.extend.active.get_mut(&thread) {
-            entries.pop();
+        // The last entry is this thread's own, unless another thread sharing this engine (the
+        // cooperative host) stopped inside a link of its own meanwhile.
+        if let Some(at) = self.extend.active.iter().rposition(|a| a.thread == thread) {
+            self.extend.active.remove(at);
         }
         match ret {
             Ok(ret) => ret,
@@ -2857,7 +2862,7 @@ mod tests {
         e.wrap(NVSE_AT, wrap);
         e.call(0x0000_1100, &[2]);
         assert_eq!(marks(&e), b"nbnbnb");
-        assert!(e.extend.active.values().all(Vec::is_empty));
+        assert!(e.extend.active.is_empty());
     }
 
     /// A stop unwinding through a link leaves no link marked running: the next call at the same
@@ -2881,7 +2886,7 @@ mod tests {
         }));
         assert!(stopped.is_err());
         e.call_stack.clear();
-        assert!(e.extend.active.values().all(Vec::is_empty));
+        assert!(e.extend.active.is_empty());
         e.call(0x0000_1100, &[1]);
         assert_eq!(marks(&e), b"nbnb");
     }
@@ -2899,14 +2904,16 @@ mod tests {
         e.register(0x0000_1300, callee);
         e.wrap(NVSE_AT, wrap);
         let other = crate::thread_host::current_id(&e).wrapping_add(1);
-        e.extend.active.entry(other).or_default().push(Active {
+        e.extend.active.push(Active {
+            thread: other,
             addr: 0x0000_1100,
             level: 0,
             depth: 1,
         });
         e.call(0x0000_1100, &[1]);
         assert_eq!(marks(&e), b"nb");
-        assert_eq!(e.extend.active[&other].len(), 1);
+        assert_eq!(e.extend.active.len(), 1);
+        assert_eq!(e.extend.active[0].thread, other);
     }
 
     #[test]
