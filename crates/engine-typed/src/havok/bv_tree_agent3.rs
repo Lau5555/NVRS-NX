@@ -223,7 +223,8 @@ pub fn calc_aabb_and_query_tree(
     let sweeping = e.mem.u32(e.mem.u32(input_address + 0x60) + 0x10) != 0;
     let half: f64 = e.global(HALF_F64);
     let shape_a = e.mem.u32(entity_a.addr());
-    e.with_stack(0x20, |e, bounds| {
+    // (b258: not cleared first; the shape's box fills all of it before any of it is read.)
+    e.with_stack_uncleared(0x20, |e, bounds| {
         let bounds = bounds.addr();
         let (lower, upper, extents, motion) = if sweeping {
             let radius = x87_quiet(e.mem.f32(b_state + 0x9c));

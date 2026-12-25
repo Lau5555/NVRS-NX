@@ -3471,6 +3471,12 @@ usa `iNumHavokThreads=2` (acá, medido, no mejoró). No encontré en los revisad
 - **Conclusión:** no saltarlos del todo. Si la cuenta da muchos, calcular los inertes 1 de cada 4 pasos (nunca los del jugador ni los de destruibles): el sonido
   llega con a lo sumo 3 pasos de atraso, aunque un roce de menos de 4 pasos se puede perder. Sin escribir hasta tener la cuenta de la b258.
 
+**Limpiar memoria antes de usarla: 4,55 % del hilo 32** (25/12, perfil de la b253, pelea grande; con lo que llama). `with_stack` pone en cero cada marco local y el juego original no.
+- Más caros: recorrido MOPP 1,38 (ya hecho); articulaciones 0,40; caja y consulta del árbol 0,38; vértices de contacto por triángulo 0,26; consulta MOPP 0,26 y 0,21.
+- **Para la b258, sin compilar ni medir:** los cuatro últimos sin limpiar (1,1 % como máximo), comprobado leyendo quién escribe y quién lee cada byte del marco. Y una sola lectura del dato del hilo
+  para las dos marcas de tiempo de cada triángulo (las marcas pesan 0,56 en total en esa lectura).
+- **Afuera:** el armado de articulaciones (`hk_solver_build_jacobian_from_atoms_not_contact`, marco de 2.176 bytes): sin prueba de que nada se lea antes de escribirse.
+
 **Mover trabajo del hilo 32 al 31: no hay nada que ganar** (25/12, perfil de la b253, pelea grande). Antes del paso de Havok el 32 hace detección (2,2), movimiento (3,8)
 y menores; el 31 trabaja en paralelo unos 9 puntos (animación, combate, magia, actores altos). Los dos llegan ocupados al paso; el 31 queda libre recién cuando Havok
 empieza (espera la etapa 7 del 32: 52,8). Lo que baja el cuadro es el paso mismo: dos hilos, terreno guardado o menos pares.

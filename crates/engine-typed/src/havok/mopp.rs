@@ -79,10 +79,11 @@ pub fn obb_query_aabb(e: &mut Engine, this: Ptr, code: Ptr, bounds: Ptr, output:
         e.mem
             .set_i32(t.wrapping_add(0x10 + k), high.wrapping_add(1));
     }
-    e.with_stack(0x40, |e, record| {
+    // (b258: the record was cleared twice, by the frame and here.)
+    e.with_stack_uncleared(0x40, |e, record| {
         let r = record.addr();
-        for k in (0..0x40).step_by(4) {
-            e.mem.set_u32(r.wrapping_add(k), 0);
+        for k in (0..0x40).step_by(16) {
+            e.mem.set_u32x4(r.wrapping_add(k), [0; 4]);
         }
         let top = ((e.mem.u32(t.wrapping_add(0x18)) as i32) >> 16).wrapping_add(1) as u32;
         let words = [
@@ -133,7 +134,9 @@ pub fn shape_query_aabb(e: &mut Engine, this: Ptr, aabb: Ptr, buffer: u32, capac
             max[l]
         }
     });
-    e.with_stack(0xc0, |e, frame| {
+    // (b258: not cleared first. The walk reads of the machine only what `obb_query_aabb` stores (+0, +0x10..+0x1c,
+    // +0x20..+0x2c, +0x30, +0x34), and of the code what `code_blob` does.)
+    e.with_stack_uncleared(0xc0, |e, frame| {
         let frame = frame.addr();
         let array = frame.wrapping_add(0x10);
         e.mem.set_u32(array, buffer);

@@ -67,6 +67,11 @@ fn profile_stream(e: &mut Engine) -> u32 {
 /// A 12-byte record (`label`, time stamp) while the stream has room.
 pub(super) fn profile_record(e: &mut Engine, label: u32) {
     let stream = profile_stream(e);
+    record_in(e, stream, label);
+}
+
+/// [`profile_record`] in the thread's stream already asked for.
+fn record_in(e: &mut Engine, stream: u32, label: u32) {
     let cursor = e.mem.u32(stream.wrapping_add(4));
     if cursor < e.mem.u32(stream.wrapping_add(0xc)) {
         e.mem.set_u32(cursor, label);
@@ -272,7 +277,8 @@ fn collide_vertices(
     input: u32,
     collector: u32,
 ) {
-    e.with_stack(0x184, |e, frame| {
+    // (b258: not cleared first; every triangle in contact comes here. The vertices read are the ones stored.)
+    e.with_stack_uncleared(0x184, |e, frame| {
         let f = frame.addr().wrapping_sub(0xc);
         let owner = e.mem.u32(pair.wrapping_add(0xc));
         let tolerance = quiet(e, owner.wrapping_add(8));
@@ -349,7 +355,9 @@ pub fn pred_gsk_process(
 ) -> u32 {
     let (pair, entry, data) = (pair.addr(), entry.addr(), data.addr());
     let (input, collector) = (input.addr(), collector.addr());
-    profile_record(e, GSK_BEGIN);
+    // (b258: one thread-local read for both records; this runs for every triangle near a body.)
+    let stream = profile_stream(e);
+    record_in(e, stream, GSK_BEGIN);
     let cache = data.wrapping_add(CACHE);
     let owner = e.mem.u32(pair.wrapping_add(0xc));
     let toi = quiet(e, pair.wrapping_add(0x60));
@@ -402,7 +410,7 @@ pub fn pred_gsk_process(
     let counts = [0u32, 1, 2].map(|at| u32::from(e.mem.u8(cache.wrapping_add(at))));
     let next =
         (((counts[1] + counts[2] * 4 + counts[0]) * 2 + 0x1f) & 0xffff_fff0).wrapping_add(data);
-    profile_record(e, GSK_END);
+    record_in(e, stream, GSK_END);
     next
 }
 
