@@ -891,6 +891,7 @@ mod pgo {
     unsafe extern "C" {
         fn lprofWriteData(w: *mut Writer, vp: *mut c_void, skip_names: c_int) -> c_int;
         fn lprofGetVPDataReader() -> *mut c_void;
+        fn nvsw_pgo_tamano() -> u64;
     }
     unsafe extern "C" fn escribir(w: *mut Writer, v: *mut IoVec, n: u32) -> u32 {
         let buf = unsafe { &mut *((*w).ctx as *mut Vec<u8>) };
@@ -905,13 +906,28 @@ mod pgo {
         }
         0
     }
+    /// De a 256 KB: a renut-nx, volcar los contadores en una sola escritura le colgó la consola entera.
+    fn guardar(ruta: &str, datos: &[u8]) -> std::io::Result<()> {
+        use std::io::Write;
+        let mut f = std::fs::File::create(ruta)?;
+        for parte in datos.chunks(256 << 10) {
+            f.write_all(parte)?;
+        }
+        f.flush()
+    }
     pub fn volcar(n: u64, log: fn(&str)) {
         let t = std::time::Instant::now();
-        let mut buf: Vec<u8> = Vec::with_capacity(40 << 20);
+        // SAFETY: sólo suma los tamaños de las secciones.
+        let tamano = unsafe { nvsw_pgo_tamano() } as usize;
+        let mut buf: Vec<u8> = Vec::new();
+        if buf.try_reserve(tamano + (32 << 20)).is_err() {
+            log(&format!("[nvhost] bloque 144: sin memoria para el perfil PGO #{n} ({} MB)", tamano >> 20));
+            return;
+        }
         let mut w = Writer { write: escribir, ctx: (&mut buf as *mut Vec<u8>).cast() };
         let rc = unsafe { lprofWriteData(&mut w, lprofGetVPDataReader(), 0) };
         let ruta = format!("sdmc:/switch/nv-rs-switch/pgo-{}.profraw", n % 2);
-        let ok = rc == 0 && std::fs::write(&ruta, &buf).is_ok();
+        let ok = rc == 0 && guardar(&ruta, &buf).is_ok();
         log(&format!(
             "[nvhost] bloque 144: perfil PGO #{n} ({} MB, con datos de valor) en {ruta}: {} en {} ms",
             buf.len() >> 20,
@@ -1602,10 +1618,10 @@ fn latido() {
         }
         // Bloque 115: temperaturas, relojes reales y batería cada 30 s.
         // Bloque 144 (PGO): en el build instrumentado (`--cfg nvsw_pgo`), el perfil a la SD cada
-        // 2 minutos, porque cerrar desde HOME mata el proceso sin pasar por ningún final.
+        // 4 minutos (son decenas de MB a la SD), porque cerrar desde HOME mata el proceso sin pasar por ningún final.
         #[cfg(nvsw_pgo)]
-        if vueltas % 24 == 0 {
-            pgo::volcar(u64::from(vueltas / 24), log);
+        if vueltas % 48 == 0 {
+            pgo::volcar(u64::from(vueltas / 48), log);
         }
         if vueltas % 6 == 0 {
             log(&format!("[nvhost] bloque 115: {}{} (frame {})", telemetria::linea(), heap_libre(), FRAMES_SEEN.load(Relaxed)));
