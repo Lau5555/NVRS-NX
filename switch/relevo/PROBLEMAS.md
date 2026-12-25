@@ -218,3 +218,15 @@ Falta saber si `fn_00948310` rechaza la pulsación y dispara después por el bot
   `+0x20` es un byte común con barreras. Corregir la reserva y pasar la señal a atómica es barato. Los demás riesgos (cambio de dueño, avisos de islas) son condicionales: nadie mostró que ocurran. Sigue apagada.
 - **Guardar, confirmado:** `NV_SAVE_PICTURE_LATER=1` está conectada y sin probar en consola (tope ~100 ms de ~390); la pausa anticipada de rutas sólo actúa en guardados en cola. `write_at` mira el modo dos veces por escritura: hay que
   medir cuántas son antes de tocarla. No repartir el recorrido de objetos entre cuadros: puede mezclar estados de distintos momentos.
+
+### Segunda revisión (los cuatro arreglos previstos para la próxima build), comprobada
+
+- **Posible pérdida de una partida al sobrescribirla. Prioridad para la próxima build.** En Horizon, `crates/host/src/save_out.rs` (`run_checked`) termina `.part`, borra el destino y renombra. Si el juego muere entre esos dos pasos la ranura
+  queda sin archivo, y al arrancar `clean_parts` borra el `.part`, que era la copia completa. Nunca se vio que pasara. Arreglo: renombrar el destino a `.old`, poner el nuevo, borrar `.old`; al arrancar, si falta el destino y hay `.old`,
+  reponerlo. Lo mismo para `.nvse`.
+- **Un tiro puede cortar el sonido del anterior:** `choose_record` (`impactmixer.rs`) reutiliza el registro del propio personaje si el más viejo de los 20 sigue en uso, y el que llama le baja el volumen y lo para. Es del juego original; con el
+  retraso del port el sonido cortado podría no haber llegado a oírse. Sin medir.
+- **Física en dos hilos:** además de la reserva, el grupo cuenta los hilos pedidos e ignora si `create_thread` falló; un trabajo lee la señal directo, fuera de `wait_for_flag`; el router pide 0x20 bytes y usa 0x24 (lo cubre
+  `FRAME_GAP`). La revisión siguió las llamadas y no encontró pasos ni avisos de islas simultáneos en las rutas normales.
+- **Sonido con 4 búferes:** el margen real tras devolver uno es de 64 ms, no 85. Probar 6 y 4 por separado. No vaciar las dos listas de mensajes en el mismo cuadro: cambia el orden.
+- **Foto al final:** si el dibujo no responde, la espera no tiene plazo. Probar sólo en ranuras descartables.
