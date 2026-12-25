@@ -3380,7 +3380,7 @@ Dos pasadas de cada build, partida 17, reloj de fábrica. Memoria libre mínima 
 
 ## La espera en `Present`: el hilo de dibujo ocupado (25/12)
 
-- Partida del 24/12 (b253, con overclock de Lauty): 100 tirones con más de 5 ms de espera en `Present`, 10,5 s en total. En los 26 mayores el hilo de dibujo figura ocupado con «trabajo propio», no esperando la ventana
+- Partida del 24/12 (b253, con overclock): 100 tirones con más de 5 ms de espera en `Present`, 10,5 s en total. En los 26 mayores el hilo de dibujo figura ocupado con «trabajo propio», no esperando la ventana
   ni a la cola; en muchos, los envíos de la cola también tardan de 40 a 155 ms en ese cuadro. Dos cuadros solos suman el 29 %: 1.984 ms (un comando `Packets` de 1.562 ms) y 1.073 ms (789 creando pipelines).
 - «Ocupado» es tiempo de reloj: incluye el rato en que el hilo no tiene núcleo. Hipótesis, sin probar: en la pelea compite por turnos (prioridad 0x3b) con el principal, la física, el sonido y las cargas en 3 núcleos.
 - `NVSW_PRIORIDADES=nv-render=2c,nv-wgpu-submit=2c` existe desde el bloque 78 y seguía **sin medir**. Está en todas las builds: `serie-prioridad.sh b256`, pelea y celdas, ABBA.
@@ -3390,7 +3390,7 @@ Dos pasadas de cada build, partida 17, reloj de fábrica. Memoria libre mínima 
 ## Sombreadores en plena partida y la parada de 2 s (25/12)
 
 - **Sombreadores:** en la partida del 24/12 el hilo de dibujo compiló tres con UAM: 197, 219 y 784 ms (los dos primeros, en menús). Cada uno se hace una vez y queda en la SD, así que las corridas de prueba
-  no lo muestran: entre la b220 y la b256 hay sólo cinco en unas 230 corridas (b229 y b251). No es lo que frena el juego de Lauty; sí le va a pasar mucho más a quien empiece con la SD limpia.
+  no lo muestran: entre la b220 y la b256 hay sólo cinco en unas 230 corridas (b229 y b251). No es lo que frena esa partida; sí le va a pasar mucho más a quien empiece con la SD limpia.
 - `NVSW_PIPELINE_FONDO=1` (b226) los hace en otro hilo, pero los objetos sin su sombreador no se dibujan hasta que está. Medido una vez con la b229 y sin ganancia. Queda apagado.
   Los programas compilados derivan de los del juego: no se reparten. Para testers, hacerlos en la carga o volver a medir este interruptor con la SD limpia.
 - **La parada de 2.046 ms** (cuadro 24557): casi ningún hilo trabajó en ese cuadro (118 pedidos de memoria fuera del principal, ningún envío). Sin explicar. Las capturas de video no calzan con esa hora, aunque sin reloj
