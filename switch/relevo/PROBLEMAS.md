@@ -3,7 +3,7 @@
 Para un agente que llega de cero. Port de nv-rs (Fallout: New Vegas en Rust) a una **Switch Lite** con deko3d. **Meta: 30 FPS estables con los
 relojes de fábrica y calidad de PC** (perfil `medium.ini`). No se ganan cuadros bajando gráficos. Reglas y mapa del proyecto: [README.md](README.md).
 
-**Builds:** la **b256** está terminada. La **b257** (memoria contigua, `NV_PAR_RENDER`, lectura adelantada) es la más rápida medida y no tuvo cierres; le falta la prueba del sonido.
+**Builds:** la **b256** está terminada. La **b257** (memoria contigua, `NV_PAR_RENDER`, lectura adelantada) es la más rápida medida y no tuvo cierres; le falta una sesión larga.
 La **b258** está escrita, sin compilar para la consola ni medir. La b254 y la b255 no se usan (error del compilador, ya resuelto).
 Todos los ms son por cuadro y los porcentajes salen de perfiles, con el perfilador puesto. Los renglones inclusivos se solapan: no se suman.
 
@@ -151,9 +151,18 @@ una rama propia, y no compilar otra build mientras la anterior no esté probada 
 
 - **Un toque corto de ZR a veces no dispara.** El juego lee el mando 3 veces por cuadro: `Controls::Poll` (la que manda), la interfaz (¿hay mando?) y la vibración. Las tres gastaban `PULSADOS`/`SOLTADOS`
   (`horizon_window.rs`), así que un toque que cayera antes de una de las otras dos se perdía. Arreglado para la b258: sólo la lectura a `GAME_PAD_STATE` los gasta; las demás usan `PadSource::peek_state`. Falta probarlo en la consola.
-- **Disparos sin sonido: suenan tarde.** Buscando la onda exacta del rifle (`fire_2d_01/02`) en el audio de los clips: un tiro a 8,6 s suena a 9,4 s; dos, a 22,7 y 22,9 s, suenan juntos a 23,5 s.
-  Hipótesis, sin probar: `Audio:iAudioCacheSize=2048` (2 MB para todos los sonidos; sólo los disparos de ese rifle suman unos 2 MB). Lo que no está en la caché se carga con `AudioLoadTask`, en la cola general de cargas.
-  Prueba lista, sin build nueva: caché de 16384 con `NVSW_INI`, grabando con `NV_SOUND_RECORD`.
+- **Disparos sin sonido: suenan tarde. Causa hallada.** Buscando la onda exacta del rifle en el audio de los clips: un tiro a 8,6 s suena a 9,4 s; dos, a 22,7 y 22,9 s, suenan juntos a 23,5 s.
+  `fn_00adcd80` no guarda en la caché sonidos de más de `Audio:iMaxSizeForCachedSound` (256 KB), y `open_wave` le suma 0,25 s de silencio (48.000 bytes) a cada disparo: el del rifle pasa de 211 a 258 KB y
+  se lee de la SD en cada tiro. De los 132 archivos de disparo 2D, 115 quedan afuera; con 2048 KB entran todos los de armas. Medido con la b257 (`serie-sonido.sh`, una pasada de cada una, con pelea alrededor):
+
+  | Caché total / tope por sonido | Lecturas del disparo 2D en la SD | Veces que sonó | Lecturas de sonidos en total |
+  |---|---:|---:|---:|
+  | 2048 / 256 (como viene) | 32 | 26 | 828 |
+  | 16384 / 256 | 28 | 24 | 600 |
+  | **16384 / 2048** | **2** (una por archivo) | 22 | 548 |
+
+  Desde que se abre el archivo hasta que suena pasan casi siempre entre 0,1 y 1,1 s en esa pelea. Los sonidos ocupan unos 31 MiB contra 13; memoria libre igual (903 y 907 MiB). **No medido:** la demora desde el toque de ZR,
+  ni si cambia los FPS (con `NV_SOUND_RECORD` el juego arranca en modo de prueba). Propuesto para la b258, en la copia del INI que lee el juego; hoy se puede usar con `NVSW_INI`.
 - **Trabas de 250 ms o más en esa partida** (`tirones.txt`, sin contar las demás del menú y las cargas de archivos):
 
   | Causa | Cuántas | Duración |
