@@ -129,6 +129,7 @@ Quieto al aire libre (perfil de la b253, 56 ms por cuadro) espera cerca del 2 %.
 
 - Un cierre en pelea larga con la b253 (`00000103 in 0086e650 < 0086a850`), una sola vez. Causa desconocida.
 - Paredes de roca estiradas en la presa: el usuario no las volvió a ver en su última prueba (25/12); sin causa hallada, seguir mirando. `NVSW_REPETICION` no era la causa.
+- Una roca junto a un auto, de noche cerca de la correccional, con la textura borrosa y estirada (clip del 25/12, 15:50, b258). El usuario dice que no es el mismo error que el de la presa. Sin comparar con PC.
 - Cielo demasiado brillante: no pasa con el HDR encendido (usuario, 25/12). Con el HDR apagado, sin arreglar.
 - Mancha gris en el terreno lejano: sin cerrar.
 
@@ -149,6 +150,10 @@ antes del paso (ya está repartido) · bajar gráficos o animar menos seguido a 
 una rama propia, y no compilar otra build mientras la anterior no esté probada entera. La consola la presta el usuario: pedirla siempre.
 
 ## Partida del usuario con la b257 (25/12): gatillo y sonido
+
+**Con la b258 (22 minutos, sin cierres) siguen los dos.** ZR: apuntando anda bien, desde la cadera a veces no dispara; `peek_state` no alcanzó. Los disparos todavía suenan tarde o faltan a veces, aunque el del rifle
+ya casi no se lee de la SD (3 lecturas contra 32). **Sospecha, sin probar:** `queue_next_attack` (`00948310`) sólo guarda un toque hecho durante la animación del tiro anterior si cae en cierto tramo; si no, lo descarta.
+Es lógica del juego original: comparar con PC antes de cambiarla. **Prueba que falta:** toques reales de ZR con el kit, contando balas, desde la cadera y apuntando.
 
 - **Un toque corto de ZR a veces no dispara.** El juego lee el mando 3 veces por cuadro: `Controls::Poll` (la que manda), la interfaz (¿hay mando?) y la vibración. Las tres gastaban `PULSADOS`/`SOLTADOS`
   (`horizon_window.rs`), así que un toque que cayera antes de una de las otras dos se perdía. Arreglado para la b258: sólo la lectura a `GAME_PAD_STATE` los gasta; las demás usan `PadSource::peek_state`. Falta probarlo en la consola.
