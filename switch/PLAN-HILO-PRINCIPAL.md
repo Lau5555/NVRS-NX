@@ -3461,3 +3461,12 @@ usa `iNumHavokThreads=2` (acá, medido, no mejoró). No encontré en los revisad
   (`+0x2a`) al pasar un cuerpo a «animado»: si nació «móvil», Havok sigue calculando su par contra el suelo, aunque ninguno de los dos pueda ser empujado.
 - `NVSW_FISICA_CUENTA=1` ahora cuenta también `pares`, `inertes` (ninguno se mueve por la física), `inertes_vivos` y `cadaver_fijo`.
 - Si los inertes son muchos, se podrían saltar. Antes hay que ver quién escucha esos contactos (sonidos de impacto, avisos del juego) para no perderlos.
+
+**Quién escucha esos contactos** (leído el 25/12):
+- En el mundo, el juego registra un oyente, `FOCollisionListener` (`00623cb0`), con un aviso por punto de contacto nuevo. Hace tres cosas:
+  1. Sonido de choque, si la velocidad llega a `fMinSoundVel` y a 1. Un hueso vivo contra el suelo **puede** sonar (sólo se excluye la parte 0x11); con límite de tiempo por par de materiales.
+  2. Daño por golpe a referencias con la marca de destruible (`0x1000000`), desde `fPhysicsDamageSpeedMin`: un personaje puede dañar así un objeto fijo destruible.
+  3. Aviso a proyectiles de tipo 3 (`+0x224` es «es proyectil», no «es actor»). No hay proyectiles en estos pares inertes de personaje y terreno.
+- Por cuerpo (`00c9c540`) sólo se enganchan telequinesis y `hkpProjectileGun`. Agua y espacio acústico leen al jugador con otro tipo de aviso: no tocar los pares del jugador.
+- **Conclusión:** no saltarlos del todo. Si la cuenta da muchos, calcular los inertes 1 de cada 4 pasos (nunca los del jugador ni los de destruibles): el sonido
+  llega con a lo sumo 3 pasos de atraso, aunque un roce de menos de 4 pasos se puede perder. Sin escribir hasta tener la cuenta de la b258.
