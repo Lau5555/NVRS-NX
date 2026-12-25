@@ -182,6 +182,8 @@ Las cuatro primeras filas grababan el sonido y corrían más lentas (unos 10 a 3
 
 En esta prueba manda cuánto se aprieta y cuánto pasó desde el tiro anterior, no la postura. Con toques seguidos salen los 10: el botón llega al juego. Con el arma en reposo, un toque corto casi nunca dispara y uno de
 medio segundo siempre. **Pista:** `held_attack` compara el tiempo apretado con `fPowerAttackDelay` (`011cdda8`), que en el exe vale 0,3 s. Al pasarlo pide el grupo 0x5C (ataque fuerte). Puede que los tiros de 500 ms salgan por ahí y que la pulsación inicial se haya perdido; no explica los 11 de 20 con 200 ms.
+**Corrección (revisión de Amp, 25/12):** con un arma cargada `held_weapon_fires_on` da verdadero y en esa rama el contador no avanza: el camino de los 0,3 s no explica los tiros de 500 ms. Los conteos no alcanzan para saber dónde se pierde
+el toque: hace falta un registro en memoria por toque (llegó el flanco, grupo elegido, `started` y motivo, etapa de la animación, bala) en la próxima build.
 Falta saber si `fn_00948310` rechaza la pulsación y dispara después por el botón mantenido, o si empieza el tiro y soltar lo cancela.
 
 - **Un toque corto de ZR a veces no dispara.** El juego lee el mando 3 veces por cuadro: `Controls::Poll` (la que manda), la interfaz (¿hay mando?) y la vibración. Las tres gastaban `PULSADOS`/`SOLTADOS`
