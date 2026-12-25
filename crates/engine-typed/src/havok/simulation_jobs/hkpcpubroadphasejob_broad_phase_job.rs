@@ -1,6 +1,7 @@
 use crate::havok::caching_shape_phantom::profile_record;
 use crate::havok::collision_builders::hkpbroadphaseviewer_dispatch::allocator as allocator_of_router;
 use crate::havok::collision_builders::hkpbvagent_agent::profile_start_record;
+use crate::havok::shared_step::{raise_flag, wait_for_flag};
 use crate::havok::FAMILY;
 use engine_core::prelude::*;
 use engine_core::typed_call;
@@ -181,16 +182,6 @@ fn update_pairs(e: &mut Engine, world: u32, entity: u32, removed: u32, added: u3
     profile_record(e, LABEL_JOB_END);
 }
 
-fn wait_for_flag(e: &mut Engine, flag: u32, accept_one: bool) {
-    for _ in 0..SPIN_LIMIT {
-        let value = e.mem.u8(flag);
-        if value == 2 || (accept_one && value == 1) {
-            return;
-        }
-    }
-    panic!("00d93ba0: the flag at {flag:#x} is waited on for ever");
-}
-
 const CAPACITY_MASK: u32 = 0x3fff_ffff;
 
 const LABEL_LT_ADD_REMOVE_AGENTS: u32 = 0x010d_3e38;
@@ -200,8 +191,6 @@ const LABEL_ST_ADD_AGENT: u32 = 0x010c_c5d8;
 const LABEL_ST_INIT: u32 = 0x010c_c5bc;
 
 const LABEL_ST_REMOVE_AGENT: u32 = 0x010c_c5e4;
-
-const SPIN_LIMIT: u32 = 1 << 20;
 
 fn free_list(e: &mut Engine, head: u32, size: u32) {
     while e.mem.u32(head) != 0 {
@@ -285,13 +274,15 @@ pub fn hk_cpu_broad_phase_job(e: &mut Engine, owner: Ptr, second: u32, job: Ptr)
             }
             let world = e.mem.u32(owner);
             fire_impulse_limit_breached(e, world, group);
-            e.mem.set_u8(flag, 2);
+            raise_flag(e, flag, 2);
         } else {
             if e.mem.u8(flag) != 2 {
                 profile_record(e, LABEL_TT_WAIT_FOR_SOLVER_CALLBACKS);
                 wait_for_flag(e, flag, false);
                 profile_record(e, PROFILE_END);
             }
+            // Already 2 above: only what came before it is made visible.
+            wait_for_flag(e, flag, false);
             finish = if e.mem.i32(group + 0x10) <= 2 {
                 -1
             } else {

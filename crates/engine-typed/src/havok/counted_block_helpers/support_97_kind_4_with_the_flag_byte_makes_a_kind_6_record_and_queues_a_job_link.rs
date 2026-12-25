@@ -235,7 +235,7 @@ pub fn kind_4_with_the_flag_byte_makes_a_kind_6_record_and_queues_a_job(
         }
         5 => finish_stage(e, source, p, out, 1),
         6 => {
-            e.mem.set_u8(p.wrapping_add(0x20), 1);
+            crate::havok::shared_step::raise_flag(e, p.wrapping_add(0x20), 1);
             1
         }
         7 => {
@@ -307,7 +307,7 @@ pub fn kind_4_with_the_flag_byte_makes_a_kind_6_record_and_queues_a_job(
                 e.mem.set_u32(p.wrapping_add(0x24), node);
             }
             if e.mem.u32(p) == 0 {
-                e.mem.set_u8(p.wrapping_add(0x20), 1);
+                crate::havok::shared_step::raise_flag(e, p.wrapping_add(0x20), 1);
             }
             1
         }

@@ -3441,6 +3441,10 @@ segundo y 1,6 s a 15. Además, por debajo de 20 FPS la física va en cámara len
 juego no usa. Se anula al crear el agente, al cambiar los filtros y cada 8 usos. Medir junto con `NVSW_FISICA_CUENTA=1` (`busquedas`, `ahorradas`). Mirar que nada atraviese el piso.
 
 **`NVSW_FISICA_HILOS=1` en la b256: se cierra al cargar la partida** (`00d93ba0: the flag … is waited on for ever`, hilo 18). Ya no es la falla de la b254. Sigue apagada.
+Causa muy probable, leída en el código: la señal (`+0x20` del grupo) la levanta siempre el hilo que exporta los resultados (`00d969e0`, trabajos 6 y 10), pero nuestra
+versión dejaba de esperar tras un millón de lecturas, unas milésimas; al otro hilo le pueden sacar el núcleo más tiempo que eso. **Arreglado para la b258**
+(`shared_step::wait_for_flag`): cede el núcleo, recién a los 10 s lo da por colgado y ordena la memoria entre núcleos. También la otra espera (`collide_entities_broad_phase_continuous`), que no
+tenía tope. Falta la consola. Si anda, mirar además los tramos «después»: este modo sí junta cuerpos en islas.
 
 **Otros ports con Havok:** Warband NX reparte esqueletos en 3 núcleos (+14 %) y guarda en la SD los árboles MOPP para cargar más rápido (batalla 1,1 → 0,5 s); Viblivion
 usa `iNumHavokThreads=2` (acá, medido, no mejoró). No encontré en los revisados una optimización del cálculo de choques.

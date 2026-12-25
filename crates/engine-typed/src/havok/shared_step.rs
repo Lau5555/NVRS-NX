@@ -12,7 +12,7 @@
 //! that call go on without the lock and be counted, and the game does not stop.
 
 use engine_core::Engine;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{fence, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 /// The longest a listener call waits for another thread's.
@@ -27,6 +27,50 @@ pub fn enabled() -> bool {
     }
     #[cfg(not(target_os = "horizon"))]
     false
+}
+
+/// The longest a job waits for another job's flag before it is taken for a hang.
+const FLAG_WAIT: Duration = Duration::from_secs(10);
+
+/// Waits until `set` answers `true`: a few thousand reads, then the core is given up between them (the thread that
+/// sets it may be waiting for this core). `false` after `longest`.
+fn wait_until(mut set: impl FnMut() -> bool, longest: Duration) -> bool {
+    for _ in 0..4096 {
+        if set() {
+            return true;
+        }
+        std::hint::spin_loop();
+    }
+    let start = Instant::now();
+    while !set() {
+        if start.elapsed() >= longest {
+            return false;
+        }
+        std::thread::sleep(Duration::from_micros(50));
+    }
+    true
+}
+
+/// A broad-phase job's wait for its island's flag (`+0x20` of the job group): 1 when the solver's results are exported,
+/// 2 when the solver callbacks also ran. The exe spins with no limit; a million reads (a few ms) and a panic closed
+/// the game on the console (b256), where the exporting thread can lose its core for longer than that. What the other
+/// core wrote before the flag is read after it.
+pub fn wait_for_flag(e: &Engine, flag: u32, exported_is_enough: bool) {
+    let set = || {
+        let value = std::hint::black_box(e.mem.u8(flag));
+        value == 2 || (exported_is_enough && value == 1)
+    };
+    assert!(
+        wait_until(set, FLAG_WAIT),
+        "havok: the flag at {flag:#x} is waited on for ever"
+    );
+    fence(Ordering::Acquire);
+}
+
+/// Sets that flag after everything this thread wrote before.
+pub fn raise_flag(e: &mut Engine, flag: u32, value: u8) {
+    fence(Ordering::Release);
+    e.mem.set_u8(flag, value);
 }
 
 /// A lock its holder can take again: the holder's word (never 0) and how many times it holds it.
@@ -112,9 +156,22 @@ pub fn with_listeners<R>(e: &mut Engine, f: impl FnOnce(&mut Engine) -> R) -> R 
 
 #[cfg(test)]
 mod tests {
-    use super::Turn;
+    use super::{wait_until, Turn};
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::time::Duration;
+
+    #[test]
+    fn a_flag_that_comes_late_is_waited_for_and_one_that_never_comes_is_told() {
+        static FLAG: AtomicU32 = AtomicU32::new(0);
+        let other = std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_millis(80));
+            FLAG.store(1, Ordering::Release);
+        });
+        let set = || FLAG.load(Ordering::Acquire) == 1;
+        assert!(wait_until(set, Duration::from_secs(10)));
+        other.join().unwrap();
+        assert!(!wait_until(|| false, Duration::from_millis(20)));
+    }
 
     #[test]
     fn two_threads_never_hold_it_at_once_and_the_holder_takes_it_again() {

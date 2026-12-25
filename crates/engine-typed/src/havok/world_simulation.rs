@@ -3561,14 +3561,7 @@ pub fn collide_entities_broad_phase_continuous(
         }
         if export_flag != 0 {
             profile_record(e, PROFILE_TT_WAIT_FOR_EXPORT);
-            loop {
-                if e.mem.u8(export_flag) == 1 {
-                    break;
-                }
-                if e.mem.u8(export_flag) == 2 {
-                    break;
-                }
-            }
+            crate::havok::shared_step::wait_for_flag(e, export_flag, true);
             profile_record(e, PROFILE_END);
         }
         if e.mem.i32(removed + 4).wrapping_add(e.mem.i32(added + 4)) > 0 {
