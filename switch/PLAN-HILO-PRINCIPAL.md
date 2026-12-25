@@ -3450,7 +3450,7 @@ tenía tope. Falta la consola. Si anda, mirar además los tramos «después»: e
 usa `iNumHavokThreads=2` (acá, medido, no mejoró). No encontré en los revisados una optimización del cálculo de choques.
 
 ### Guiones del juego y lo que queda en serie (25/12, perfiles de la b253)
-- Quieto afuera (56 FPS), % del hilo principal: guiones del juego 12 (referencias de las celdas 7,2; misiones y resto 4), sonido 4,6, física propia del jugador 4,5.
+- Quieto afuera (56 ms por cuadro con el perfilador, ~18 FPS), % del hilo principal: guiones del juego 12 (referencias de las celdas 7,2; misiones y resto 4), sonido 4,6, física propia del jugador 4,5.
 - **Aviso al kernel sin nadie esperando** (b258): `Shared::release` llamaba a `svcSignalProcessWideKey` cada vez que un hilo soltaba los datos de xNVSE (en cada
   contador de referencias de un guion). ~0,5 % quieto, ~0,15 % en pelea. Ahora avisa sólo si alguien espera; prueba con tres hilos en engine-core.
 - Hilo de física en la pelea grande: registros internos de tiempo de Havok y TLS 0,9 %, candados 0,8 %, limpiar memoria 2,6 % sumando sus tres funciones. Ninguno mueve los FPS solo.
@@ -3477,3 +3477,10 @@ empieza (espera la etapa 7 del 32: 52,8). Lo que baja el cuadro es el paso mismo
 
 **Contar en la PC:** `lector_pares.py` y `pc-nvrs.py` (fuera del repositorio, en las medidas) leen desde afuera la memoria de la versión de Phase del 23/12 y cuentan los mismos
 pares que `NVSW_FISICA_CUENTA=1`. Sirve para cantidades, no para tiempos.
+
+**Quieto afuera: la actualización de la escena** (25/12, perfil de la b253; 56 ms por cuadro con el perfilador, antes figuraba mal como 56 FPS). `update_downward` 26,2 %
+del hilo principal, en dos partes grandes:
+- Esqueletos (`0096c860` → `00493bd0`): 12,3. Repartirlos con `bTaskletActorSceneGraphUpdates=1` ya se midió (b249) sin ganancia clara, y `NV_PAR_BONES` tampoco: no repetir.
+- Cola `011ca174` (`00552570`): 5,8. No repite el cálculo de los esqueletos: son nodos de la celda con partículas, que el hilo de tareas saltea (byte +6 de los datos,
+  `00c1ad90`) y deja al principal. Recorre todas las mallas del nodo, no sólo las partículas; lo que sobra es a lo sumo unos 3 puntos, sin contar todavía.
+- `skin_bound` (esfera de cada malla con esqueleto, unión hueso por hueso): 3,4. Candidato chico a escribirse de a cuatro números, con resultado idéntico bit a bit.
