@@ -7,7 +7,7 @@
 # a que perf.txt pase de 600 draws por frame: antes el corte A caía en la carga de la partida).
 set -u -o pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-export SYSAGENT_HOST="${SYSAGENT_HOST:-192.168.1.37}"
+export SYSAGENT_HOST="${SYSAGENT_HOST:-192.168.0.2}"
 D="$HOME/fnv/medidas/$1"; shift; mkdir -p "$D"
 # RECORRIDO=juego (bloque 76): el recorrido lo hace el propio juego (NVSW_RECORRIDO), sin órdenes por red.
 [ "${RECORRIDO:-0}" = juego ] && set -- "$@" NVSW_RECORRIDO=1

@@ -22,7 +22,7 @@ Consolidar los planes anteriores de CPU, renderizado deko3d, hilo principal y tr
 | Menú rápido e INI | Funcionan en la consola; falta comprobar que un cambio se guarde |
 | SaltyNX y overlays | Funcionamiento confirmado por el usuario |
 | Caché de shaders | En un solo archivo (b225); quedan tirones por pipelines nuevas |
-| Latencia del mando | Lauty lo encontró bien en b229 con tres imágenes; `NVSW_STICK_FRESCO=1` sin medir |
+| Latencia del mando | El usuario lo encontró bien en b229 con tres imágenes; `NVSW_STICK_FRESCO=1` sin medir |
 | Traba al arrancar | La b241 se trabó el 24/12. Causa probable: SaltyNX (`NVSW_SALTYNX=0` la evita); arreglo en b248, sin probar |
 | Independencia del EXE | Pendiente |
 | Migración completa a estructuras de 64 bits | Pendiente |
@@ -340,7 +340,7 @@ Aceptar una optimización cuando mejore el objetivo medido por encima de la vari
 | Claude | Continuidad del port, revisión independiente y desarrollo coordinado mediante los documentos |
 | Freebuff | Mediciones automatizadas cuando estén habilitadas |
 | Gemini | Análisis auxiliares y revisiones delimitadas |
-| Lauty | Pruebas manuales, experiencia de juego y decisiones de publicación |
+| El usuario | Pruebas manuales, experiencia de juego y decisiones de publicación |
 
 Mantener una sola persona o agente trabajando sobre la consola y evitar modificaciones simultáneas de los mismos componentes.
 

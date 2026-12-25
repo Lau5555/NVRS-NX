@@ -149,7 +149,7 @@ mediciones nuevas en consola ni cambios al binario publicado.
   específico que ya no se aplica. No integré #105 ni #103: siguen abiertos.
 - Actualicé el identificador a 0.194 y preparé la comparación ABBA b193/b194
   para Freebuff. CI compiló ambos builds correctamente. Verifiqué los hashes
-  del NRO y ELF b194 y preparé sus artefactos en `/home/lautym/fnv/nro/b194/`.
+  del NRO y ELF b194 y preparé sus artefactos en `~/fnv/nro/b194/`.
   No se instaló ni publicó el NRO; queda pendiente la medición de Freebuff.
 
 ## GPT Astra · revisión de candidatos de rendimiento en Phase · 21/12
@@ -259,7 +259,7 @@ aprobada. Verifiqué el NRO y el ELF. Dejé 34 NRO disponibles hasta b198
 en `NVRS-NX-NRO/` de la SD externa de la PC, con `SHA256SUMS`, `INDICE.tsv`,
 `LEEME.txt` y `PRUEBAS.tsv`. No hay NRO independiente de b186 en la
 colección y el artefacto de b192 no estaba disponible. La prueba manual
-de b198 queda a cargo de Lauty. La revisión final de Phase a las 14:31 ART
+de b198 queda a cargo del usuario. La revisión final de Phase a las 14:31 ART
 confirmó la misma base y el mismo borrador #103.
 
 ### Claude · b200 · caché de shaders fuera del render · 21/12

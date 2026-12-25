@@ -1337,7 +1337,7 @@ fast path local viejo y el test que dependía de él. No se incorporó código
 de PRs abiertos o borradores, incluido #105 y #103. No hay medición de Switch.
 
 CI de b193 y b194 terminó correctamente. Los artefactos y sumas están
-preparados en `/home/lautym/fnv/nro/b193/` y `/home/lautym/fnv/nro/b194/`.
+preparados en `~/fnv/nro/b193/` y `~/fnv/nro/b194/`.
 El NRO b194 tiene SHA-256
 `5f5b6a70aeb9cb1059fcf13a94e846207c62418b40fef67fddb52979ab4ef021`.
 No se instaló ni publicó. Sigue la comparación ABBA de Freebuff.
@@ -1381,7 +1381,7 @@ El perfil histórico del bloque 8 cambia la prioridad de la propuesta
 de separar más visibilidad. Medir primero los tiempos de preparación y de
 espera en b198 antes de decidir si se justifica un ayudante.
 
-**Validación de b198 en consola · Claude · 21/12 15:44–16:05.** Lauty
+**Validación de b198 en consola · Claude · 21/12 15:44–16:05.** El usuario
 liberó la consola. Usé el guion ABBA de Codex (`6b8580084`) para una sola
 pasada en movimiento sobre el entorno base, con `NV_NATIVE_DRAW=1`,
 `NV_SUN_SHADOWS=0`, `NVSW_RECORRIDO=78`, Save1_Exterior aislado y
@@ -1399,7 +1399,7 @@ En el cierre, HOME respondió. El kit informó `screen=home` con el diálogo
 El control «B sin foco» de ese guion detuvo la secuencia antes de X. Con
 la captura confirmé el diálogo y envié A. Después restauré el entorno base,
 retiré `comandos.txt` y devolví b197 a la ruta B, que era lo que tenía
-Lauty. La ruta principal sigue con b176. Antes de automatizar la tanda
+el usuario. La ruta principal sigue con b176. Antes de automatizar la tanda
 off/on, el cierre tiene que aceptar ese diálogo verificado.
 
 **Comparación off/on/on/off de b198 · Claude · 21/12 16:02–16:55.** Mismo
@@ -1425,7 +1425,7 @@ que la variación entre pasadas.** `NVSW_CONST_SPAN` queda apagado por
 defecto. La ruta está validada y puede servir de base para leer más grupos
 con un solo span, pero por sí sola no justifica activarla.
 
-### Resultado de b199 en consola · prueba manual de Lauty · 21/12
+### Resultado de b199 en consola · prueba manual del usuario · 21/12
 
 Datos en `~/Escritorio/Pruebas-NV/2026-12-21_18-17-44_911374_build-199-zonas-wasteland-cerca-de-el`.
 Exterior cerca de El Dorado, 1020/460,8 MHz, un solo arranque, sin la pasada
@@ -1466,8 +1466,8 @@ Dos causas:
 3. Repartir los archivos en subcarpetas por los dos primeros dígitos de la
    clave (256 carpetas). La PC las crea en `consola.sh preparar`, porque el
    NRO no crea carpetas.
-4. Limpiar los prefijos huérfanos de la SD de la consola, sólo con el OK de
-   Lauty: hoy son la mayoría de los archivos.
+4. Limpiar los prefijos huérfanos de la SD de la consola, sólo con el OK
+   del usuario: hoy son la mayoría de los archivos.
 
 Validación: misma zona, primera pasada y pasada después de reiniciar,
 comparando el `[pipe199]` total, `sd_lee` y `sd_escribe`.
@@ -1504,7 +1504,7 @@ el guion se rindió antes de ver la escena.
 - Los FPS no cambian: 11,0–11,3 en fijo y 12,6–12,9 en recorrido, dentro de
   la variación habitual.
 
-Con el OK de Lauty se limpió la caché y `NVSW_SHADER_PREVIA=0` quedó en el
+Con el OK del usuario se limpió la caché y `NVSW_SHADER_PREVIA=0` quedó en el
 `entorno.txt` de la consola, que comparten b176 y b200. Resultado abajo.
 
 ### Caché limpia, código nativo y perfil de b200 · Claude · 21/12 22:00–23:00
@@ -1676,8 +1676,8 @@ con pipelines nuevos ni picos de más de 250 ms:
 
 | Datos | Costo fijo | Por dibujo | R² |
 |---|---:|---:|---:|
-| Partida de Lauty en b199, 57 tramos | 20 ms | 84 µs | 0,68 |
-| Partida de Lauty en b197, 21 tramos | 28 ms | 57 µs | 0,78 |
+| Partida del usuario en b199, 57 tramos | 20 ms | 84 µs | 0,68 |
+| Partida del usuario en b197, 21 tramos | 28 ms | 57 µs | 0,78 |
 | Mediciones b198/b200, 146 tramos | 35 ms | 58 µs | 0,97 |
 
 En la partida de b199, los tramos de 100–250 dibujos dan 29,2 FPS (con el
@@ -1716,7 +1716,7 @@ paso es habilitarlo ahí (fase A1).
    Contrastar con `draw/extract.rs` del #21 (borrador, con conflictos,
    sin commits desde el 12/12).
 4. Prueba de distancia: `fLODFadeOutMult*` y `uGridsToLoad`, para saber
-   cuántos dibujos ahorra cada ajuste y cómo se ve. Decide Lauty.
+   cuántos dibujos ahorra cada ajuste y cómo se ve. Decide el usuario.
 5. Dibujo nativo en el hilo auxiliar y recién después el desfase de un cuadro.
 
 ### b202 · la capa del hilo de dibujo, fuera de la build · Claude · 21/12
@@ -1883,7 +1883,7 @@ identificador; el hilo de render calcula las constantes y dibuja.
 **Recomendación:** el camino B, primero como está y después extendido a
 `lighting30`. Techo aproximado: 15 ms con la cobertura actual y 25–30 ms con
 las dos familias, si comprobar un dibujo cuesta mucho menos que prepararlo.
-Requiere la decisión de Lauty: el 19/12 se acordó esperar a que Phase
+Requiere la decisión del usuario: el 19/12 se acordó esperar a que Phase
 integre el #21, y la regla del proyecto es no integrar PR abiertos.
 
 ### Ajustes de Skyrim en Switch contra sus preajustes de PC · Claude · 21/12
@@ -1909,7 +1909,7 @@ cambiarlo) e `iMultiSample` (0 contra 1). No queda margen gratis en el INI:
 la prueba de distancia del presupuesto sólo puede bajar del mínimo de PC, con
 objetos que aparecen más cerca. Pierde prioridad.
 
-### Decisión de Lauty · 21/12 · primero medir
+### Decisión del usuario · 21/12 · primero medir
 
 La rama experimental con la extracción del PR #21 queda **anotada y sin
 empezar**. Orden acordado:
@@ -2269,7 +2269,7 @@ la SD y el candado de `STATS`. No usar esta build para comparar FPS.
 
 ### b210 — rama experimental con la extracción del PR #21 · Claude · 22/12
 
-Lauty aprobó la rama el 22/12. Es `local/switch-phase-b210-pr21`, sobre b209. Apagada por defecto:
+El usuario aprobó la rama el 22/12. Es `local/switch-phase-b210-pr21`, sobre b209. Apagada por defecto:
 `NV_NATIVE_RENDERER=1` la enciende y `NV_NATIVE_RENDERER_STATS=1` agrega el detalle. Escribe en
 `escena.txt` cada 300 cuadros. **Sin medir ni ver en consola.**
 
@@ -2351,7 +2351,7 @@ b223 usa el mismo orden y lo fija con un test. **Falta confirmarlo en la consola
 
 b222, una sola corrida con shaders sin compilar (no comparable en FPS): GPU 47,3–48,2 ms en el salón contra 48,8 de b217.
 
-### Decisiones de Lauty · 23/12 · b218 y opciones de INI
+### Decisiones del usuario · 23/12 · b218 y opciones de INI
 
 - **El arreglo de b219 entra en la b218**: las opciones del menú del juego (brillo, sonido, HUD, controles) dejan de perderse en cada
   arranque. Viene con las opciones de imagen del launcher en el menú rápido. Sus dos tests pasan (corridos sueltos); falta ver en la
@@ -2364,7 +2364,7 @@ Ya probadas sin efecto entonces: `bUseThreadedAI`, partículas, sangre y caras e
 `bMultiThreadAudio=1` dio algo menos. `uGridsToLoad=3` quedó dentro del ruido y no se repite con partidas del usuario: bajar la grilla puede
 dañar una partida.
 
-### Partida de Lauty con b222 y b225 · 23/12
+### Partida del usuario con b222 y b225 · 23/12
 
 `~/fnv/medidas/usuario-1223-0835` (b222, `NVSW_OPACOS` encendida, extracción apagada, tope 128) y un video de 30 s al aire libre: sin fallas
 de imagen a la vista. 17–20 FPS caminando y mínimos de 11–13 con tirones de 0,5 a 2,9 s, casi todos por hacer pipelines en el hilo de
@@ -2804,10 +2804,10 @@ funcionamiento (b242 y b243 siguen sin medir).
 - **Reparto del hilo principal** (b229, casino, 60 ms; los renglones se solapan): dibujo del mundo 27,3; scripts y tareas tras la IA 9,4;
   animación 6,7; jugador 6,3; audio 4,7; esperas 5,1. Principal ocupado 87 %. b235 bajó el total y no hay perfil posterior.
 - **La memoria a 1600 MHz no tiene medición registrada.** `NVSW_GPU=460m` existe desde el bloque 135: es un perfil de portátil del
-  sistema (0x92220007), con CPU y GPU iguales a las de hoy. Decide Lauty.
+  sistema (0x92220007), con CPU y GPU iguales a las de hoy. Decide el usuario.
 - El hilo principal del juego corre con la misma prioridad (0x3b) que los demás y cambia de núcleo. No se midió con el código actual.
 
-**Orden propuesto.** 1) perfil limpio de b241; 2) `NVSW_GPU=460m` si Lauty acepta, y prioridad del principal; 3) b243 y b242; 4) fase B
+**Orden propuesto.** 1) perfil limpio de b241; 2) `NVSW_GPU=460m` si el usuario acepta, y prioridad del principal; 3) b243 y b242; 4) fase B
 (dibujo del cuadro N mientras corre la lógica de N+1): es el único bloque del tamaño que falta. Los prototipos 42–43 y 63–67 fallaron por
 estado compartido y porque el ayudante tardaba el doble sin dibujo nativo; las plantillas de extracción cambian ese punto de partida.
 
@@ -2906,7 +2906,7 @@ El relevamiento de la b229 (`claude-b229-ini-casino-1420/escena.txt`) dice qué 
 
 ### El terreno lejano asoma sobre el cercano · b248 · Claude · 24/12
 
-Visto por Lauty jugando con la b241 cerca de la estación de guardabosques Alfa (`~/fnv/medidas/partida-lauty-1224`, fotos 001, 002 y error-a): parches
+Visto por el usuario jugando con la b241 cerca de la estación de guardabosques Alfa (`~/fnv/medidas/partida-usuario-1224`, fotos 001, 002 y error-a): parches
 lisos de bordes rectos en el suelo, que después se fueron solos.
 
 - **Causa:** el terreno lejano (pasada `0x230`) recibe en la constante de vértices `HighDetailRange` (c12, memoria `011fa2e0`) la zona que tapa el terreno cercano.
@@ -2917,7 +2917,7 @@ lisos de bordes rectos en el suelo, que después se fueron solos.
 - Banco: 16 de 16. **Falta verlo en la consola**, caminando varias celdas al aire libre.
 - Afecta a toda versión con `NV_NATIVE_RENDERER=1`, también b241 y b247.
 
-**Corrección (b249): el arreglo de la b248 estaba mal.** Lauty la jugó el 24/12 y los parches siguen (video, `~/fnv/medidas/partida-lauty-b248`).
+**Corrección (b249): el arreglo de la b248 estaba mal.** El usuario la jugó el 24/12 y los parches siguen (video, `~/fnv/medidas/partida-usuario-b248`).
 `SLS2002.vso` compara `HighDetailRange` (c12) con la posición del pedazo (`ObjToCubeSpace`, c8–c9), también tomada desde la cámara, y la plantilla deja
 c8–c9 como en la captura. La b248 movía sólo c12 con la cámara: se desajustaba al caminar; antes, sólo al cambiar las celdas cargadas. Ahora el rango se
 hace con las celdas de hoy y **la cámara de la captura** (`CachedDraw::range_camera`). La prueba repite la cuenta del shader. Sin compilar en el CI ni ver en consola.
@@ -2929,7 +2929,7 @@ Misma partida: encendida desde el menú rápido en la presentación 4501, a la m
 
 ### Quién tiene la memoria · 24/12
 
-Partida de Lauty con la b248 (5 minutos): libre 1225 → 384 MiB de 3011. Con el registro se explica esto del uso final (2627):
+Partida del usuario con la b248 (5 minutos): libre 1225 → 384 MiB de 3011. Con el registro se explica esto del uso final (2627):
 
 | Dueño | MiB |
 |---|---:|
@@ -2950,12 +2950,12 @@ el nivel va en cero con aviso, en vez de cortar el programa. `NVSW_ESPEJOS=compr
 Sin la variable, todo como antes. En la PC (Vulkan): los tres modos iguales en DXT1, DXT3 y DXT5 hasta 1×1, y 102 de 102 pruebas del crate.
 **Orden en la consola:** primero `comprobar` y ver «0 distintas»; recién después `gpu`.
 
-**Meta de calidad (Lauty, 24/12): el perfil medio de PC.** Primero combate y memoria. Después, de a uno y midiendo: anisotrópico 8x, árboles, pasto, sombras y reflejos.
+**Meta de calidad (el usuario, 24/12): el perfil medio de PC.** Primero combate y memoria. Después, de a uno y midiendo: anisotrópico 8x, árboles, pasto, sombras y reflejos.
 
 ### Cierre por memoria jugando con la b241 · Claude · 24/12
 
 A los 24 minutos de partida el proceso terminó en `rust_oom`: `sin memoria: pedi 9572282 B`, cuadro 31718. Pila: `bsaudiomanager::update_sound` →
-`game_sound::sound::copy_buffer` → `Unlock` de `dsound.rs` → `Mem::bytes`. Registros en `~/fnv/medidas/partida-lauty-1224/cierre`.
+`game_sound::sound::copy_buffer` → `Unlock` de `dsound.rs` → `Mem::bytes`. Registros en `~/fnv/medidas/partida-usuario-1224/cierre`.
 
 - El latido anterior (cuadro 31396) daba 568 MiB libres, y en toda la partida el mínimo fue 445. **Lo probable es fragmentación** (ningún pedazo seguido de
   9,5 MB); no está comprobado, porque `mallinfo` da el total libre y no el pedazo mayor.
@@ -2988,13 +2988,13 @@ bit, `the_loose_mix_is_the_same_mix`) y las posiciones se cuentan de una vez (a 
 **BSA (24/12):** `Fallout - Textures2.bsa` rearmado sin compresión (`~/fnv/medidas/bsa-1224`, 10.605 archivos iguales, 916 → 1536 MiB) para
 comparar con `serie-bsa.sh`; el original no se toca. Archivos sueltos no: son ~180.000.
 
-**Mando y FPS (24/12, partidas de Lauty en b241 y b248, `jug_suma/jug_swaps` de `[pad173]`):** el retraso es de 2,2 a 2,7 cuadros a cualquier
+**Mando y FPS (24/12, partidas del usuario en b241 y b248, `jug_suma/jug_swaps` de `[pad173]`):** el retraso es de 2,2 a 2,7 cuadros a cualquier
 velocidad, o sea 74–86 ms a 30–35 FPS, 101–109 a 20–25, 139–148 a 15–20 y ~167 a 10–15: al variar los FPS varía el retraso. Además cada giro
 usa la duración del cuadro anterior (5 a 10 % de diferencia típica, 11 a 30 % en uno de cada diez), el paso del juego se corta en 166 ms (por
 debajo de 6 FPS todo va en cámara lenta) y el juego descarta los decimales del giro. Esto último se arregla en b250 (`NVSW_GIRO_FINO`,
 encendido; `=0` lo apaga). Para el retraso, medir `NVSW_STICK_FRESCO=1` con dos y tres imágenes (`ruta-mando-salon.txt`).
 
-**Pop-in (24/12, pedido de Lauty: «mucho pop-in en vez de fade»), hipótesis a medir en b250:** el fundido del juego (`culling/fade.rs`, 2 s) llega
+**Pop-in (24/12, pedido del usuario: «mucho pop-in en vez de fade»), hipótesis a medir en b250:** el fundido del juego (`culling/fade.rs`, 2 s) llega
 al dibujo (el valor `+0x28` lo siguen las plantillas desde b244) y las distancias de objetos y personajes son las de `medium.ini`. Pero un objeto de
 radio menor a 600 que lleva 20 cuadros sin verse aparece entero si ya está dentro de su distancia: si termina de cargar tarde, salta. El arreglo
 `NV_LOAD_STEPS` termina las cargas con 1 ms **por cuadro** (la pila de un borde: unos 60 cuadros, 1 s en PC, unos 3 s a 20 FPS). b250 lo multiplica por
@@ -3236,7 +3236,7 @@ y sin compilar entero (va al CI).
   Mirar: caídas, cadáveres, sonidos y daño por choque, cuelgues. Las acciones (`applyAction`) corren sin candado.
 - **Animar menos seguido a los personajes lejanos: descartado por el usuario** (24/12), sin medir. El código se sacó.
 
-## Partida de Lauty en FNV-NX (24/12, versión de Xbox 360, 720p, relojes de fábrica)
+## Partida del usuario en FNV-NX (24/12, versión de Xbox 360, 720p, relojes de fábrica)
 
 Registros en `~/fnv/medidas/cypher-1224` (`renut_001.log` cada 10 s, `rex_profile.log`, 8 capturas). El tramo de 30 FPS clavados del principio es el
 video de la introducción (un dibujo por cuadro), no un límite de FPS.

@@ -21,7 +21,7 @@ PLAN-HILO-PRINCIPAL.md.
 **b206 y b207 · Claude · 22/12/2026.** b201 y b205 con la ruta de medición por
 zonas (`NVSW_RUTA=1`, `ruta.txt`). Usarlas en lugar de b201/b205 para el ABBA.
 
-**Decisión de Lauty, 21/12.** Primero medir b201 y b205 en consola. La rama
+**Decisión del usuario, 21/12.** Primero medir b201 y b205 en consola. La rama
 experimental con la extracción del PR #21 espera esos resultados. Orden en
 PLAN-HILO-PRINCIPAL.md, «primero medir».
 
@@ -86,7 +86,7 @@ off/on/on/off: fijo 11,4 contra 11,5 FPS, sin mejora concluyente. Queda off.
 Rutas restauradas: b176 en principal y b197 en B. Ver
 [desglose](PLAN-HILO-PRINCIPAL.md#b199--desglose-de-pipelines-lentos--claude--2112).
 
-**Relevo del 21/12 · GPT Astra para Claude.** Lauty prueba los NRO
+**Relevo del 21/12 · GPT Astra para Claude.** El usuario prueba los NRO
 manualmente. Dejarle la consola. Freebuff en pausa. Ver el
 [análisis de b197](PLAN-HILO-PRINCIPAL.md#prueba-manual-de-b197-y-prioridades-de-render).
 Priorizar la creación de pipelines al primer uso para los tirones largos
@@ -105,7 +105,7 @@ el calentamiento b193 de `8wETuW0C`. No repetir la misma secuencia.
 
 **b197 · GPT Astra · 21/12/2026.** Se integraron los 184 commits de
 Phase hasta `bf261ed7d`, incluido #105. [CI aprobada](https://github.com/Lau5555/NVRS-NX/actions/runs/50807058528).
-NRO y ELF verificados en `~/fnv/nro/b197/`. Prueba manual de Lauty el 21/12. Ver [sincronización](upstream-sync.md)
+NRO y ELF verificados en `~/fnv/nro/b197/`. Prueba manual del usuario el 21/12. Ver [sincronización](upstream-sync.md)
 y [validación pendiente](PLAN-HILO-PRINCIPAL.md). b176 sigue como estable.
 No reemplazar b193/b194 en la tanda de Freebuff. El último calentamiento
 de b193 no volvió a HOME con el mando virtual. Se restauró b176 en ambas
@@ -119,7 +119,7 @@ tanda b193/b194 de Freebuff. b176 sigue como referencia estable.
 valores al arrancar. Conservar ajustes personalizados. La tanda de Freebuff
 sigue siendo b193/b194. Ver [cambios](CAMBIOS-CODEX.md).
 
-**b194-native · 21/12/2026.** Lauty asignó los tests de consola
+**b194-native · 21/12/2026.** El usuario asignó los tests de consola
 a Freebuff. GPT Astra se ocupa de código, Git, CI y análisis; no iniciar una
 tanda en Switch desde Codex. La referencia estable probada es b176. La ABBA
 b190/b191 ya está completa; b191 quedó algo por debajo de b190 en FPS y no
@@ -127,7 +127,7 @@ justificó reemplazar la estable. Ver [plan](PLAN-HILO-PRINCIPAL.md).
 
 b194 integra Phase `main` hasta `7ce9e2e63` (69 commits desde b193), incluido
 el #104 con 96 funciones nativas y la nueva ruta de XControls. CI de b193 y
-b194 pasó; los dos artefactos están preparados en `/home/lautym/fnv/nro/`.
+b194 pasó; los dos artefactos están preparados en `~/fnv/nro/`.
 Al compilar b194, #105 seguía abierto, #103 en borrador y la cadena
 de render #74–#100 sigue sin integrar; no usarla como si estuviera en `main`.
 Ver [sincronización](upstream-sync.md) y [cambios](CAMBIOS-CODEX.md).
@@ -164,7 +164,7 @@ Freebuff (`nv-rs-directo`, bloque 49) son **sólo de lectura**: se copia lo que 
 - **Un bloque = un cambio, una medición, un commit.** Lo que no mejora se apaga o se revierte.
   Este archivo guarda lo aprendido (bitácora al final).
 - **Antes de integrar una actualización de Phase, revisar cómo afecta al port** y qué partes conviene
-  actualizar o cambiar para el port (regla de Lauty, 22/12). Recién después, commit y CI. Pasos en
+  actualizar o cambiar para el port (regla del usuario, 22/12). Recién después, commit y CI. Pasos en
   [upstream-sync.md](upstream-sync.md), «Revisión antes de integrar».
 - **Las builds se hacen en el CI** (`switch-build.yml`, `jobs=1`, `uam=renut`), no en la PC: tiene ~7 GB y compilar
   `engine-typed` corta la sesión. En la PC, sólo paquetes chicos, de a uno.
