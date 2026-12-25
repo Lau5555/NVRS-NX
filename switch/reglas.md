@@ -12,7 +12,7 @@
 6. **Sin overclock**, ni de CPU ni de GPU. Meta: 30 FPS estables a frecuencia de fábrica.
 7. **Consola:** sólo con el usuario fuera de ella (HOME dos veces seguidas), capturas en cada medición, sin tocar
    partidas ni `FalloutPrefs.ini` del usuario.
-8. **CI con `-j 3`**; nada de `cargo check -p engine-typed` local (se queda sin memoria).
+8. **CI con `jobs=1`**; nada de `cargo check -p engine-typed` local (se queda sin memoria).
 9. **PGO:** antes de un release, avisar y esperar respuesta.
 10. **Arreglos generales** (no de la Switch): se anotan para mandarlos a phaseone como PR, sólo con el OK del usuario.
 11. **Nada se publica** con datos personales; commits con la dirección noreply.

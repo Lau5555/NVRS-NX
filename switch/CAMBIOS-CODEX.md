@@ -1,5 +1,7 @@
 # NVRS-NX · cambios de Codex desde b174 hasta b198
 
+> **Documento histórico.** El estado vigente está en [relevo/README.md](relevo/README.md).
+
 Actualización del 21/12/2026. Punto de partida b174 (`76e05177f`).
 **b176 sigue como referencia estable**. La serie experimental incorpora
 Havok, main de phaseone y los PR hasta #100. La base de desarrollo pasó a b191 con Havok #101. El PR #21 sigue aparte.

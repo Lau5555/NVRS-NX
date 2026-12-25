@@ -1,5 +1,7 @@
 # Plan 6b: render de nv-rs directo sobre deko3d (sin wgpu ni naga en la Switch)
 
+> **Documento histórico.** El estado vigente está en [relevo/README.md](relevo/README.md).
+
 Estado: **en curso desde el 16/12** (pedido del usuario: "hacelo completo, como sea mejor"). Reemplaza la
 propuesta anterior del mismo día.
 

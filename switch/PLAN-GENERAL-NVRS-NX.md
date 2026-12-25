@@ -1,13 +1,13 @@
 # NVRS-NX — Plan general hacia un motor nativo y 30 FPS
 
-**Versión del plan:** 21/12/2026; estado al 23/12/2026<br>
-**Base experimental:** b241 (b242 y b243 en compilación)<br>
+**Versión del plan:** 21/12/2026; estado al 25/12/2026<br>
+**Base experimental:** b256, en pruebas (b257 sin medir, b258 sin compilar)<br>
 **Referencia estable:** b176<br>
 **Objetivo principal:** Fallout: New Vegas jugable a 30 FPS estables en Nintendo Switch, a frecuencias de fábrica, conservando la calidad gráfica y la compatibilidad del juego original.
 
 ## 1. Estado actual
 
-Qué está hecho, qué falta y qué se descartó: [resumen del 23/12](PLAN-HILO-PRINCIPAL.md).
+Para seguir el trabajo: [relevo](relevo/README.md). Problemas, medidas y descartes: [PROBLEMAS.md](relevo/PROBLEMAS.md).
 
 Consolidar los planes anteriores de CPU, renderizado deko3d, hilo principal y transición posterior a Phase en una única hoja de ruta.
 
@@ -15,10 +15,10 @@ Consolidar los planes anteriores de CPU, renderizado deko3d, hilo principal y tr
 |---|---|
 | Ejecución ARM64 | Implementada |
 | Renderizado deko3d | Funcional, optimización pendiente |
-| Dibujo nativo | Plantillas en uso (b210 a b243); faltan transparencias que cambian y medir los esqueletos |
+| Dibujo nativo | Plantillas en uso (b210 a b247) |
 | Audio y recuperación de hilos | Mejorados en b176 |
-| Havok y físicas | Integrados, validación pendiente |
-| Sincronización con Phase | `main` revisado hasta `a1d13428d` (23/12) |
+| Havok y físicas | Nativos; mandan en las peleas grandes. Reparto en dos hilos escrito para la b258, sin medir |
+| Sincronización con Phase | `mojave-ci` revisado hasta `5848a1e17` |
 | Menú rápido e INI | Funcionan en la consola; falta comprobar que un cambio se guarde |
 | SaltyNX y overlays | Funcionamiento confirmado por el usuario |
 | Caché de shaders | En un solo archivo (b225); quedan tirones por pipelines nuevas |
@@ -379,13 +379,12 @@ La transición nativa avanzará durante todos los hitos. No se presupone que com
 
 | Build | Trabajo | Qué falta |
 |---|---|---|
-| **b241** | Sonido que se reintenta y `_reent` por hilo | Aire libre, interiores y sesión larga; después, a testers |
-| **b242** | Los hilos de visibilidad duermen al esperar | Compilar y medir con `NV_PAR_RENDER=1` |
-| **b243** | Una luz que se mueve no rehace el dibujo | Compilar y medir contra `NVSW_LUZ_MUEVE=0` |
-| siguiente | Alfa y desvanecido en plantillas | Escribirlo |
-| después | Un cuadro se prepara mientras se dibuja el anterior | Diseño; depende de la b242 |
+| **b256** | Arreglo del cierre del compilador y recortes | Terminar las series |
+| **b257** | Memoria contigua, visibilidad repartida, lectura adelantada | Medir contra la b256 |
+| **b258** | Física en dos hilos, guardado, cambio de arma, mapas vacíos | Permiso, compilar y medir |
+| después | Aplazar las escrituras a la física; cuadro solapado | Diseño |
 
-PGO y LTO quedan para cuando el código esté más quieto.
+PGO, sólo cuando una build pase todas las pruebas y con permiso. LTO, más adelante.
 
 ### Propuesta original del 21/12 (histórico)
 

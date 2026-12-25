@@ -1,12 +1,12 @@
-# Plan de hilo principal y FPS · actualizado el 24/12/2026
+# Plan de hilo principal y FPS · actualizado el 25/12/2026
 
-## Estado: qué está hecho y qué falta · Claude · 24/12
+## Estado: qué está hecho y qué falta · Claude · 25/12
 
-Es el resumen que manda. Lo de abajo es el registro por fecha; las secciones viejas valen como historia.
+**Para seguir el trabajo: [relevo/README.md](relevo/README.md)** (builds, próximo paso, reglas) y [relevo/PROBLEMAS.md](relevo/PROBLEMAS.md) (medidas).
+Acá queda el registro por fecha: las secciones viejas valen como historia.
 
-**Dónde estamos** (consola de fábrica, pool 512, plantillas, índice de la SD y tres imágenes): casino Vikki
-and Vance ~20 FPS cruzando y ~24 quieto (b239 y b241); ruta de celdas al aire libre ~26,5 (b239). La pelea
-con hormigas de fuego daba 8,4–10,5 en b229. Meta: 30 estables.
+**Dónde estamos** (b256, relojes de fábrica): celdas al aire libre 28,5 / 23,5 FPS; interior de prueba 38,7; peleas 5 a 10. Casino, sin repetir desde la b241: ~20 cruzando
+y ~24 quieto. Meta: 30 estables.
 
 **En uso**
 
@@ -23,23 +23,20 @@ con hormigas de fuego daba 8,4–10,5 en b229. Meta: 30 estables.
 
 **Medido y apagado:** reparto entre núcleos de la b242 (esqueletos sin ganancia; visibilidad, 2 a 3 FPS).
 
-**Hecho y sin probar en la consola:** plantillas de luces que se mueven (b243), desvanecidos (b244), esqueletos
-(b245), luces que se funden y reflejos (b246) y `Lighting30` (b247); terreno lejano y traba al arrancar (b248).
+**Escrito y sin medir:** la b257 (compilada) y la b258 (sin compilar para la consola). Qué traen y qué mirar: [relevo](relevo/README.md).
 
 **Pendiente, en orden**
 
-1. **Cierre por memoria de la b241 (24/12)**, abajo. Sin eso no hay versión para testers.
-2. Serie general de la b248 con combate, interiores y una sesión de una hora.
-3. Preparar un cuadro mientras se dibuja el anterior. Depende de que el reparto con esperas dormidas ande.
-4. Tirones: cruce de celdas, personaje que aparece (~250 ms), pipelines nuevas.
-5. Peleas grandes: ya tienen ruta (`ruta-combate.txt`), falta la primera medida.
-6. Repetir `bTaskletActorSceneGraphUpdates=1`: +6 % en una pasada, casi nada en otra.
-7. Cielo y bloom contra el original; comprobar que el menú rápido guarde.
-8. **PGO: después de que una versión pase todas las pruebas** (decisión de Lauty, 24/12). LTO sigue para más adelante. Hace falta que el CI acepte las dos
-   compilaciones, una ruta variada, ~20 minutos de partida suya, otra ruta para medir y el código
-   congelado entre ambas. El componente viejo está recuperado en `~/fnv/pgo-notas/pgo/rt`.
+1. Terminar las pruebas de la b256 y medir la b257; después, con permiso, compilar la b258.
+2. Peleas: física en dos hilos, y estudiar cómo aplazar las escrituras a la física (lo hace Fallout 4).
+3. Tirones: guardar, cambio de arma, cruce de celdas, personaje que aparece (~250 ms), pipelines nuevas.
+4. Preparar un cuadro mientras se dibuja el anterior: lo que más podría dar y lo más riesgoso.
+5. Sesión de una hora cambiando de zona, por la memoria (cierre de la b241).
+6. Cielo y bloom contra el original; comprobar que el menú rápido guarde.
+7. **PGO: después de que una versión pase todas las pruebas** (decisión del usuario). Hace falta que el CI acepte las dos compilaciones, una ruta variada, ~20 minutos de partida
+   suya, otra ruta para medir y el código congelado entre ambas. El componente viejo está recuperado en `~/fnv/pgo-notas/pgo/rt`.
 
-**Descartado con medición:** `NV_CULL_COMPACT=on` (−18 a −27 %; ojo, `=1` equivale a apagado),
+**Descartado con medición** (la lista completa está en PROBLEMAS.md): `NV_CULL_COMPACT=on` (−18 a −27 %; ojo, `=1` equivale a apagado),
 `NV_PAR_BONES`, `iNumHavokThreads=2`, `NVSW_OPACOS`, `NVSW_COLA_KB`, `fSplitDistanceMult=0.5`.
 `NVSW_CAMINO_FONDO=1` no cambia los FPS y queda apagado.
 

@@ -472,3 +472,10 @@ con `7aa472d34`, `jobs=2` y `uam=renut` terminó bien. Verifiqué los SHA-256 en
 y `b201: perfilador` en el ELF. Sin instalar: la consola tenía 5 % de batería.
 SHA-256 del NRO:
 `f90892ab81c7c4cb1275dabeabb95350b285b8d0ea64b08286726aa519e46b05`.
+
+## Estado al 25/12/2026
+
+- Phase trabaja ahora en `mojave-ci`: revisado hasta `5848a1e17`. El detalle está en [PLAN-HILO-PRINCIPAL.md](PLAN-HILO-PRINCIPAL.md); buscar `5848a1e17`.
+- Sin decidir: `d7a16b1e3` y `fb6410999`.
+- Phase recibió nuestra lista de problemas y pasa por su cuenta dos de nuestras mejoras. No preparar PR sin que el usuario lo pida.
+- No integrar ramas sin mezclar sin que el usuario lo decida; entre ellas `9cc998932` (`NV_BORDER_HAVOK`).

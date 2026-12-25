@@ -1,48 +1,116 @@
-# Relevo para otra sesión · NVRS-NX · 24/12/2026
+# Relevo para otra sesión · NVRS-NX · 25/12/2026
 
-Port de nv-rs (Fallout: New Vegas en Rust) a Nintendo Switch con deko3d. **Meta: 30 FPS estables con los relojes de fábrica y la calidad de la
-versión de PC** (no se ganan cuadros bajando gráficos). Leer esto primero; el resto está en `../`.
+Port de nv-rs (Fallout: New Vegas en Rust) a una **Nintendo Switch Lite** con deko3d. **Meta: 30 FPS estables con los relojes de fábrica y la calidad
+de la versión de PC** (perfil `medium.ini`). No se ganan cuadros bajando gráficos. **Esta página manda sobre las demás si se contradicen.**
 
-## Por dónde seguir leyendo
+## Orden de lectura
 
-| Archivo | Qué tiene |
-|---|---|
-| `../PLAN-HILO-PRINCIPAL.md` | Resumen de estado al principio; después, cada cambio y cada medida por fecha. **Mirar «descartado» antes de proponer algo** |
-| `../AGENTS.md`, `../reglas.md` | Reglas de trabajo, trampas conocidas y cómo compilar |
-| `../upstream-sync.md` | Qué se integró de Phase y qué revisar antes de integrar |
-| `../RENUT-Y-OVERLAYS.md` | Técnicas de otros ports |
-| `perfiles/` | Hilo principal, ms por cuadro: casino y aire libre (b241) y pelea (b250). Los renglones inclusivos se solapan |
+1. Esta página: estado, próximo paso, reglas y herramientas.
+2. [PROBLEMAS.md](PROBLEMAS.md): los problemas más grandes, con medidas, y lo descartado.
+3. `../PLAN-HILO-PRINCIPAL.md`: el resumen del principio; después es un registro por fecha. **Buscar ahí antes de proponer algo.**
+4. Según haga falta: `../AGENTS.md` (trampas y bitácora), `../upstream-sync.md` (antes de integrar algo de Phase), `../RENUT-Y-OVERLAYS.md` (otros ports).
 
-## Estado
+`../PLAN-CPU.md`, `../PLAN-DEKO3D.md`, `../PLAN-DESPUES-DE-PHASEONE.md`, `../CAMBIOS-CODEX.md`, `../FREEBUFF.md` e `../inventario.md` son historia.
 
-- **Empezar por [PROBLEMAS.md](PROBLEMAS.md)**: los problemas más grandes, con medidas, y qué ya se probó en cada uno.
-- Rama `local/switch-phase-b222`, publicada hasta la **b252**, a medio medir. La b253 está escrita, sin publicar ni compilar.
-- Esta página conserva las medidas de la b241, la última con perfil del casino y del aire libre.
+## Estado de las builds
 
-## Dónde se va el tiempo
+| Build | Estado | Usar |
+|---|---|---|
+| b176 | Referencia vieja y estable, en la ruta principal de la SD | De respaldo |
+| **b253** | Medida. Un cierre en una pelea larga | **La recomendada para jugar, por ahora** |
+| b254, b255 | Cierres por un error del compilador, ya esquivado | No |
+| **b256** | En pruebas. Más rápida que la b253 en casi todo y sin cierres con la configuración normal. Es la que está en la ruta B de la SD | Para medir |
+| **b257** | Compilada, **sin medir**. Es la b256 más memoria contigua, `NV_PAR_RENDER` y lectura adelantada | Lo próximo a medir |
+| **b258** | Escrita, **sin compilar para la consola ni medir** | — |
 
-Ms por cuadro del hilo principal, b241:
+- El código de la b258 está en `local/switch-phase-b222`; la b257, en `local/switch-phase-b255-cinco`. **Son ramas separadas: la b258 no trae los cambios de la b257.** Si la b257
+  mide bien, hay que unirlos antes de compilar; si no, la b258 sale sin ellos.
+- **En GitHub la rama llega a `95b78dd73`. Lo que sigue, desde `cb8d7235c`, puede estar sólo en la PC:** comprobar con `git status -sb`. Subirlo necesita permiso.
+- `const PARCHE` (`crates/nvswitch/src/bin/nvhost.rs`) sigue en 256: pasarlo a 258 antes de compilar.
+- De la b258 sólo se probó en la PC lo de los módulos chicos. `engine-typed` no se compiló: puede haber errores de compilación.
 
-| | Casino (cuadro de 50) | Aire libre (cuadro de 38) |
-|---|---:|---:|
-| Dibujar el mundo (`world_frame`) | 22,8 | 10,6 |
-| · mandar los dibujos (`render_pass`) | 16,1 | 5,6 |
-| Actualizar la escena (`update_downward`) | 14,4 | 8,2 |
-| Qué se ve (`bs_process`) | 14,0 | 7,4 |
-| Scripts del juego (`frame_scripts`) | 4,1 | 3,2 |
-| Sonido (`bs_audio_manager_update`) | 4,4 | – |
+## Próximo paso, en orden
 
-- Los renglones se solapan. El perfil propio es plano: ninguna función pasa del 2 %.
-- **Al aire libre, `script_run` marca 9 ms, pero casi 6 son el teletransporte (`coc`) de la propia ruta.** No es un costo del juego.
-- **Combate:** ver PROBLEMAS.md, punto 1.
-- **Interiores pesados** (Big Horn Saloon): ahí también manda la GPU, y el retraso del mando pasa de 65 a 150 ms.
+1. **Terminar la b256** (25/12, 02:12, series en marcha): `NVSW_BARRERA_LIGERA=1`, después `NVSW_COMPRESION=1` y el perfil de guardar. Los resultados quedan en `~/fnv/medidas/claude-b256-*`.
+   No lanzar otra cosa mientras corran.
+2. **Leer el perfil de guardar**: repartir el segundo que tarda entre recorrer los objetos, escribir el archivo y renombrar las copias.
+3. **Medir la b257** entera, y además con `NV_PAR_RENDER=0`, con `NVSW_ADELANTO=0` y con las dos, contra la b256.
+4. **Pedir permiso** y compilar la b258 en el CI. **Regla del usuario: una build nueva sólo cuando la anterior está probada entera y revisada.**
+5. Medir la b258 con la lista de abajo.
+6. **PGO sólo después de que una build pase todas las pruebas.** Mostrar antes el cambio del CI y esperar respuesta.
+
+Mientras la consola mide, se puede leer código y escribir para la b258. No para agregarle cosas grandes: cuanto más junte, más cuesta saber qué rompió algo.
+
+## Qué trae la b258 y cómo comprobarlo
+
+| Cambio | Interruptor | Qué mirar |
+|---|---|---|
+| Física en dos hilos | `NVSW_FISICA_HILOS=1` (apagado) | Que cargue y no se cierre; pelea grande |
+| Búsqueda de triángulos guardada entre pasos | `NVSW_CAJA_TERRENO=1` (apagado) | Que nada atraviese el piso |
+| Contador de física | `NVSW_FISICA_CUENTA=1` (apagado) | `contarlo tomó N us`; sólo mide |
+| Mapa vacío, sin revisar casilla por casilla | `NVSW_MAPA_VACIO=0` lo apaga | FPS quieto al aire libre |
+| Inversa de la raíz del esqueleto guardada | `NVSW_INVERSA=0` lo apaga | Personajes bien dibujados |
+| Autoguardado que pide la pausa antes | `NVSW_GUARDAR_PAUSA=0` lo apaga | `save: the paths paused N frames ahead`; que los personajes caminen después de guardar |
+| La espera de los guardados cede el procesador | — | `save: waited N ms` |
+| Cambio de arma: contadores y huesos | — | Dos cuadros de ~117 ms por cambio en la b256; mejor caso calculado, ~80 |
+| Guiones, sonido, matrices y árbol de choques sin copias de más | — | Que guiones y sonido funcionen |
+| Dos arreglos de Phase: rayos contra el terreno al borde de una celda y pedidos de memoria enormes | — | Que los rayos no cuesten FPS |
+| Avisos propios fuera del hilo principal | — | Ningún tirón en cuadros múltiplos de 600 |
 
 ## Reglas que no se rompen
 
-- Este repositorio es público: nada de datos del juego, partidas, direcciones, nombres ni shaders derivados de los de Bethesda.
-- No compilar `engine-typed` ni lo que depende de él en una PC de 8 GB: va al CI (`switch-build.yml`, `jobs=1`).
-- Sin overclock. Nunca `iTexMipMapSkip=1`. No pisar partidas: cargarlas y mandar los guardados a otra carpeta (`NV_SAVE_OUT`).
-- La consola la presta el usuario: pedirla antes de usarla. Subir un NRO sólo con el juego cerrado y comprobar el SHA-256.
-- Si la función ya tiene versión nativa (`Typed from <dirección>` en `engine-typed`), el cambio va ahí y no en `engine-*/src/units/`.
-- Decir qué está medido y qué no. Una pasada alcanza si el efecto es grande; repetir sólo si la diferencia es chica.
-- Mandar los cambios en una rama propia, no sobre esta.
+**Público y privado**
+- El repositorio es **público**: nada de datos del juego, partidas, direcciones, nombres, IP ni shaders compilados o derivados de los de Bethesda.
+- Nada a GitHub sin permiso del usuario. No integrar PR abiertos o en borrador sin que lo decida. Commits con la dirección `noreply`.
+- Código GPL o sin licencia de otros ports: leerlo, no copiarlo. `fnv_decomp`, `f3_decomp` y `f4_decomp` son CC0.
+
+**PC**
+- **No compilar `engine-typed` ni lo que depende de él** (`nvswitch`, `host`, `engine`): la PC tiene 7 GB y se corta la sesión. Va al CI, `switch-build.yml` con `jobs=1` y `uam=renut`, 50 a 120 minutos.
+- Sí se pueden probar los paquetes chicos (`engine-core`, `d3d9-wgpu`, `wgpu-dk`, `nvse`), con un tope de 3 GB de memoria. En `engine-core` fallan dos pruebas viejas conocidas (`families_past_31_…` y `families_after_a_setup_…`).
+- No borrar nada que no hayas creado sin mirarlo y preguntar. No usar `git stash` a secas: hay otros worktrees.
+
+**Consola**
+- La presta el usuario: pedirla. Sólo con el juego cerrado y en HOME; una medición por vez; no consultarla mientras corre otra o el usuario juega.
+- **No tocar sus partidas** (sólo leer) ni sus ajustes: `FalloutPrefs-switch.ini`, sys-clk, SaltyNX y `fnv.toml`. Al terminar, reponer su `entorno.txt` y comprobar que la partida 17 siga idéntica.
+- Después de subir un NRO, bajarlo y comparar el SHA-256. No borrar archivos de la SD: sugerirlos.
+- Sin overclock. Nunca `iTexMipMapSkip=1`. Pocas escrituras en la SD.
+
+**Código**
+- Si la función tiene versión nativa (`Typed from <dirección>` en `engine-typed`), el cambio va ahí y no en `engine-*/src/units/`.
+- **No quitar `NV_SCRIPTS_AFTER_AI_TASKS`:** sin esa espera, los guiones y la física escriben a la vez los mismos datos.
+- Cada cambio arriesgado, con su interruptor. Decir qué está medido y qué no.
+
+## Medir
+
+Los guiones están fuera del repositorio, en `~/fnv/medidas/guiones-claude/`. Cada serie comprueba que la consola esté libre, repone la configuración y verifica la partida.
+
+| Para | Guion |
+|---|---|
+| Revisar una build bajada del CI | `revisar-build.sh bNNN` |
+| Subirla a la ruta B | `instalar-prueba.sh bNNN`; volver a la b253: `instalar-b253.sh` |
+| Prueba general | `serie-prueba-1.sh`, `serie-prueba-2.sh` |
+| Comparar con y sin una variable, en orden ABBA | `serie-variante.sh bNNN nombre ruta.txt "VAR=valor"` |
+| Perfiles | `serie-perfil-pelea.sh`, `serie-perfil-armas.sh`, `serie-perfil-guardar.sh` |
+| Leer un perfil | `perfil_hilo.py`, `quien_paga.py`, `hijos.py` |
+| Leer un cierre | `rastro.py` con `NVSW_FAULT_LOG` |
+
+- Rutas: `ruta-celdas.txt` (aire libre), `ruta-combate.txt`, `ruta-interiores.txt`, `ruta-armas-quieto.txt`, `ruta-cruce-normal.txt`.
+- **Las peleas no se repiten iguales:** diferencias chicas ahí no prueban nada. Los tirones no se miden con el perfilador puesto.
+- `PÁNICO … nvhost.rs:1766` al principio de cada registro es la prueba de arranque, no un error. El aviso de que las partidas no se guardan sale sólo en las rutas, a propósito.
+- Los NRO y ELF están en `~/fnv/nro/bNNN/`; los viejos, en la SD externa. Con la configuración regional en español, usar `LC_ALL=C` para `awk` y `sort`.
+
+## Referencias
+
+- `~/fnv/repos/fnv_decomp`: nombres originales por dirección (`// @fnv 0x…`). **Buscar ahí qué es cada `fn_00XXXXXX`.** Leerlo con `git show origin/HEAD:ruta`, que es más nuevo que la copia.
+- `~/fnv/repos/referencias/decomp-1225/f4_decomp`: Fallout 4 de PC, el mismo motor más nuevo. Buscar por nombre `Clase::función`. Lo hallado está en el plan.
+- Phase: revisado hasta `5848a1e17` de `mojave-ci`. Falta decidir sobre `d7a16b1e3` y `fb6410999`.
+
+## Qué espera el usuario
+
+Respuestas en español, cortas y con el resultado primero. Si algo dicho antes estaba mal, corregirlo a la vista. Avisarle cuándo la consola queda libre. Pendiente contarle, al
+terminar las series: qué mejoró, qué no y qué build usar. Falta su opinión sobre el sonido de la b253 y su decisión sobre `NVSW_FISICA_PASOS=2`.
+
+## Perfiles guardados
+
+`perfiles/` tiene el hilo principal en ms por cuadro: casino y aire libre (b241) y pelea (b250). Los renglones inclusivos se solapan: no se suman. **En la de aire libre, `script_run`
+marca 9 ms, pero casi 6 son el teletransporte de la propia ruta.** Los de la b253 y la b256 están resumidos en PROBLEMAS.md.

@@ -5,9 +5,10 @@
 Al iniciar una sesión, consultá el plan para ubicar la próxima build y
 los criterios de prueba. Revisá el relevo más reciente antes de trabajar.
 
-**Estado · Claude · 24/12/2026.** Rama `local/switch-phase-b222`. **Sesión nueva: empezar por [relevo/README.md](relevo/README.md).** En la
-consola está la b248 (ruta B), sin resultados. Decisiones de Lauty: misma calidad que en PC, pruebas cortas que incluyan combate, y PGO sólo
-después de que una versión pase todas las pruebas.
+**Estado · 25/12/2026. Sesión nueva: empezar por [relevo/README.md](relevo/README.md)**, que tiene las builds, el próximo paso y las reglas vigentes, y manda si algo de acá
+se contradice. Rama `local/switch-phase-b222`. b256 en pruebas, b257 compilada sin medir, b258 escrita sin compilar para la consola.
+
+Lo que sigue hasta «Reglas» es historia.
 
 **b208 · Claude · 22/12/2026.** Rama `local/switch-phase-b208`, sobre b207.
 Quita la prueba de turnos por llamada directa y dos asignaciones por cuadro.
@@ -165,9 +166,8 @@ Freebuff (`nv-rs-directo`, bloque 49) son **sólo de lectura**: se copia lo que 
 - **Antes de integrar una actualización de Phase, revisar cómo afecta al port** y qué partes conviene
   actualizar o cambiar para el port (regla de Lauty, 22/12). Recién después, commit y CI. Pasos en
   [upstream-sync.md](upstream-sync.md), «Revisión antes de integrar».
-- **Una compilación por vez**, siempre por `~/fnv/build-un-solo.sh`, con `systemd-inhibit` en las
-  largas y `JOBS=1` (la PC tiene ~7 GB). Antes de compilar, `free -m`: con menos de 2,5 GB
-  disponibles, esperar.
+- **Las builds se hacen en el CI** (`switch-build.yml`, `jobs=1`, `uam=renut`), no en la PC: tiene ~7 GB y compilar
+  `engine-typed` corta la sesión. En la PC, sólo paquetes chicos, de a uno.
 - **Subir un NRO sólo con el juego cerrado** (`applicationStatus` con `running=0`) y verificar el
   SHA-256 bajando el archivo de la SD.
 - No correr escenas automáticas si el usuario juega o si otra persona usa la consola.
@@ -196,7 +196,7 @@ Freebuff (`nv-rs-directo`, bloque 49) son **sólo de lectura**: se copia lo que 
 - Leer el último bloque y [las reglas](reglas.md). La base de cada integración figura
   en [upstream-sync.md](upstream-sync.md). No confundir la versión instalada con la experimental.
 - Compilar el NRO y el ELF en `.github/workflows/switch-build.yml` desde `switch-b174`
-  con el SHA de código en `ref` y tres trabajos. La rama del workflow conserva la caché
+  con el SHA de código en `ref` y `jobs=1`. La rama del workflow conserva la caché
   de devkitPro. El CI de pruebas del workspace es independiente.
 - Si el runner pierde conexión, mirar las anotaciones de GitHub antes de atribuir
   una causa. Desde el 17/12 se compila engine-typed primero, con 128 unidades en

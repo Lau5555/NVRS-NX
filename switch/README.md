@@ -12,33 +12,19 @@ shows the main menu, loads saves and plays: Goodsprings, the Pip-Boy, V.A.T.S. �
 
 ## Status
 
-[Codex change log, b175–b198 (Spanish)](CAMBIOS-CODEX.md) · [Render plan (Spanish)](PLAN-HILO-PRINCIPAL.md)
+**2026-12-25.** Continuing the work? Start with the [handoff (Spanish)](relevo/README.md) and the [open problems with measurements (Spanish)](relevo/PROBLEMAS.md).
 
-Experimental b198 adds an opt-in path for small native shader constant
-uploads. `NVSW_CONST_SPAN` in `entorno.txt` accepts `off` (default), `check`
-(compare against reference reads), and `on`. It is independent of the
-`[Display]` INI setting `bMTRendering`. See the
-[validation plan](PLAN-HILO-PRINCIPAL.md#variables-de-render-y-referencia-fnv_decomp)
-before enabling it. b195 preserves individual quick menu settings. b196 adds
-optional [Status Monitor and ReverseNX-RT support](RENUT-Y-OVERLAYS.md).
-Enable **Switch / bSaltyNX** in the nv-rs tab and restart to use it.
-Hardware verification is pending.
+| Scene, stock clocks | b253 | b256 |
+|---|---:|---:|
+| Outdoor cells, north / west | 25.5 / 22.7 FPS | 28.5 / 23.5 FPS |
+| Test interior | 38.5 | 38.7 |
+| Small fight, shooting | 8.0 | 9.6 |
+| Fight with 16 enemies, shooting / turning | 4.4 / 4.8 | 5.3 / 6.8 |
 
-As of 2026-12-21, b176 remains the stable reference. The experimental
-branch `local/switch-phase-b197` integrates all 184 commits since b194
-through phaseone main `bf261ed7d`, including [PR #105](https://github.com/phase-1ne/nv-rs/pull/105).
-The port keeps its register-based transforms and deferred sun query.
-Hardware comparison is pending. The earlier b193/b194 comparison stopped
-during warm-up when the virtual controller could not return to HOME.
-The separate render PRs #74–#100 remain outside this build. b192's compact-culling
-diagnostic remains off by default. b193 had integrated NiStream from
-[PR #43](https://github.com/phase-1ne/nv-rs/pull/43).
-The [b176 source](https://github.com/Lau5555/NVRS-NX/tree/b176-native)
-is the tested baseline. The [public preview](https://github.com/Lau5555/NVRS-NX/releases/tag/switch-b170)
-is still b170. The b189/b190 comparison measured 11.75–11.80 FPS
-in the fixed scene without sun shadows.
-The b188 direction lookup experiment showed no clear gain. The table
-below summarizes historical b176 measurements.
+b256 is still being tested. b257 is built but not measured; b258 is written but not built for the console. The [public preview](https://github.com/Lau5555/NVRS-NX/releases/tag/switch-b170)
+is still b170. Large fights are limited by physics, the outdoors by the main thread.
+
+### Historical status (b176, 2026-12-19)
 
 | | |
 |---|---|
@@ -52,7 +38,7 @@ below summarizes historical b176 measurements.
 The renderer is nv-rs's `d3d9-wgpu` over **`crates/wgpu-dk`**, a custom wgpu backend written directly on
 deko3d (no wgpu-core, no wgpu-hal), with nv-rs's native draw packets (`NV_NATIVE_DRAW=1`).
 
-**The bottleneck is the game's main thread, not the GPU.** With a null renderer the game logic alone runs at
+**The bottleneck was the game's main thread, not the GPU.** With a null renderer the game logic alone runs at
 ~11.4 FPS in the fixed scene. The main thread is busy ~96 % of the time and its profile is flat (no function
 above 1.2 %); most of it is preparing each draw (~63 µs a draw). Things measured that did *not* help:
 nv-rs's draw thread (the overlapped mode works since block 66 but has light flicker and no gain yet),
@@ -60,7 +46,7 @@ nv-rs's draw thread (the overlapped mode works since block 66 but has light flic
 PGO, LTO, more frames in flight. Everything is in the log (`AGENTS.md`, Spanish), block by block; the plans are
 `PLAN-HILO-PRINCIPAL.md` and `PLAN-CPU.md`.
 
-## Help wanted
+## Help wanted (as of b176; for the current list see [PROBLEMAS.md](relevo/PROBLEMAS.md))
 
 1. **Render one frame behind** (game logic of frame N+1 while frame N draws). nv-rs's draw thread with the
    late join (`NV_DRAW_THREAD=1`, blocks 63–67) overlaps already, but the helper takes ~75 ms a frame and a

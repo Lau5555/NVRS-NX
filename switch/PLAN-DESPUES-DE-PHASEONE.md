@@ -1,5 +1,7 @@
 # Plan: después de que phaseone termine el port a Rust (16/12)
 
+> **Documento histórico.** El estado vigente está en [relevo/README.md](relevo/README.md).
+
 Supuesto: el fork de phaseone (`phaseone`, `phase-1ne/nv-rs`) termina de pasar **todas** las funciones del juego
 a Rust (sin emulación). Este documento dice qué hacer a partir de ahí. Meta sin cambios: **30 FPS estables sin
 OC** (ver `PLAN-HILO-PRINCIPAL.md`). Las cifras de ms son estimaciones a partir del perfil del 62

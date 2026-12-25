@@ -58,3 +58,8 @@ Requiere SaltyNX compatible (la guía indica 0.7.0 o posterior) y el overlay que
    reentrada, señal sin contador interno, cambio de modo y falta de servicio.
    Comparar con perf.txt en la misma ventana. No mezclar con ABBA b193/b194.
    Verificar en hardware si el forwarder dispone de una sesión libre.
+
+## Otras referencias (25/12)
+
+`fnv_decomp`, `f3_decomp` y `f4_decomp` (CC0): para qué sirve cada una, en [relevo/README.md](relevo/README.md#referencias). Lo hallado en Fallout 4 está en
+[PLAN-HILO-PRINCIPAL.md](PLAN-HILO-PRINCIPAL.md); buscar «Qué hace Fallout 4».

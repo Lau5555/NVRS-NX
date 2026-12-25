@@ -1,5 +1,7 @@
 # Freebuff · mediciones de NVRS-NX en Switch
 
+> **Documento histórico.** El estado vigente está en [relevo/README.md](relevo/README.md).
+
 Tu tarea es medir las builds indicadas por Lauty y dejar resultados para Codex.
 Usá el ejecutable local de esta PC. Codex se encarga del código, Git, CI y
 las decisiones de rendimiento. No edites el repositorio ni los guiones.

@@ -1,5 +1,7 @@
 # Inventario del rebase sobre phaseone main (16/12)
 
+> **Documento histórico.** El estado vigente está en [relevo/README.md](relevo/README.md).
+
 Para las modificaciones posteriores al rebase, ver [cambios de Codex b175–b198](CAMBIOS-CODEX.md).
 
 ## Actualización del 21/12

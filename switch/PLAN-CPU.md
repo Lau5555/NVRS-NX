@@ -1,5 +1,7 @@
 # Plan: reescribir funciones para bajar el CPU del hilo principal (nv-rs switch B)
 
+> **Documento histórico.** El estado vigente está en [relevo/README.md](relevo/README.md).
+
 14/12/2026, sobre la 0.29 (nv-rs `8da4958c`). Datos: escena fija a 1280x720, **9,7 FPS / 103–106 ms
 por frame, todo lógica** (el render ocupa ~8 ms), y el perfil del host de 90 s en el mundo
 (`NVSW_PERFIL_HOST=1`, hilo 5, cortes B − A sin recorte; ELF `~/fnv/nro/nvhost-b29.elf`).

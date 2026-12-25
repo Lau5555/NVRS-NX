@@ -54,7 +54,9 @@ un tercio menos por cuadro. Apagado; lo decide el usuario.
    pueden saltar del todo: `FOCollisionListener` (`00623cb0`) usa esos contactos para sonidos y daño a objetos destruibles. Falta el conteo.
 2. **Con todos muertos la pelea sigue costando** 62 a 172 ms, sin relación con los dibujos. Hipótesis: cadáveres que no se duermen.
 3. Prueba por triángulo (`00da4aa0`): qué se recalcula igual para todos los triángulos del mismo cuerpo.
-4. Contactos (`solver::iterations` 6,3; armado de filas 2,8): recargas y guardados de más, sin cambiar el orden de redondeo x87.
+4. **¿Se pueden guardar las escrituras a la física y aplicarlas después?** Fallout 4 lo hace (`hknpBSWorld::DeferPhysicsCommands`) y por eso cada personaje es un trabajo que toma cualquier hilo. Es la pieza que
+   falta para repartir personajes sin que se pisen con los guiones y Havok. Cambio grande: primero, la lista de quién escribe en Havok fuera de su paso.
+5. Contactos (`solver::iterations` 6,3; armado de filas 2,8): recargas y guardados de más, sin cambiar el orden de redondeo x87.
 
 La revisión de phase-1ne (25/12) señaló el árbol MOPP, los triángulos y los contactos. Calcula 5 a 15 % menos de física sumando todo lo seguro, sin medir en la Switch.
 
@@ -71,6 +73,8 @@ Quieto al aire libre (perfil de la b253, 56 ms por cuadro) espera cerca del 2 %.
 
 - **Escrito para la b258:** el mapa de modelos por cargar ya no se revisa casilla por casilla estando vacío (`NVSW_MAPA_VACIO=0` lo apaga; pesaba 3,0), la ficha de xNVSE se busca dos
   veces por línea de script en vez de cinco (1,55 en total) y las muestras de cada disparo se copian sin llenar antes el bloque de ceros (1,56 en pelea).
+- **También para la b258:** la inversa de la raíz del esqueleto se guarda entre las mallas de un personaje (`NVSW_INVERSA=0` lo apaga) y cada llamada envuelta de los guiones se anota en una lista corta
+  (tope de ganancia: 0,66 % quieto y 0,31 en pelea).
 - **Candidatos:** la cola de partículas recorre todas las mallas del nodo (`005526f0`); `skin_bound` (3,4) de a cuatro números.
 - **El overclock casi no ayudó** (b253: 65 % más de CPU, cerca de 13 % menos de cuadro; no es un ABBA). Candidatos: esperas entre hilos y fallos de caché. La b257 prueba lo segundo.
 - `NV_PAR_RENDER=1` bajaba a 2–3 FPS por avisos escritos a la SD en cada reparto. Arreglado y encendido en la b257, sin medir.
@@ -83,9 +87,9 @@ Quieto al aire libre (perfil de la b253, 56 ms por cuadro) espera cerca del 2 %.
 |---|---|---|
 | 2,0 s, una vez | Casi ningún hilo trabajó en ese cuadro | **Sin causa conocida** |
 | 1,0 y 2,0 s con el hilo de dibujo ocupado | En uno, un comando `Packets` de 1,56 s; en otro, 0,79 s creando pipelines | Abierto |
-| 1,1 y 2,3 s al guardar | Dos casos | Abierto, sin investigar |
+| 0,5 a 3,6 s al guardar | Dos partes. **Una espera:** `00850ba0` (`StartSaveGame`) gira hasta que terminan las búsquedas de camino (encaja con el caso de 2,0 s). **El guardado en sí:** cerca de 1 s con los otros hilos quietos | La espera, atacada en la b258, sin compilar. El resto espera el perfil (`serie-perfil-guardar.sh b256`) |
 | 0,2 a 0,8 s al compilar un sombreador | Una vez cada uno: después queda en la SD. Le pasa mucho más a quien empieza con la SD limpia | Abierto |
-| Dos cuadros de ~117 ms al guardar o sacar el arma | `reload_targets` reapunta todas las animaciones del jugador | La b256 bajó poco (eran ~135). Otro recorte en la b258, sin compilar |
+| Dos cuadros de ~117 ms al guardar o sacar el arma | `reload_targets` reapunta todas las animaciones del jugador | La b256 bajó poco (eran ~135). Otro recorte en la b258, sin compilar (mejor caso calculado: ~80) |
 | ~100 ms por aviso propio | `eprintln!` a la SD desde el principal | Arreglado para la b258 |
 | 50 a 60 ms cada 600 cuadros | Dos tareas nuestras de registro | Arreglado para la b258 |
 | 100 a 300 ms al cruzar celdas | La puesta de la rejilla llega a 296; quedan unos 55 de mediana sin nombre | Abierto; la b258 perfila aparte los cuadros largos |
@@ -118,15 +122,16 @@ Quieto al aire libre (perfil de la b253, 56 ms por cuadro) espera cerca del 2 %.
 
 ## Descartado con medidas: no repetir
 
-`HAVOK:fMaxTime=0.0333` (−11 a −23 %) · `bTaskletActorSceneGraphUpdates` y `NV_PAR_BONES` (sin ganancia clara) · `NVSW_SHADERS_JUNTOS=0` (igual) · `NVSW_PRIORIDADES` para el hilo de dibujo (pelea y celdas, igual) · mover trabajo del hilo 32 al 31
+`HAVOK:fMaxTime=0.0333` (−11 a −23 %) · `bTaskletActorSceneGraphUpdates` y `NV_PAR_BONES` (sin ganancia clara) · `NVSW_SHADERS_JUNTOS=0` (igual) · `NVSW_PRIORIDADES` para el hilo de dibujo (pelea y celdas, igual) · partículas en otro hilo (`bUseThreadedParticleSystem`, 22,40 contra 22,40 FPS) · mover trabajo del hilo 32 al 31
 antes del paso (ya está repartido) · bajar gráficos o animar menos seguido a los personajes lejanos (decisión del usuario).
 
 ## Por dónde empezar sin consola
 
-1. La prueba por triángulo y los contactos (punto 1, preguntas 3 y 4), con una comparación contra la traducción original.
+1. La prueba por triángulo y los contactos (punto 1, preguntas 3 y 5), con una comparación contra la traducción original.
 2. Contar en una PC los pares que no mueven nada y los cadáveres despiertos: el código del juego es el mismo. Sirven las cantidades, no los tiempos.
 3. Diseñar, sin escribir código todavía, un cuadro solapado: qué datos comparten el principal y el dibujo (punto 2).
-4. Seguir en el código el camino de un guardado y ver qué escribe el hilo principal (punto 3).
+4. La lista de quién escribe en Havok fuera del paso de física (punto 1, pregunta 4).
+5. Repasar la b258 en busca de errores de compilación: `engine-typed` no se compila en la PC.
 
 **Antes de proponer algo:** buscarlo en `../PLAN-HILO-PRINCIPAL.md`, donde está lo descartado y por qué. **Al entregar:** separar lo medido de lo supuesto, trabajar en
 una rama propia, y no compilar otra build mientras la anterior no esté probada entera. La consola la presta el usuario: pedirla siempre.
