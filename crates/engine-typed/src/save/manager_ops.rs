@@ -41,6 +41,8 @@ const FADE_SETTING: u32 = 0x011c_3e7c;
 const BACKUP_COUNT_SETTING: u32 = 0x011d_e2c8;
 /// Pointer to the I/O manager the save routines pause and resume.
 const IO_MANAGER: u32 = 0x0120_2d98;
+/// `Sleep`, as `BSReadWriteLock` calls it.
+const SLEEP: u32 = 0x00fd_f104;
 /// An object whose first byte `LoadGame` tests (zero makes the load quiet).
 const QUIET_LOAD_SETTING: u32 = 0x011d_e248;
 /// The retry message box's save name (260 bytes), device id and statistics flag.
@@ -926,6 +928,11 @@ pub fn fn_00850ba0(e: &mut Engine, _unused_this: Ptr) {
             0x006e_bc50,
             crate::pathing::path_messages::update_manager(e, crate::word_as(path_manager))
         );
+        // Fallout 4 gives its processor up here (`PathManagerImpl::Pause`); New Vegas turns without a
+        // rest, on one of the three cores the searches it waits for need.
+        if cfg!(target_os = "horizon") {
+            e.call(SLEEP, &args![1u32]);
+        }
     }
     // Main turns here until the path searches under way end (`BGSSaveLoadManager::StartSaveGame`):
     // no new one starts, but a long one holds the whole save. Said, so a slow save tells which part it was.

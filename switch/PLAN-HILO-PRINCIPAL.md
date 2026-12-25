@@ -3523,7 +3523,8 @@ Sólo se probó en el bloque 17, a 11 FPS, junto con otras: no se podía ver. Pr
 - *Cada personaje es un trabajo* (`ProcessLists::UpdateActorAnimScenegraph`, `140f0d1d0`), y se puede porque las escrituras a la física se guardan y se aplican después (`hknpBSWorld::DeferPhysicsCommands`).
   Es la pieza que nos falta: sin ella guiones, personajes y física escriben sobre lo mismo (por eso no se quita la espera de `NV_SCRIPTS_AFTER_AI_TASKS`). **Idea a estudiar**, grande.
 - *Descarte por grupos* (`CullingJob::BatchCull`, `141cd0ce0`): los hilos piden grupos de una lista con un candado cortísimo. Acá se midió repartirlo (`NV_PAR_RENDER`) y se hundía; la corrección está en la b257, sin medir.
-- *Guardar*: también en el hilo principal y de una vez; escribir primero en memoria ya lo hacemos. No trae solución.
+- *Guardar*: también en el hilo principal y de una vez; escribir primero en memoria ya lo hacemos. Pero la espera de las rutas (`PathManagerImpl::Pause`, `1424a7a40`) cede el procesador en cada vuelta (`Sleep(0)`,
+  y `Sleep(1)` después de 10.000); New Vegas gira sin soltarlo. **Escrito para la b258** (`Sleep(1)` en `00850ba0`, sólo en la consola, sin compilar ni medir): vale también para el guardado rápido y el del menú.
 
 **Mover trabajo del hilo 32 al 31: no hay nada que ganar** (25/12, perfil de la b253, pelea grande). Antes del paso de Havok el 32 hace detección (2,2), movimiento (3,8)
 y menores; el 31 trabaja en paralelo unos 9 puntos (animación, combate, magia, actores altos). Los dos llegan ocupados al paso; el 31 queda libre recién cuando Havok
