@@ -2413,6 +2413,13 @@ fn buffer_samples(e: &Engine, at: u32, b: &Buffer) -> super::mixer::Pcm {
 /// Switch (b249): `bytes` zeroed bytes, or none when no such block is free: a sound that isn't heard, where `vec!`
 /// ends the process (b241, a 9.5 MB sound after 24 minutes of play).
 fn zeroed(bytes: u32) -> Option<Vec<u8>> {
+    let mut v = room(bytes)?;
+    v.resize(bytes as usize, 0);
+    Some(v)
+}
+
+/// An empty list with room for `bytes` ([`zeroed`]'s block before it is filled), or none when no such block is free.
+fn room(bytes: u32) -> Option<Vec<u8>> {
     let mut v = Vec::new();
     if v.try_reserve_exact(bytes as usize).is_err() {
         static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -2421,7 +2428,6 @@ fn zeroed(bytes: u32) -> Option<Vec<u8>> {
         }
         return None;
     }
-    v.resize(bytes as usize, 0);
     Some(v)
 }
 
@@ -4442,8 +4448,18 @@ fn close_window(e: &mut Engine, at: u32, window: u32, bytes: u32) {
 
 /// Switch (b249): the `bytes` at `from` in the game's memory, held once for the buffer and its voice.
 fn fresh_samples(e: &Engine, from: u32, bytes: u32) -> Option<std::sync::Arc<Vec<u8>>> {
-    let mut v = zeroed(bytes)?;
-    e.mem.read(from, &mut v);
+    // (b258: a page at a time into the free room. Filling the block with zeros first cost three times the copy: a sound
+    // is copied so for every shot.)
+    let mut v = room(bytes)?;
+    let mut page = [0u8; 4096];
+    let mut done = 0u32;
+    while done < bytes {
+        let n = (bytes - done).min(page.len() as u32);
+        let part = &mut page[..n as usize];
+        e.mem.read(from.wrapping_add(done), part);
+        v.extend_from_slice(part);
+        done += n;
+    }
     Some(std::sync::Arc::new(v))
 }
 

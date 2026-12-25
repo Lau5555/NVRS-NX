@@ -3317,7 +3317,7 @@ Dos pasadas de cada build, partida 17, reloj de fábrica. Memoria libre mínima 
 ## Cambio de arma (24/12)
 
 - Perfil de la b253 (40 cambios contra quieto): `reload_targets` cuesta unos 100 ms por cambio, mitad al guardar y mitad al sacar.
-- Arreglo escrito en `574d608af` (`controller_sequence.rs`). Sin compilar para la consola ni medir.
+- Arreglo en `574d608af` (`controller_sequence.rs`), incluido en la b256. Falta medir: `serie-perfil-armas.sh b256`.
 
 ## Pelea con la b253: referencia, perfil y un cierre (24/12)
 
@@ -3494,3 +3494,8 @@ En ese caso el hilo principal casi no espera (~2 %): cada ahorro ahí llega al c
 **Guiones: el envoltorio de xNVSE por línea (b258).** `evaluate_line` pedía cinco veces la ficha del hilo (hilo actual, candado de `ext::<Nvse>`, dos diccionarios) por cada
 línea de guion; ahora dos. `run` e `init_action_list` bajan de tres a una antes de la llamada. `contexts` + `lines` pesan 1,55 % del hilo principal quieto afuera (perfil de la
 b253): se espera recuperar alrededor de la mitad. Sin interruptor: mismo comportamiento, 691 pruebas de `nvse` bien. Queda `site_handlers` (1,2 % con lo que llama adentro).
+
+**Sonido: cada disparo copiaba sus muestras dos veces (b258).** `fresh_samples` pedía el bloque, lo llenaba de ceros y después copiaba encima: 1,56 % del hilo principal en la
+pelea (perfil de la b253), 1,19 en el pedido y los ceros y 0,37 en la copia. Ahora copia directo de a 4 KB; si no hay memoria el sonido se pierde como antes. La copia pasará a pagar
+parte de lo que pagaban los ceros (traer la memoria), así que se espera recuperar entre 0,4 y 0,9. 73 pruebas de `dsound` bien. Sin interruptor.
+Los impactos de bala (2,96 en la misma pelea) son trabajo del juego repartido entre manchas, casquillos y heridas: nada que sobre a la vista.
