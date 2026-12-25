@@ -52,6 +52,29 @@ const FRAME_SIZE: u32 = 0x440;
 /// The text capacity of the path, location and play-time buffers.
 const TEXT_SIZE: u32 = 0x104;
 
+/// `NV_SAVE_PICTURE_LATER`: the picture [`bgssaveloadheader_save_header`] asked for, written over its
+/// place in `file` once the save's body is there. Nothing when none waits. Leaves the file's position
+/// after the picture: the caller seeks next.
+pub fn write_picture_later(e: &mut Engine, file: Ptr) {
+    let Some(picture) = engine_core::save_picture::take(e) else {
+        return;
+    };
+    let size = picture.bytes.len() as u32;
+    let block = e.mem.alloc(size.max(1));
+    e.mem.write(block, &picture.bytes);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0084_6440,
+        crate::save::save_file::seek_set(e, file, picture.offset)
+    );
+    typed_call!(
+        crate::save::FAMILY,
+        0x0084_6330,
+        crate::save::save_file::file_write(e, file, block, size)
+    );
+    e.mem.free(block);
+}
+
 // Typed from 0084d4b0
 /// `BGSSaveLoadHeader::SaveHeader` (Xbox PDB): writes the header of `file`.
 pub fn bgssaveloadheader_save_header(e: &mut Engine, file: Ptr) {
@@ -205,18 +228,25 @@ pub fn bgssaveloadheader_save_header(e: &mut Engine, file: Ptr) {
         }
 
         let mut pixel_data = 0u32;
+        let mut picture_later = false;
         if typed_call!(
             crate::extra_data::FAMILY,
             0x0042_4940,
             crate::extra_data::classes::byte_at_c(e, crate::word_as(manager))
         ) == 0
         {
+            // Switch (b258), `NV_SAVE_PICTURE_LATER`: main read the picture back here, a quarter of a
+            // save's time spent waiting for the render thread. Not when it also goes to a file of its own.
+            if e.mem.u8(path) == 0 {
+                engine_core::save_picture::begin();
+            }
             pixel_data = e
                 .call(
                     TAKE_SCREENSHOT,
                     &args![base + FRAME_WIDTH, base + FRAME_HEIGHT, path],
                 )
                 .u32();
+            picture_later = engine_core::save_picture::end();
         } else {
             let numerator = typed_call!(
                 crate::cell_refs::FAMILY,
@@ -347,6 +377,14 @@ pub fn bgssaveloadheader_save_header(e: &mut Engine, file: Ptr) {
                 0x0064_dac0,
                 crate::facegen::image::pixel_bytes(e, crate::word_as(pixel_data), 0u32, 0u32)
             );
+            if picture_later {
+                let offset = typed_call!(
+                    crate::save::FAMILY,
+                    0x0084_6400,
+                    crate::save::save_file::get_file_position(e, crate::word_as(file))
+                );
+                engine_core::save_picture::at(offset, e.mem.bytes(pixels, byte_count));
+            }
             typed_call!(
                 crate::save::FAMILY,
                 0x0084_6330,

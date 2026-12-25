@@ -3511,7 +3511,13 @@ Sólo se probó en el bloque 17, a 11 FPS, junto con otras: no se podía ver. Pr
   **Escrito para la b258, sin compilar** (`early_pause` en `save/manager_ops.rs`, `NVSW_GUARDAR_PAUSA=0` lo apaga): sólo los guardados en cola (puertas, esperas, guiones). Espera como mucho 90 cuadros
   y después guarda como antes. El guardado rápido y el del menú siguen iguales. Simulado (300 partidas al azar, tiempos inventados): espera por guardado de 54 a 5 cuadros, ninguna pausa queda puesta, y el
   `NavMeshObstacleManager` deja de quedar trabado cuando un guardado le levanta la pausa (pasa con la lógica original). Mirar en la b258: `save: the paths paused N frames ahead` y que los personajes caminen después.
-- *El guardado en sí*, cerca de 1 s con los otros hilos quietos: falta el perfil (`serie-perfil-guardar.sh b256`, 14 guardados seguidos).
+- *El guardado en sí* (perfil de la b256, 25/12, 14 guardados al aire libre): cuadros de 432 a 695 ms, mediana ~460, contra ~44 de uno normal. Coincide con la mayoría de los de las partidas reales (420 a 690).
+  Reparto aproximado de los ~415 ms de más: recorrer y anotar los objetos **55 %** (los personajes, casi 40), **la foto de la partida 29 %** (el principal espera al hilo de dibujo para leerla), la espera de las rutas 7 %, lo demás 9.
+  Escribir el archivo pesa poco (~5 %). La copia a la SD no entra en la prueba, pero va en un hilo aparte.
+- **La foto, para la b258:** `NV_SAVE_PICTURE_LATER=1` ya existía (escribe el cuerpo mientras el dibujo trabaja y pone la foto al final), pero sólo en `TESSaveLoadGame`, que New Vegas no usa para guardar.
+  Conectada a `BGSSaveLoadHeader::SaveHeader`. **Apagada, sin compilar para la consola ni medir.** Tope: ~100 ms por guardado. Antes de encenderla: que la partida cargue, que la foto se vea y que el resto del archivo
+  sea igual que sin ella.
+- Quedan sin explicar del todo los guardados de más de 1 s: la espera de las rutas (arriba) y los que coinciden con una carga de zona.
 
 **Referencias:** `momusdigital/fnv_decomp`, `f3_decomp` y `f4_decomp` (CC0) traen los nombres originales por dirección (`// @fnv 0x...`): buscar ahí qué es cada `fn_00XXXXXX` antes de dar una función por vista.
 `f4_decomp` (Fallout 4 de PC, `a401d70`) trae unos 6.200 nombres `Clase::función` en los comentarios; buscar por nombre, no por archivo. El port a PS Vita quedó abandonado.

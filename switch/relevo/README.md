@@ -32,8 +32,8 @@ de la versión de PC** (perfil `medium.ini`). No se ganan cuadros bajando gráfi
 ## Próximo paso, en orden
 
 1. **Terminar la b256.** Hechas el 25/12: `NVSW_BARRERA_LIGERA=1` no cambia nada; `NVSW_COMPRESION=1` da +1,7 y +2,4 % en celdas, y **falta comparar la imagen y medirla en interiores** antes de
-   encenderla. Sigue el perfil de guardar. Los resultados quedan en `~/fnv/medidas/claude-b256-*`. No lanzar otra cosa mientras corra una serie.
-2. **Leer el perfil de guardar**: repartir el segundo que tarda entre recorrer los objetos, escribir el archivo y renombrar las copias.
+   encenderla. Las dos cosas están en cola el 25/12. Los resultados quedan en `~/fnv/medidas/claude-b256-*`. No lanzar otra cosa mientras corra una serie.
+2. El perfil de guardar ya está leído (en el plan y en PROBLEMAS.md).
 3. **Medir la b257** entera, y además con `NV_PAR_RENDER=0`, con `NVSW_ADELANTO=0` y con las dos, contra la b256.
 4. **Pedir permiso** y compilar la b258 en el CI. **Regla del usuario: una build nueva sólo cuando la anterior está probada entera y revisada.**
 5. Medir la b258 con la lista de abajo.
@@ -52,6 +52,7 @@ Mientras la consola mide, se puede leer código y escribir para la b258. No para
 | Inversa de la raíz del esqueleto guardada | `NVSW_INVERSA=0` lo apaga | Personajes bien dibujados |
 | Autoguardado que pide la pausa antes | `NVSW_GUARDAR_PAUSA=0` lo apaga | `save: the paths paused N frames ahead`; que los personajes caminen después de guardar |
 | La espera de los guardados cede el procesador | — | `save: waited N ms` |
+| La foto de la partida se lee al final del guardado | `NV_SAVE_PICTURE_LATER=1` (apagado) | Con una partida de prueba: que cargue, que la foto se vea y que el resto del archivo no cambie |
 | Cambio de arma: contadores y huesos | — | Dos cuadros de ~117 ms por cambio en la b256; mejor caso calculado, ~80 |
 | Guiones, sonido, matrices y árbol de choques sin copias de más | — | Que guiones y sonido funcionen |
 | Dos arreglos de Phase: rayos contra el terreno al borde de una celda y pedidos de memoria enormes | — | Que los rayos no cuesten FPS |

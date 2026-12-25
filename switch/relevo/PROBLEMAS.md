@@ -87,7 +87,7 @@ Quieto al aire libre (perfil de la b253, 56 ms por cuadro) espera cerca del 2 %.
 |---|---|---|
 | 2,0 s, una vez | Casi ningún hilo trabajó en ese cuadro | **Sin causa conocida** |
 | 1,0 y 2,0 s con el hilo de dibujo ocupado | En uno, un comando `Packets` de 1,56 s; en otro, 0,79 s creando pipelines | Abierto |
-| 0,5 a 3,6 s al guardar | Dos partes. **Una espera:** `00850ba0` (`StartSaveGame`) gira hasta que terminan las búsquedas de camino (encaja con el caso de 2,0 s). **El guardado en sí:** cerca de 1 s con los otros hilos quietos | La espera, atacada en la b258, sin compilar. El resto espera el perfil (`serie-perfil-guardar.sh b256`) |
+| 0,5 a 3,6 s al guardar | Dos partes. **Una espera:** `00850ba0` (`StartSaveGame`) gira hasta que terminan las búsquedas de camino (encaja con el caso de 2,0 s). **El guardado en sí:** ~415 ms de más, medido en la b256: 55 % recorrer los objetos, 29 % esperar la foto de la partida, 7 % las rutas | La espera y la foto, atacadas en la b258, sin compilar. Falta abaratar el recorrido (`save_game` de los personajes, `write_at`) |
 | 0,2 a 0,8 s al compilar un sombreador | Una vez cada uno: después queda en la SD. Le pasa mucho más a quien empieza con la SD limpia | Abierto |
 | Dos cuadros de ~117 ms al guardar o sacar el arma | `reload_targets` reapunta todas las animaciones del jugador | La b256 bajó poco (eran ~135). Otro recorte en la b258, sin compilar (mejor caso calculado: ~80) |
 | ~100 ms por aviso propio | `eprintln!` a la SD desde el principal | Arreglado para la b258 |

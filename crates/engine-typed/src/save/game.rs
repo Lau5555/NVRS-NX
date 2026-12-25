@@ -1022,6 +1022,7 @@ pub fn bgssaveloadgame_save_game(e: &mut Engine, this: Ptr, file: Ptr) {
             crate::word_as(file)
         )
     );
+    super::header::write_picture_later(e, file);
     typed_call!(
         crate::save::FAMILY,
         0x0084_6440,
