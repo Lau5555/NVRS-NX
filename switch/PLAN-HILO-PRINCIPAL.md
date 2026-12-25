@@ -3405,3 +3405,19 @@ Dos pasadas de cada build, partida 17, reloj de fábrica. Memoria libre mínima 
 - Al aire libre el dibujo (unos 20 ms) y la cola (unos 10) terminan antes que el principal: subir la GPU ahí no puede ayudar.
 - Lectura: el cuadro del principal no escala con el reloj de la CPU. Candidatos: esperas entre hilos y accesos a memoria que fallan la caché. La memoria contigua de la b257 prueba lo segundo sin overclock.
 - La espera de 38 % en la pelea es toda `NV_SCRIPTS_AFTER_AI_TASKS` (`esperas.py`). Sigue la decisión anterior: no se quita. Se acorta haciendo más rápida la física (`NVSW_FISICA_HILOS=1`, en prueba).
+
+## El camino crítico de la pelea grande (perfil de la b253, 25/12)
+
+En % del cuadro, por sitio de llamada dentro de `0086e650` (`hijos.py`):
+
+| Tramo | % | Qué corre |
+|---|---:|---|
+| Antes de lanzar las tareas de IA | ~14 | jugador 5,0; fin de cargas 5,7 (3,2 eran los `eprintln!` de `[carga251]`, ya arreglado); resto |
+| Tareas de IA en el hilo 32 | 64,6 | paso de Havok 55,5; movimiento 3,8; detección 2,1 |
+| Mientras tanto, en el principal | 64,7 | dibujo del mundo 14,5; sonido 10,3; **espera 38,4**; otros |
+| Después | ~21 | scripts 3,7; `main_update_non_render_safe_ai_tasks` 17,0 (huesos 7,3; proyectiles 3,5; nodos, cadáveres y colas) |
+
+- Los dos 64,6 coinciden: **ahorrar dibujo del mundo o sonido en el principal no acorta este cuadro**, sólo alarga la espera. Cuenta la física y los dos tramos en serie. Vale para peleas grandes; fuera de ellas manda el principal.
+- Cuenta de lo que se puede ganar, si lo demás no cambia: un paso de Havok 40 % más corto quita 22 puntos, +28 % de FPS; sin los avisos, +3 %; los huesos en dos hilos, cerca de +4 %.
+- El hilo 31 espera el 93 % del tiempo: hay un núcleo para `NVSW_FISICA_HILOS=1`.
+- No seguir por ahora con el sonido para la pelea (candado de voces 2,2 %, bloques nuevos 1,6 %): está en el tramo que no cuenta.
