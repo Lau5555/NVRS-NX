@@ -271,11 +271,11 @@ fn play_pace(queued: u32, pending: u32) -> u32 {
         pile.2 = pile.2.max(queued);
         pile.3 = pile.3.max(pending);
     } else if let Some((since, frames, most, reads)) = last.1.take() {
-        eprintln!(
+        engine_core::avisos::dejar(format!(
             "[carga251] {reads} cargas en curso y {most} por terminar, listas en {} ms y {frames} cuadros (ritmo {})",
             (now - since).as_millis(),
             u32::from(on)
-        );
+        ));
     }
     let pace = if on { pace_for(us) } else { 1 };
     PLAY_PACE.store(pace, Relaxed);
@@ -332,10 +332,10 @@ fn faces_being_made(e: &mut Engine) -> bool {
     let later = leave_for_later(&mut since, held, now, FACE_WAIT_MOST_MS);
     if let (Some(began), None) = (began, *since) {
         if now - began >= 100 {
-            eprintln!(
+            engine_core::avisos::dejar(format!(
                 "[caras253] las cargas esperaron {} ms a que se armara una cara",
                 now - began
-            );
+            ));
         }
     }
     later

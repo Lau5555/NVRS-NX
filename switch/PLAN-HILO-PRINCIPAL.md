@@ -3342,3 +3342,12 @@ Dos pasadas de cada build, partida 17, reloj de fábrica. Memoria libre mínima 
 - **A pensar:** `d7a16b1e3` escribe la partida al disco antes de cambiarle el nombre (protege de un corte; en la SD puede alargar el guardado). `fb6410999` termina los guardados en cualquier salida.
 - **No conviene ahora:** `0ef0f7ced` busca la variable en cada lectura de un script (más lento en el principal) y `398fa9bd2` va con ése; `1fe5377ce` y el PR 44 sólo cambian valores
   extremos o NaN; `57446a08d` no afecta al juego (una sola corrida); el PR 20 es orden de código; el PR 15 es un cronómetro de sonido.
+
+## Los avisos propios frenaban el juego (24/12)
+
+- En el perfil de la pelea con la b253, `eprintln!` es el 3,4 % del hilo principal: unas 25 líneas en 80 s, cerca de 100 ms cada una (cuenta por la parte del tiempo, no cronometrada).
+  `stderr` va a la SD sin búfer, con un `fsFileWrite` por cada pedazo del formato. Salían al terminar cada tanda de cargas (`[carga251]`, b251) y al armar caras (`[caras253]`, b253).
+- **Arreglo, sin compilar para la consola ni medir:** `engine_core::avisos` los guarda en memoria y el latido los escribe cada 5 s, fuera del principal. Ahora están en `latido.txt` y `log.txt`,
+  no en `deko3d-stderr.txt`. Regla: nada de `eprintln!` en el juego en marcha.
+- Comprobar en la próxima build: el perfil sin `_eprint` en el hilo 6, y los tirones al cruzar celdas contra la b256.
+- Sin explicar todavía: 5,3 % del principal en `mutexLock` durante la pelea.

@@ -1561,6 +1561,14 @@ fn latido() {
         vueltas += 1;
         #[cfg(target_os = "horizon")]
         compat::detached::collect();
+        // Los avisos que dejó el juego: acá la SD no frena a `main`.
+        let (dejados, perdidos) = engine_core::avisos::sacar();
+        for linea in &dejados {
+            avisar(linea);
+        }
+        if perdidos != 0 {
+            avisar(&format!("[avisos] {perdidos} avisos perdidos: no entraban"));
+        }
         #[cfg(target_os = "horizon")]
         if let Some(linea) = d3d9_wgpu::pad_timing::resumen() {
             avisar(&linea);

@@ -98,7 +98,9 @@ pub fn with_listeners<R>(e: &mut Engine, f: impl FnOnce(&mut Engine) -> R) -> R 
     if !mine {
         let times = LISTENERS.gave_up.load(Ordering::Relaxed);
         if times.is_power_of_two() {
-            eprintln!("[fisica253] un aviso de choque siguio sin su turno ({times} en total)");
+            engine_core::avisos::dejar(format!(
+                "[fisica253] un aviso de choque siguio sin su turno ({times} en total)"
+            ));
         }
     }
     let result = f(e);

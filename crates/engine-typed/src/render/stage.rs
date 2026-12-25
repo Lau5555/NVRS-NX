@@ -98,7 +98,9 @@ fn address_left_over(e: &Engine, this: Ptr<TextureStage>, stage: u32) -> bool {
     // One line at the first, then at each power of four: whether it happens, without filling the log.
     let n = TIMES.fetch_add(1, Ordering::Relaxed) + 1;
     if n.is_power_of_two() && n.trailing_zeros() % 2 == 0 {
-        eprintln!("[repeticion253] {n} texturas con la repeticion de otra superficie (etapa {stage})");
+        engine_core::avisos::dejar(format!(
+            "[repeticion253] {n} texturas con la repeticion de otra superficie (etapa {stage})"
+        ));
     }
     true
 }
