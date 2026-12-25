@@ -24,6 +24,7 @@ use engine_core::x87::{
     x87_add, x87_div, x87_load32, x87_m32, x87_mul, x87_quiet, x87_quiet_bits, x87_store32, x87_sub,
 };
 use engine_core::{args, typed_call, Engine};
+use std::sync::atomic::{AtomicU16, Ordering};
 
 image! {
     /// `NiControllerSequence` (Xbox PDB), 0x74 bytes on PC as on the Xbox, an `NiObject`
@@ -1593,13 +1594,10 @@ pub fn fn_00a31910(
 
 /// What [`fn_00a31910`]'s item loop keeps between items (Switch, b258). Changing a weapon re-aims
 /// every sequence of the player's two animations: each item drops the same old controller and takes
-/// the same new one, two atomic steps an item, and its object is nearly always the table's entry
-/// after the last item's.
+/// the same new one, two atomic steps an item.
 struct Links {
     /// The counts are changed at once at the end ([`Links::settle`]), not one by one.
     at_once: bool,
-    /// The slot to try first.
-    next_slot: u16,
     /// The references to the new controller stored and not counted yet. The caller holds one of its
     /// own meanwhile, so the controller stays.
     taken: u32,
@@ -1608,11 +1606,21 @@ struct Links {
     dropped: u32,
 }
 
+/// The target table slot an object was found at last ([`link_transform_item`]), by
+/// [`slot_hint`]. Only a hint: the table's word there is compared with the object before it is used,
+/// so an old or another object's entry costs a full search and nothing else.
+static SLOT_HINTS: [AtomicU16; SLOT_HINT_COUNT] = [const { AtomicU16::new(0) }; SLOT_HINT_COUNT];
+const SLOT_HINT_COUNT: usize = 1024;
+
+/// `object`'s place in [`SLOT_HINTS`]: scene objects lie on 16-byte steps at least.
+fn slot_hint(object: u32) -> usize {
+    ((object >> 4) ^ (object >> 14)) as usize % SLOT_HINT_COUNT
+}
+
 impl Links {
     fn new(e: &Engine) -> Links {
         Links {
             at_once: engine_core::sync_direct::adds_at_once(e),
-            next_slot: 0,
             taken: 0,
             old: 0,
             dropped: 0,
@@ -1697,7 +1705,9 @@ fn link_transform_item(
     }
     let table = e.mem.u32(transform_controller.wrapping_add(0x38));
     // An object is entered only when it is not in the table, so where it is found is its one slot.
-    let guess = links.next_slot;
+    // The slot it had last time is looked at before the whole table is read.
+    let hint = &SLOT_HINTS[slot_hint(object)];
+    let guess = hint.load(Ordering::Relaxed);
     let guessed = guess < slot_count
         && guess != invalid
         && e.mem
@@ -1715,7 +1725,9 @@ fn link_transform_item(
             None => return,
         },
     };
-    links.next_slot = slot.wrapping_add(1);
+    if !guessed {
+        hint.store(slot, Ordering::Relaxed);
+    }
     e.mem
         .set_u32(table.wrapping_add(u32::from(slot).wrapping_mul(4)), object);
     let flags = e.mem.u32(object.wrapping_add(0x30));
