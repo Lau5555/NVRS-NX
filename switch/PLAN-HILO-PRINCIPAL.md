@@ -3455,3 +3455,9 @@ usa `iNumHavokThreads=2` (acá, medido, no mejoró). No encontré en los revisad
   contador de referencias de un guion). ~0,5 % quieto, ~0,15 % en pelea. Ahora avisa sólo si alguien espera; prueba con tres hilos en engine-core.
 - Hilo de física en la pelea grande: registros internos de tiempo de Havok y TLS 0,9 %, candados 0,8 %, limpiar memoria 2,6 % sumando sus tres funciones. Ninguno mueve los FPS solo.
 - Huesos (7,3 % en la pelea): `NV_PAR_BONES` ya los reparte y medido no ganó; no se repite.
+
+### ¿Se calculan choques que no pueden mover nada? (25/12, a medir con la b258)
+- La capa de los personajes vivos (8) choca con objetos fijos (1, 2) y terreno (13) en la tabla del juego (`InitFlags`), y `00cb6f70` no cambia la marca de choque
+  (`+0x2a`) al pasar un cuerpo a «animado»: si nació «móvil», Havok sigue calculando su par contra el suelo, aunque ninguno de los dos pueda ser empujado.
+- `NVSW_FISICA_CUENTA=1` ahora cuenta también `pares`, `inertes` (ninguno se mueve por la física), `inertes_vivos` y `cadaver_fijo`.
+- Si los inertes son muchos, se podrían saltar. Antes hay que ver quién escucha esos contactos (sonidos de impacto, avisos del juego) para no perderlos.
