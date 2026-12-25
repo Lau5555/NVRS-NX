@@ -3,12 +3,12 @@
 # quieto en el mundo, aprieta BOTON (el Pip-Boy, A por omisión), mide 40 s, cierra y devuelve la A.
 # Deja perf.txt, log.txt y capturas en build/console/SALIDA. No toca entorno.txt ni las partidas.
 cd $NVRS_ROOT/nv-rs-switch
-export SYSAGENT_HOST=192.168.0.10
+export SYSAGENT_HOST=192.168.0.2
 V=$1; C=build/console/$2; B=${3:-A}; mkdir -p $C
 scripts/perf/forwarder.sh $V || exit 1
 python3 - <<'P'
 import ftplib
-f=ftplib.FTP();f.connect('192.168.0.10',6001,timeout=60);f.login()
+f=ftplib.FTP();f.connect('192.168.0.2',6001,timeout=60);f.login()
 for n in ('log.txt','perf.txt','start.txt','stderr.txt'):
     try: f.delete('/switch/nv-rs-switch/'+n)
     except Exception: pass
@@ -20,7 +20,7 @@ python3 - $C $B <<'PY'
 import ftplib,io,re,sys,time,subprocess
 C,B=sys.argv[1],sys.argv[2]
 def get(n):
-    f=ftplib.FTP();f.connect('192.168.0.10',6001,timeout=30);f.login()
+    f=ftplib.FTP();f.connect('192.168.0.2',6001,timeout=30);f.login()
     b=io.BytesIO()
     try: f.retrbinary('RETR /switch/nv-rs-switch/'+n,b.write)
     except Exception: pass

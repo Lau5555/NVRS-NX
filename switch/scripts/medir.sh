@@ -7,7 +7,7 @@
 # a que perf.txt pase de 600 draws por frame: antes el corte A caía en la carga de la partida).
 set -u -o pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-export SYSAGENT_HOST="${SYSAGENT_HOST:-192.168.1.40}"
+export SYSAGENT_HOST="${SYSAGENT_HOST:-192.168.0.2}"
 D="$HOME/fnv/medidas/$1"; shift; mkdir -p "$D"
 BASE="$HERE/perf/entorno-base.txt"
 INI="${INI:-$HERE/../config/Fallout-switch-sd.ini}"

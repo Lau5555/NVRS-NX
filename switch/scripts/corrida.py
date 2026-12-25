@@ -31,7 +31,7 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
-os.environ.setdefault("SYSAGENT_HOST", "192.168.1.40")  # DHCP: buscarla por la MAC 70:2c:09:74:13:45
+os.environ.setdefault("SYSAGENT_HOST", "192.168.0.2")  # poner la de la consola
 import sysagent  # noqa: E402
 
 IP = os.environ["SYSAGENT_HOST"]

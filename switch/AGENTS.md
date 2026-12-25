@@ -46,8 +46,7 @@ Freebuff (`nv-rs-directo`, bloque 49) son **sólo de lectura**: se copia lo que 
 
 ## Consola y PC
 
-- Consola: **la IP cambia por DHCP** (192.168.0.10 en la red vieja; 192.168.1.37 hasta el 13/12;
-  **192.168.1.40** el 14/12). Buscarla por la MAC `70:2c:09:74:13:45` (`ip neigh | grep 70:2c:09`).
+- Consola: **la IP cambia por DHCP**; buscarla por la MAC (`ip neigh`) y ponerla en `SYSAGENT_HOST`.
   Los scripts tienen la IP fija: exportar `SYSAGENT_HOST=<ip>` / `IP=<ip>` (consola.sh); `escena.sh`
   y `perf/*.sh` la tienen escrita adentro. sys-agent `:6000`, FTP `:6001`.
   Herramientas: `$PORT_ANTERIOR/scripts/sysagent.py`, `$PORT_ANTERIOR/nv-rs-deko3d/scripts/corrida.py`

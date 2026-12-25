@@ -31,7 +31,7 @@ import os
 import socket
 import sys
 
-HOST = os.environ.get("SYSAGENT_HOST", "192.168.0.10")
+HOST = os.environ.get("SYSAGENT_HOST", "192.168.0.2")
 PORT = int(os.environ.get("SYSAGENT_PORT", "6000"))
 FTP_PORT = int(os.environ.get("SYSAGENT_FTP_PORT", "6001"))
 
