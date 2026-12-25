@@ -187,3 +187,13 @@ ya casi no se lee de la SD (3 lecturas contra 32).
 
   En las tres últimas no hay lecturas de SD, sombreadores ni llamadas lentas a deko3d que las expliquen. `Scene` son los dibujos por plantilla. No se sabe si el hilo trabaja o espera: lo dirá el medidor `[traba258]` de la b258.
   `NVSW_PIPELINE_FONDO=1` prepara los sombreadores en otro hilo, pero lo que los usa puede no dibujarse mientras tanto; medido una vez (b229), sin ganancia. Volver a probarlo con la SD sin esos sombreadores y mirando la imagen.
+
+## Revisiones externas de la b258 (Amp, 25/12), comprobadas contra el código
+
+- **Sonido, confirmado en el código:** `sound_out.rs` da 8 búferes de 21,3 ms al dispositivo (hasta 170,7 ms por delante) y el gestor de audio vacía una lista por cuadro mientras los pedidos nuevos entran en la otra (de uno a dos cuadros
+  más). A 15 FPS son cerca de 0,25–0,3 s aunque el disparo esté en la caché. No alcanza para los 0,8 s de un clip ni explica un tiro que falta. Prueba: 8, 6 y 4 búferes, mirando cortes.
+- **Ojo con `NV_SOUND_RECORD`:** con grabación, `Stream::loose` devuelve `false` y la mezcla va por el camino viejo; además graba antes de la cola del dispositivo. No sirve para medir el retraso que oye el jugador.
+- **Física en dos hilos, confirmado:** pasados 200 ms sin turno, `with_listeners` sigue sin candado (es a propósito, para no colgarse; deja el aviso `[fisica253]`); `give_working_memory` no mira si la reserva de 384 KB dio 0; la señal
+  `+0x20` es un byte común con barreras. Corregir la reserva y pasar la señal a atómica es barato. Los demás riesgos (cambio de dueño, avisos de islas) son condicionales: nadie mostró que ocurran. Sigue apagada.
+- **Guardar, confirmado:** `NV_SAVE_PICTURE_LATER=1` está conectada y sin probar en consola (tope ~100 ms de ~390); la pausa anticipada de rutas sólo actúa en guardados en cola. `write_at` mira el modo dos veces por escritura: hay que
+  medir cuántas son antes de tocarla. No repartir el recorrido de objetos entre cuadros: puede mezclar estados de distintos momentos.
