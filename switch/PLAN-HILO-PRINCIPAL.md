@@ -3470,3 +3470,10 @@ usa `iNumHavokThreads=2` (acá, medido, no mejoró). No encontré en los revisad
 - Por cuerpo (`00c9c540`) sólo se enganchan telequinesis y `hkpProjectileGun`. Agua y espacio acústico leen al jugador con otro tipo de aviso: no tocar los pares del jugador.
 - **Conclusión:** no saltarlos del todo. Si la cuenta da muchos, calcular los inertes 1 de cada 4 pasos (nunca los del jugador ni los de destruibles): el sonido
   llega con a lo sumo 3 pasos de atraso, aunque un roce de menos de 4 pasos se puede perder. Sin escribir hasta tener la cuenta de la b258.
+
+**Mover trabajo del hilo 32 al 31: no hay nada que ganar** (25/12, perfil de la b253, pelea grande). Antes del paso de Havok el 32 hace detección (2,2), movimiento (3,8)
+y menores; el 31 trabaja en paralelo unos 9 puntos (animación, combate, magia, actores altos). Los dos llegan ocupados al paso; el 31 queda libre recién cuando Havok
+empieza (espera la etapa 7 del 32: 52,8). Lo que baja el cuadro es el paso mismo: dos hilos, terreno guardado o menos pares.
+
+**Contar en la PC:** `lector_pares.py` y `pc-nvrs.py` (fuera del repositorio, en las medidas) leen desde afuera la memoria de la versión de Phase del 23/12 y cuentan los mismos
+pares que `NVSW_FISICA_CUENTA=1`. Sirve para cantidades, no para tiempos.
