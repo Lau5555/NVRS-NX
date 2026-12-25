@@ -85,7 +85,7 @@ Quieto al aire libre (perfil de la b253, 56 ms por cuadro) espera cerca del 2 %.
 | 1,0 y 2,0 s con el hilo de dibujo ocupado | En uno, un comando `Packets` de 1,56 s; en otro, 0,79 s creando pipelines | Abierto |
 | 1,1 y 2,3 s al guardar | Dos casos | Abierto, sin investigar |
 | 0,2 a 0,8 s al compilar un sombreador | Una vez cada uno: después queda en la SD. Le pasa mucho más a quien empieza con la SD limpia | Abierto |
-| 100 ms al guardar o sacar el arma | `reload_targets` reapunta todas las animaciones del jugador | Arreglo en la b256, por medir |
+| Dos cuadros de ~117 ms al guardar o sacar el arma | `reload_targets` reapunta todas las animaciones del jugador | La b256 bajó poco (eran ~135). Otro recorte en la b258, sin compilar |
 | ~100 ms por aviso propio | `eprintln!` a la SD desde el principal | Arreglado para la b258 |
 | 50 a 60 ms cada 600 cuadros | Dos tareas nuestras de registro | Arreglado para la b258 |
 | 100 a 300 ms al cruzar celdas | La puesta de la rejilla llega a 296; quedan unos 55 de mediana sin nombre | Abierto; la b258 perfila aparte los cuadros largos |

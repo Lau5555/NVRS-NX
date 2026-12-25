@@ -1543,6 +1543,7 @@ pub fn fn_00a31910(
     let mut counter = 0u32;
     bip01_name(e);
     let direct = is_direct_palette(e, palette);
+    let mut links = Links::new(e);
     if e.get(this, NiControllerSequence::m_uiArraySize) != 0 {
         let mut position = 0u32;
         let mut item_offset = 0u32;
@@ -1561,7 +1562,7 @@ pub fn fn_00a31910(
                         let accum_root = e.get(this, NiControllerSequence::m_pkAccumRoot).addr();
                         let owner = e.get(this, NiControllerSequence::m_pkOwner).addr();
                         if accum_root != object || e.mem.u8(owner.wrapping_add(0x68)) == 0 {
-                            link_transform_item(e, transform_controller, object, item);
+                            link_transform_item(e, transform_controller, object, item, &mut links);
                         }
                     }
                 } else {
@@ -1580,6 +1581,7 @@ pub fn fn_00a31910(
             }
         }
     }
+    links.settle(e, transform_controller);
     if tread_controller != 0 {
         release(e, tread_controller);
     }
@@ -1587,6 +1589,79 @@ pub fn fn_00a31910(
         release(e, transform_controller);
     }
     created
+}
+
+/// What [`fn_00a31910`]'s item loop keeps between items (Switch, b258). Changing a weapon re-aims
+/// every sequence of the player's two animations: each item drops the same old controller and takes
+/// the same new one, two atomic steps an item, and its object is nearly always the table's entry
+/// after the last item's.
+struct Links {
+    /// The counts are changed at once at the end ([`Links::settle`]), not one by one.
+    at_once: bool,
+    /// The slot to try first.
+    next_slot: u16,
+    /// The references to the new controller stored and not counted yet. The caller holds one of its
+    /// own meanwhile, so the controller stays.
+    taken: u32,
+    /// The controller dropped last and how often, not counted down yet: it only lives longer.
+    old: u32,
+    dropped: u32,
+}
+
+impl Links {
+    fn new(e: &Engine) -> Links {
+        Links {
+            at_once: engine_core::sync_direct::adds_at_once(e),
+            next_slot: 0,
+            taken: 0,
+            old: 0,
+            dropped: 0,
+        }
+    }
+
+    /// [`assign_pointer`] with the counts left for later.
+    fn assign(&mut self, e: &mut Engine, slot: u32, new: u32) {
+        if !self.at_once {
+            assign_pointer(e, slot, new);
+            return;
+        }
+        let old = e.mem.u32(slot);
+        if old == new {
+            return;
+        }
+        e.mem.set_u32(slot, new);
+        if new != 0 {
+            self.taken += 1;
+        }
+        if old != 0 {
+            if old != self.old {
+                self.drop_old(e);
+                self.old = old;
+            }
+            self.dropped += 1;
+        }
+    }
+
+    /// The pending references to `old` dropped; the last one there is deletes it.
+    fn drop_old(&mut self, e: &mut Engine) {
+        let (old, count) = (self.old, self.dropped);
+        self.old = 0;
+        self.dropped = 0;
+        if count != 0
+            && engine_core::sync_direct::add_at_once(e, old.wrapping_add(4), -(count as i32)) == 0
+        {
+            e.vcall(old, SLOT_DELETE_THIS, &args![]);
+        }
+    }
+
+    /// Everything pending counted: the new controller's references first.
+    fn settle(&mut self, e: &mut Engine, new: u32) {
+        if self.taken != 0 {
+            engine_core::sync_direct::add_at_once(e, new.wrapping_add(4), self.taken as i32);
+            self.taken = 0;
+        }
+        self.drop_old(e);
+    }
 }
 
 /// The transform-controller case of [`fn_00a31910`]'s item loop: `object`'s own transform
@@ -1598,7 +1673,13 @@ pub fn fn_00a31910(
 /// the item's controller (`+4`) is assigned `transform_controller` and its blend interpolator
 /// (`+8`) is the slot's 0x30-byte interpolator of the controller's array (`+0x34`), flag 1 of its
 /// `+0xc` set.
-fn link_transform_item(e: &mut Engine, transform_controller: u32, object: u32, item: u32) {
+fn link_transform_item(
+    e: &mut Engine,
+    transform_controller: u32,
+    object: u32,
+    item: u32,
+    links: &mut Links,
+) {
     let old_controller = typed_call!(
         crate::scene::FAMILY,
         0x00a5_c570,
@@ -1615,13 +1696,26 @@ fn link_transform_item(e: &mut Engine, transform_controller: u32, object: u32, i
         return;
     }
     let table = e.mem.u32(transform_controller.wrapping_add(0x38));
-    let slot = match word_index(e, table, slot_count, object).filter(|&at| at != invalid) {
+    // An object is entered only when it is not in the table, so where it is found is its one slot.
+    let guess = links.next_slot;
+    let guessed = guess < slot_count
+        && guess != invalid
+        && e.mem
+            .u32(table.wrapping_add(u32::from(guess).wrapping_mul(4)))
+            == object;
+    let found = if guessed {
+        Some(guess)
+    } else {
+        word_index(e, table, slot_count, object).filter(|&at| at != invalid)
+    };
+    let slot = match found {
         Some(at) => at,
         None => match word_index(e, table, slot_count, 0) {
             Some(at) => at,
             None => return,
         },
     };
+    links.next_slot = slot.wrapping_add(1);
     e.mem
         .set_u32(table.wrapping_add(u32::from(slot).wrapping_mul(4)), object);
     let flags = e.mem.u32(object.wrapping_add(0x30));
@@ -1634,7 +1728,7 @@ fn link_transform_item(e: &mut Engine, transform_controller: u32, object: u32, i
     if object_name != e.mem.u32(BIP01_NAME_STATIC) {
         engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_c480, crate::nimain::object_net::remove_controller(e, crate::word_as(object), crate::word_as(old_controller)); registers object, old_controller);
     }
-    assign_pointer(e, item.wrapping_add(4), transform_controller);
+    links.assign(e, item.wrapping_add(4), transform_controller);
     let interpolators = e.mem.u32(transform_controller.wrapping_add(0x34));
     let blend = slot.wrapping_mul(0x30).wrapping_add(interpolators);
     e.mem.set_u32(item.wrapping_add(8), blend);

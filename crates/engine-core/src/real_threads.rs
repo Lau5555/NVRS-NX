@@ -2255,6 +2255,11 @@ fn interlocked_exchange_add(e: &mut Engine, target: Ptr, value: i32) -> i32 {
     ) as i32
 }
 
+/// `InterlockedExchangeAdd` as a plain Rust call, for [`crate::sync_direct::add_at_once`].
+pub(crate) fn exchange_add_direct(e: &mut Engine, target: u32, value: i32) -> i32 {
+    interlocked_exchange_add(e, Ptr::new(target), value)
+}
+
 // Real threads: replaces KERNEL32.DLL InterlockedCompareExchange (import)
 fn interlocked_compare_exchange(e: &mut Engine, target: Ptr, exchange: i32, comparand: i32) -> i32 {
     let (exchange, comparand) = (exchange as u32, comparand as u32);

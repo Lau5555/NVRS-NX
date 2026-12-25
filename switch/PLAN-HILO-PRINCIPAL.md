@@ -3317,7 +3317,12 @@ Dos pasadas de cada build, partida 17, reloj de fábrica. Memoria libre mínima 
 ## Cambio de arma (24/12)
 
 - Perfil de la b253 (40 cambios contra quieto): `reload_targets` cuesta unos 100 ms por cambio, mitad al guardar y mitad al sacar.
-- Arreglo en `574d608af` (`controller_sequence.rs`), incluido en la b256. Falta medir: `serie-perfil-armas.sh b256`.
+- `574d608af` (`controller_sequence.rs`, en la b256) **alcanzó para poco** (25/12, 40 cambios, con el perfilador). Cada cambio da dos cuadros lentos seguidos: de 135 a 117 ms de media,
+  o sea de 84 a 73 ms de más sobre el cuadro normal. `reload_targets` sigue en 9,3 % del hilo principal durante la prueba (antes 9,8 de un total mayor: unas 19 % menos muestras).
+- **Para la b258, sin compilar:** el resto está en `fn_00a31910`, que por cada hueso de cada animación soltaba el mismo controlador viejo y tomaba el mismo nuevo con dos operaciones atómicas
+  (2,3 de los 9,3 puntos). Ahora se cuentan y se aplican de una vez al final de cada animación; y el lugar del hueso se prueba primero en el casillero siguiente al último, antes de recorrer la tabla.
+  Sólo con hilos reales; las pruebas siguen viendo cada operación. Se espera sacar alrededor de un cuarto de esa función: el tirón baja, **no desaparece**. Para eso habría que no reapuntar lo que no cambió.
+- Los `syNNN.txt` tienen que hacerse sin las marcas `$d`/`$x` de `nm`: tapan los nombres (pasó con los de la b256 y la b257, ya rehechos).
 
 ## Pelea con la b253: referencia, perfil y un cierre (24/12)
 

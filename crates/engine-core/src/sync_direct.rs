@@ -82,6 +82,19 @@ pub fn interlocked_decrement(e: &mut Engine, target: u32) -> i32 {
     e.call(INTERLOCKED_DECREMENT, &[target]).i32()
 }
 
+/// Whether [`add_at_once`] adds: on real threads. A game double or a cooperative thread's test sees
+/// every `InterlockedIncrement` and `InterlockedDecrement` by itself, as the exe makes them.
+pub fn adds_at_once(e: &Engine) -> bool {
+    e.real.is_some()
+}
+
+/// `value` added to the count at `target` in one atomic step in place of that many
+/// `InterlockedIncrement`s (or `InterlockedDecrement`s, for a negative one), answering the count it
+/// leaves. For a loop that takes or drops the same object many times over ([`adds_at_once`]).
+pub fn add_at_once(e: &mut Engine, target: u32, value: i32) -> i32 {
+    crate::real_threads::exchange_add_direct(e, target, value).wrapping_add(value)
+}
+
 /// `InterlockedCompareExchange(target, exchange, comparand)`: the word's old value.
 #[inline]
 pub fn interlocked_compare_exchange(
@@ -403,5 +416,28 @@ mod tests {
             "the slot not replaced: direct"
         );
         assert_eq!(direct_calls(), before + 1);
+    }
+
+    /// One step leaves the count that many single steps would, and answers it. Without real
+    /// threads the callers keep to single steps.
+    #[test]
+    fn adding_at_once_leaves_the_count_the_single_steps_would() {
+        let (mut e, _) = engine_at_exe_slots();
+        assert!(!adds_at_once(&e));
+        crate::real_threads::start(&mut e).expect("real threads on");
+        assert!(adds_at_once(&e));
+        let word = e.mem.alloc(4);
+        let single = e.mem.alloc(4);
+        for _ in 0..40 {
+            interlocked_increment(&mut e, single);
+        }
+        assert_eq!(add_at_once(&mut e, word, 40), 40);
+        assert_eq!(e.mem.u32(word), e.mem.u32(single));
+        for _ in 0..39 {
+            interlocked_decrement(&mut e, single);
+        }
+        assert_eq!(add_at_once(&mut e, word, -39), 1);
+        assert_eq!(e.mem.u32(word), e.mem.u32(single));
+        assert_eq!(add_at_once(&mut e, word, -1), 0);
     }
 }
