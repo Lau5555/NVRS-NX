@@ -20,7 +20,7 @@ de la versión de PC** (perfil `medium.ini`). No se ganan cuadros bajando gráfi
 | **b253** | Medida. Un cierre en una pelea larga | **La recomendada para jugar, por ahora** |
 | b254, b255 | Cierres por un error del compilador, ya esquivado | No |
 | **b256** | En pruebas. Más rápida que la b253 en casi todo y sin cierres con la configuración normal. Es la que está en la ruta B de la SD | Para medir |
-| **b257** | La b256 más memoria contigua, `NV_PAR_RENDER` y lectura adelantada. **Pelea: +22 a +66 % en casi todos los tramos** contra la b256 (2 pasadas ABBA); celdas +3,2 y +0,8 %. Sin cierres | Faltan interiores y saber qué parte lo da |
+| **b257** | La b256 más memoria contigua, `NV_PAR_RENDER` y lectura adelantada. **Pelea: +22 a +66 % en casi todos los tramos** contra la b256 (2 pasadas ABBA); celdas +3,2 y +0,8 %. Interiores: Wrangler +14 a +22 %, los demás iguales o hasta +3 %. Sin cierres | Falta saber qué parte lo da: en celdas, apagar `NV_PAR_RENDER` o `NVSW_ADELANTO` no cambia nada; se está midiendo en pelea |
 | **b258** | Escrita, **sin compilar para la consola ni medir** | — |
 
 - El código de la b258 está en `local/switch-phase-b222`; la b257, en `local/switch-phase-b255-cinco`. **Son ramas separadas: la b258 no trae los cambios de la b257.** Si la b257
