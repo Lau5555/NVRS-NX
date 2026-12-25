@@ -57,13 +57,18 @@ impl<X: PadSource> Chain<X> {
     }
 
     /// The pad that is the game's `user`; `state` gets the XInput pad's state on the way (and is
-    /// left as it was otherwise).
-    fn find(&mut self, user: u32, state: &mut [u8; 16]) -> Place {
+    /// left as it was otherwise). With `peek` it is only looked at ([`PadSource::peek_state`]).
+    fn find(&mut self, user: u32, state: &mut [u8; 16], peek: bool) -> Place {
         let mut n = user as usize;
         if let Some(x) = self.xinput.as_mut() {
             for u in 0..USERS {
                 let mut s = *state;
-                if x.get_state(u, &mut s) == ERROR_SUCCESS {
+                let result = if peek {
+                    x.peek_state(u, &mut s)
+                } else {
+                    x.get_state(u, &mut s)
+                };
+                if result == ERROR_SUCCESS {
                     if n == 0 {
                         *state = s;
                         return Place::XInput(u);
@@ -85,7 +90,15 @@ impl<X: PadSource> Chain<X> {
 
 impl<X: PadSource> PadSource for Chain<X> {
     fn get_state(&mut self, user: u32, state: &mut [u8; 16]) -> u32 {
-        match self.find(user, state) {
+        match self.find(user, state, false) {
+            Place::XInput(_) => ERROR_SUCCESS,
+            Place::List(i, n) => self.lists[i].get_state(n, state),
+            Place::None => ERROR_DEVICE_NOT_CONNECTED,
+        }
+    }
+
+    fn peek_state(&mut self, user: u32, state: &mut [u8; 16]) -> u32 {
+        match self.find(user, state, true) {
             Place::XInput(_) => ERROR_SUCCESS,
             Place::List(i, n) => self.lists[i].get_state(n, state),
             Place::None => ERROR_DEVICE_NOT_CONNECTED,
@@ -94,7 +107,8 @@ impl<X: PadSource> PadSource for Chain<X> {
 
     fn set_state(&mut self, user: u32, vibration: &[u8; 4]) -> u32 {
         let mut scratch = [0u8; 16];
-        let place = self.find(user, &mut scratch);
+        // (A rumble only asks where the pad is: b258, it used up the short presses.)
+        let place = self.find(user, &mut scratch, true);
         // A list's pad that is no longer this user (an Xbox pad plugged in before it took the
         // place) has its motors stopped: the game's stop now goes to the other pad (review of
         // #783).
@@ -321,11 +335,11 @@ mod tests {
     fn find_places() {
         let (mut c, _, _) = chain(Some(vec![0]), &[(1, 200)]);
         let mut s = [0u8; 16];
-        assert_eq!(c.find(0, &mut s), Place::XInput(0));
+        assert_eq!(c.find(0, &mut s, false), Place::XInput(0));
         assert_eq!(PadState::from_bytes(&s).packet, 100);
         let mut s = [7u8; 16];
-        assert_eq!(c.find(1, &mut s), Place::List(0, 0));
+        assert_eq!(c.find(1, &mut s, false), Place::List(0, 0));
         assert_eq!(s, [7u8; 16]);
-        assert_eq!(c.find(2, &mut s), Place::None);
+        assert_eq!(c.find(2, &mut s, false), Place::None);
     }
 }

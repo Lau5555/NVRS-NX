@@ -52,6 +52,7 @@ Mientras la consola mide, se puede leer código y escribir para la b258. No para
 | Inversa de la raíz del esqueleto guardada | `NVSW_INVERSA=0` lo apaga | Personajes bien dibujados |
 | Autoguardado que pide la pausa antes | `NVSW_GUARDAR_PAUSA=0` lo apaga | `save: the paths paused N frames ahead`; que los personajes caminen después de guardar |
 | Compresión del color, encendida | `NVSW_COMPRESION=0` la apaga | Pip-Boy, V.A.T.S. y exterior de día |
+| Los toques cortos del gatillo no se pierden (`peek_state`) | — | Rifle semiautomático en pelea: cada toque de ZR, un tiro |
 | El registro guarda lo que no pudo escribir (`log_file`) | — | Leer `log.txt` durante una pasada: que no falten líneas |
 | La espera de los guardados cede el procesador | — | `save: waited N ms` |
 | La foto de la partida se lee al final del guardado | `NV_SAVE_PICTURE_LATER=1` (apagado) | Con una partida de prueba: que cargue, que la foto se vea y que el resto del archivo no cambie |

@@ -127,6 +127,11 @@ pub trait PadSource: Send {
     /// `XInputGetState(user, state)`: the result; a connected pad's state written into `state`
     /// (`ERROR_SUCCESS`), `state` left as it was otherwise.
     fn get_state(&mut self, user: u32, state: &mut [u8; 16]) -> u32;
+    /// [`PadSource::get_state`] for a caller that is not the game's own poll ([`GAME_PAD_STATE`]): the interface asks
+    /// twice a frame whether a pad is there. A source that keeps short presses for the next read keeps them here.
+    fn peek_state(&mut self, user: u32, state: &mut [u8; 16]) -> u32 {
+        self.get_state(user, state)
+    }
     /// `XInputSetState(user, vibration)`: `vibration` is `XINPUT_VIBRATION`, the left (low
     /// frequency) and right (high frequency) motor speeds, 0 to 65535 each, little-endian.
     fn set_state(&mut self, user: u32, vibration: &[u8; 4]) -> u32;
@@ -297,6 +302,19 @@ impl PadSource for MandoConsola {
         ERROR_SUCCESS
     }
 
+    /// b258: lo último que se le contestó al juego, sin gastar los toques cortos. La interfaz pregunta dos veces por
+    /// cuadro sólo para saber si hay mando, y se quedaba con los toques que cayeran antes de su lectura: un ZR rápido
+    /// no disparaba.
+    fn peek_state(&mut self, user: u32, state: &mut [u8; 16]) -> u32 {
+        if user != 0 || !crate::d3d9real::mando_conectado() {
+            return ERROR_DEVICE_NOT_CONNECTED;
+        }
+        if let Some((pad, _)) = &self.ultimo {
+            state.copy_from_slice(&pad.to_bytes());
+        }
+        ERROR_SUCCESS
+    }
+
     fn set_state(&mut self, user: u32, _vibration: &[u8; 4]) -> u32 {
         // La vibración del mando de la consola no se mueve: el juego cree que el mando la aceptó.
         if user == 0 {
@@ -414,11 +432,22 @@ impl<S: PadSource> Throttled<S> {
 
     /// [`PadSource::get_state`] at the time `now`.
     pub fn get_state_at(&mut self, user: u32, state: &mut [u8; 16], now: Instant) -> u32 {
+        self.ask_at(user, state, now, S::get_state)
+    }
+
+    /// One read of `user`'s slot by `read` at the time `now`, held back while the slot is known to be empty.
+    fn ask_at(
+        &mut self,
+        user: u32,
+        state: &mut [u8; 16],
+        now: Instant,
+        read: fn(&mut S, u32, &mut [u8; 16]) -> u32,
+    ) -> u32 {
         let origin = *self.origin.get_or_insert(now);
         if self.known_empty(user, now) {
             return ERROR_DEVICE_NOT_CONNECTED;
         }
-        let result = self.inner.get_state(user, state);
+        let result = read(&mut self.inner, user, state);
         let slot = &mut self.slots[user as usize];
         let connected = result != ERROR_DEVICE_NOT_CONNECTED;
         slot.empty_until = (!connected && !slot.connected).then(|| next_recheck(origin, user, now));
@@ -438,6 +467,10 @@ impl<S: PadSource> Throttled<S> {
 impl<S: PadSource> PadSource for Throttled<S> {
     fn get_state(&mut self, user: u32, state: &mut [u8; 16]) -> u32 {
         self.get_state_at(user, state, Instant::now())
+    }
+
+    fn peek_state(&mut self, user: u32, state: &mut [u8; 16]) -> u32 {
+        self.ask_at(user, state, Instant::now(), S::peek_state)
     }
 
     fn set_state(&mut self, user: u32, vibration: &[u8; 4]) -> u32 {
@@ -460,7 +493,11 @@ pub fn xinput_get_state(e: &mut Engine, user: u32, state: Ptr) -> u32 {
     let mut bytes = [0u8; 16];
     bytes.copy_from_slice(&e.mem.bytes(state.addr(), 16));
     let before = bytes;
-    let result = source.get_state(user, &mut bytes);
+    let result = if state.addr() == GAME_PAD_STATE {
+        source.get_state(user, &mut bytes)
+    } else {
+        source.peek_state(user, &mut bytes)
+    };
     if bytes != before {
         e.mem.write(state.addr(), &bytes);
     }

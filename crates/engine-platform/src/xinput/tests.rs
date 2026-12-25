@@ -631,3 +631,40 @@ fn the_sticks_are_fresh_before_the_frame() {
     xinput_get_state(&mut e, 0, Ptr::new(0x2_0000));
     assert!(before_main_frame(&mut e, Some(ahora), true));
 }
+
+/// b258: a press that lasts less than a frame is kept for the game's own poll: the interface's question and a rumble,
+/// which come first here, through the same layers as the console's pad, don't use it up.
+#[test]
+fn only_the_games_poll_uses_up_a_short_press() {
+    /// The console's pad with one short press waiting.
+    struct Toque(bool);
+    impl PadSource for Toque {
+        fn get_state(&mut self, user: u32, state: &mut [u8; 16]) -> u32 {
+            if user != 0 {
+                return ERROR_DEVICE_NOT_CONNECTED;
+            }
+            *state = PadState {
+                right_trigger: if std::mem::take(&mut self.0) { 255 } else { 0 },
+                ..PadState::default()
+            }
+            .to_bytes();
+            ERROR_SUCCESS
+        }
+        fn peek_state(&mut self, user: u32, _state: &mut [u8; 16]) -> u32 {
+            if user == 0 { ERROR_SUCCESS } else { ERROR_DEVICE_NOT_CONNECTED }
+        }
+        fn set_state(&mut self, _user: u32, _vibration: &[u8; 4]) -> u32 {
+            ERROR_SUCCESS
+        }
+    }
+    let mut e = Engine::new();
+    e.mem.map(GAME_PAD_STATE & !0xfff, 0x1000);
+    e.mem.map(0x2_0000, 0x1000);
+    install_system(&mut e, Some((Toque(true), "test")), Vec::new());
+    assert_eq!(xinput_get_state(&mut e, 0, Ptr::new(0x2_0000)), ERROR_SUCCESS);
+    assert_eq!(xinput_set_state(&mut e, 0, Ptr::new(0x2_0100)), ERROR_SUCCESS);
+    xinput_get_state(&mut e, 0, Ptr::new(GAME_PAD_STATE));
+    assert_eq!(e.mem.u8(GAME_PAD_STATE + 7), 255);
+    xinput_get_state(&mut e, 0, Ptr::new(GAME_PAD_STATE));
+    assert_eq!(e.mem.u8(GAME_PAD_STATE + 7), 0);
+}

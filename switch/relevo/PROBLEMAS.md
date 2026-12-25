@@ -135,3 +135,12 @@ antes del paso (ya está repartido) · bajar gráficos o animar menos seguido a 
 
 **Antes de proponer algo:** buscarlo en `../PLAN-HILO-PRINCIPAL.md`, donde está lo descartado y por qué. **Al entregar:** separar lo medido de lo supuesto, trabajar en
 una rama propia, y no compilar otra build mientras la anterior no esté probada entera. La consola la presta el usuario: pedirla siempre.
+
+## Partida del usuario con la b257 (25/12): gatillo y sonido
+
+- **Un toque corto de ZR a veces no dispara.** El juego lee el mando 3 veces por cuadro: `Controls::Poll` (la que manda), la interfaz (¿hay mando?) y la vibración. Las tres gastaban `PULSADOS`/`SOLTADOS`
+  (`horizon_window.rs`), así que un toque que cayera antes de una de las otras dos se perdía. Arreglado para la b258: sólo la lectura a `GAME_PAD_STATE` los gasta; las demás usan `PadSource::peek_state`. Falta probarlo en la consola.
+- **Disparos sin sonido: suenan tarde.** Buscando la onda exacta del rifle (`fire_2d_01/02`) en el audio de los clips: un tiro a 8,6 s suena a 9,4 s; dos, a 22,7 y 22,9 s, suenan juntos a 23,5 s.
+  Hipótesis, sin probar: `Audio:iAudioCacheSize=2048` (2 MB para todos los sonidos; sólo los disparos de ese rifle suman unos 2 MB). Lo que no está en la caché se carga con `AudioLoadTask`, en la cola general de cargas.
+  Prueba lista, sin build nueva: caché de 16384 con `NVSW_INI`, grabando con `NV_SOUND_RECORD`.
+- **Trabas de más de 2 s:** en esa partida `[pipe199]` anota 10 compilaciones de sombreadores, de hasta 2,2 s; una coincide con una traba de 2,4 s. Otra, de 2,2 s, no está explicada.
