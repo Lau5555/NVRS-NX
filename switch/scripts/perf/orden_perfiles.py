@@ -14,7 +14,7 @@ import pathlib
 import re
 import sys
 
-LIMPIO = re.compile(r"\.llvm\.\d+")
+LIMPIO = re.compile(r" ?\(?\.llvm\.\d+\)?")
 
 
 def simbolos(ruta):

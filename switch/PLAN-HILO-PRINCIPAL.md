@@ -3581,3 +3581,22 @@ Leyeron la rama, sin medir en la Switch. Su cuenta: los arreglos seguros juntos 
 | Poner en cero (todo el hilo) | 1,6 | Conocido y repartido |
 | Lecturas de TLS (todo el hilo) | 0,9 | Conocido |
 | Eventos TOI | 0,8 | Chico |
+
+## NoXblivion 1.4, novedades de Phase y la lista de funciones que no se aplicaba · 25/12
+
+**La lista de funciones calientes no se aplicó en la b256 ni en la b257.** Apagar una opción del compilador en `aarch64-nintendo-horizon.json` (`3ae13f3f0`) cambió la marca de paquete de todos los nombres: de 8.680 quedaron
+165, y el enlazador no avisa. Rehecha con los nombres de la b257 y los perfiles de pelea (b253), quieto y armas (b256), casino y celdas (b241): 7.081 funciones, 5,8 MB, 87,8 % de las muestras. Las 1.850 más usadas
+ocupan hoy 1.371 páginas de 4 KB y juntas unas 496 (la TLB de segundo nivel del A57 tiene 1.024 entradas). **Sin medir**; en el bloque 34 ordenar no ganó nada solo. Límite: 634 nombres (89 de los 300 primeros) llevan un sufijo
+`.llvm.N` que cambia en cada build y se pierden. Para arreglarlo del todo hay que rehacer los nombres en el CI y enlazar otra vez: pide permiso. `scripts/perf/orden_cubre.py` avisa si no se aplicó.
+
+**[NoXblivion](https://github.com/jorgespfear/NoXblivion) 1.4** (Oblivion de 360, Switch 1, deko3d; **sin licencia: sólo referencia**). Dicen 31–32 → 51–52 FPS en una calle con gente, quieto y con su perfil liviano (saca sombras y
+reflejos). Combate y sesiones largas, sin probar por ellos.
+- *Objetos tapados:* 46 a 56 % de sus dibujos no dejan ni un píxel. Consultan a la GPU y saltan los que dieron cero dos veces, con revisión cada 4 u 8 cuadros; los grandes, sólo con la cámara quieta. Acá: primero contar cuántos son;
+  `wgpu-dk` todavía no tiene consultas de oclusión. Riesgo: que algo aparezca de golpe al girar. Sirve al aire libre y en interiores, no en la pelea grande (ahí manda la física).
+- *Lectura de textura emitida junto con otra instrucción:* dicen haber comprobado en consola que uam calcula mal en ese caso (`TargetGM107::canDualIssue`). Nuestro uam tiene la misma función sin esa excepción. Candidato para la mancha gris del
+  terreno y otros defectos, **sin comprobar**. Obliga a recompilar todos los sombreadores: probarlo aparte.
+- *Repetir dibujos iguales:* ya lo hacen nuestras plantillas. *Ordenar funciones por quién llama a quién* (grupos de 64 KB) y PGO: para después.
+- No van con la meta de calidad: animar menos a los personajes lejanos, sombras cuadro por medio.
+
+**Phase, `mojave-ci`, de `5848a1e17` a `b4d2d8fff`:** nada que integrar por velocidad. Las cuentas en flotantes de las claves de animación y de la búsqueda de caminos tocan funciones que suman alrededor de 0,3 % en nuestros perfiles, y son sobre todo arreglos
+de exactitud. Lo demás: ruleta, taller y tienda, un cierre con `save NOMBRE 1`, documentación y CI. También sacaron de su repositorio el código de JIP LN, xNVSE, JohnnyGuitar y UI Organizer; acá siguen.

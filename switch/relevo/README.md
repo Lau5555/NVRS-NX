@@ -55,6 +55,7 @@ Mientras la consola mide, se puede leer código y escribir para la b258. No para
 | Compresión del color, encendida | `NVSW_COMPRESION=0` la apaga | Pip-Boy, V.A.T.S. y exterior de día |
 | Los toques cortos del gatillo no se pierden (`peek_state`) | — | Rifle semiautomático en pelea: cada toque de ZR, un tiro |
 | El registro guarda lo que no pudo escribir (`log_file`) | — | Leer `log.txt` durante una pasada: que no falten líneas |
+| Funciones más usadas, juntas (la lista no se aplicaba desde la b256) | Al compilar: `NVSW_SIN_ORDEN` | `orden_cubre.py` con el ELF; después, FPS |
 | Medidor de trabas del dibujo | — | `[traba258]` en `deko3d-stderr.txt`: con poco tiempo en el procesador, el hilo esperaba o no tenía núcleo; con casi todo, trabajaba |
 | La espera de los guardados cede el procesador | — | `save: waited N ms` |
 | La foto de la partida se lee al final del guardado | `NV_SAVE_PICTURE_LATER=1` (apagado) | Con una partida de prueba: que cargue, que la foto se vea y que el resto del archivo no cambie |
@@ -112,7 +113,7 @@ Los guiones están fuera del repositorio, en `~/fnv/medidas/guiones-claude/`. Ca
 - `~/fnv/repos/referencias/decomp-1225/f4_decomp`: Fallout 4 de PC, el mismo motor más nuevo. Buscar por nombre `Clase::función`. Lo hallado está en el plan.
 - [Página de progreso de Phase](https://phase-1ne.github.io/nv-rs/): una foto del 23/12 de quién hizo qué, por sistema. Datos en `data/progress.json`. Su `main` tiene las 47.770 funciones nativas;
   **a esta rama le faltan 257** (137 son las que envuelven los extensores). Cruzadas con los perfiles de la b253 y la b256, ninguna pasa del 0,06 % propio en el hilo principal: no traerlas por velocidad.
-- Phase: revisado hasta `5848a1e17` de `mojave-ci`. Falta decidir sobre `d7a16b1e3` y `fb6410999`.
+- Phase: revisado hasta `b4d2d8fff` de `mojave-ci`. Falta decidir sobre `d7a16b1e3` y `fb6410999`.
 
 ## Mapa del código
 

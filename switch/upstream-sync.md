@@ -475,7 +475,7 @@ SHA-256 del NRO:
 
 ## Estado al 25/12/2026
 
-- Phase trabaja ahora en `mojave-ci`: revisado hasta `5848a1e17`. El detalle está en [PLAN-HILO-PRINCIPAL.md](PLAN-HILO-PRINCIPAL.md); buscar `5848a1e17`.
+- Phase trabaja ahora en `mojave-ci`: revisado hasta `b4d2d8fff`. El detalle está en [PLAN-HILO-PRINCIPAL.md](PLAN-HILO-PRINCIPAL.md); buscar `b4d2d8fff`.
 - Sin decidir: `d7a16b1e3` y `fb6410999`.
 - Phase recibió nuestra lista de problemas y pasa por su cuenta dos de nuestras mejoras. No preparar PR sin que el usuario lo pida.
 - No integrar ramas sin mezclar sin que el usuario lo decida; entre ellas `9cc998932` (`NV_BORDER_HAVOK`).
