@@ -21,6 +21,8 @@ pub struct Control {
     pub cola: u32,
     pub traba: u8,
     pub arma_lista: bool,
+    /// La marca `0x3f0` del proceso: con ella el juego descarta el toque.
+    pub freno: bool,
     pub accion: u32,
     pub grupo: u32,
 }
@@ -37,6 +39,9 @@ pub struct Intento {
 /// Los intentos que se guardan por toque; los demás se cuentan.
 const INTENTOS: usize = 4;
 
+/// Los cambios de etapa (acción, grupo o freno) que se guardan por toque.
+const PASOS: usize = 12;
+
 struct Toque {
     numero: u32,
     desde: Instant,
@@ -45,12 +50,20 @@ struct Toque {
     llamadas: u32,
     primera: Option<(u128, Control)>,
     nuevo: Option<(u128, Control)>,
+    /// Cada cambio de (acción, grupo, freno) que vio `00948310`: qué cortó un tiro ya empezado.
+    pasos: Vec<(u128, (u32, u32, bool))>,
     intentos: Vec<(u128, Intento)>,
     de_mas: u32,
     balas: Vec<(u128, i32)>,
 }
 
 impl Toque {
+    fn paso(&mut self, ahora: u128, paso: (u32, u32, bool)) {
+        if self.pasos.len() < PASOS && self.pasos.last().map(|p| p.1) != Some(paso) {
+            self.pasos.push((ahora, paso));
+        }
+    }
+
     fn linea(&self) -> String {
         let mut s = format!("[tiro259] toque {}:", self.numero);
         let ms = |t: Option<u128>| t.map_or("no".to_string(), |t| format!("{t} ms"));
@@ -61,11 +74,12 @@ impl Toque {
                 Some((t, c)) => {
                     let _ = write!(
                         s,
-                        ", {que} {t} ms (abajo {} cola {} traba {} lista {} accion {:x} grupo {:x})",
+                        ", {que} {t} ms (abajo {} cola {} traba {} lista {} freno {} accion {:x} grupo {:x})",
                         u8::from(c.abajo),
                         c.cola,
                         c.traba,
                         u8::from(c.arma_lista),
+                        u8::from(c.freno),
                         c.accion,
                         c.grupo
                     );
@@ -96,6 +110,10 @@ impl Toque {
         for (t, n) in &self.balas {
             let _ = write!(s, ", bala {t} ms ({n})");
         }
+        s.push_str(", pasos");
+        for (t, (accion, grupo, freno)) in &self.pasos {
+            let _ = write!(s, " {t}:{accion:x}/{grupo:x}{}", if *freno { "F" } else { "" });
+        }
         s
     }
 }
@@ -125,6 +143,7 @@ impl Rastro {
             llamadas: 0,
             primera: None,
             nuevo: None,
+            pasos: Vec::new(),
             intentos: Vec::new(),
             de_mas: 0,
             balas: Vec::new(),
@@ -180,6 +199,7 @@ pub fn leido() {
 pub fn control(c: Control) {
     con(|t, ahora| {
         t.llamadas += 1;
+        t.paso(ahora, (c.accion, c.grupo, c.freno));
         t.primera.get_or_insert((ahora, c));
         if c.nuevo {
             t.nuevo.get_or_insert((ahora, c));
@@ -237,10 +257,13 @@ mod tests {
                 },
             ));
             t.balas.push((55, 1));
+            for (ahora, accion) in [(21, 2), (40, 2), (90, 3)] {
+                t.paso(ahora, (accion, 0x26, accion == 3));
+            }
         });
         let tirado = r.apretado().unwrap();
         assert!(
-            tirado.contains("intento 21 ms (grupo 26 capas [1, 99, 2] empezo 1), bala 55 ms (1)"),
+            tirado.contains("intento 21 ms (grupo 26 capas [1, 99, 2] empezo 1), bala 55 ms (1), pasos 21:2/26 90:3/26F"),
             "{tirado}"
         );
         assert!(!tirado.contains("SIN BALA"));

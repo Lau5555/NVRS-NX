@@ -21,11 +21,11 @@ de la versión de PC** (perfil `medium.ini`). No se ganan cuadros bajando gráfi
 | b254, b255 | Cierres por un error del compilador, ya esquivado | No |
 | **b256** | Terminada. Más rápida que la b253 en casi todo y sin cierres con la configuración normal | Base de comparación |
 | **b257** | La b256 más memoria contigua, `NV_PAR_RENDER` y lectura adelantada. **Pelea: +22 a +66 % en casi todos los tramos** contra la b256 (2 pasadas ABBA); celdas +3,2 y +0,8 %; Wrangler +14 a +22 %, los demás interiores iguales o hasta +3 %. Sin cierres en las rutas ni en 25 minutos jugados por el usuario, que la sintió mejor | **En la ruta B.** Falta una sesión larga |
-| **b258** | Trae la b257 (memoria contigua) más lo de la lista de abajo. Código revisado tres veces; **en el CI, sin medir** | Todavía no |
+| **b258** | La b257 (memoria contigua) más lo de la lista de abajo. Jugada 22 minutos sin cierres. **No aprobada:** un toque corto de ZR a veces no dispara (con el arma en reposo, 60 ms: 3 de 20) y hay disparos que suenan tarde o faltan | No |
+| **b259** | La b258 más guardado seguro, menos cola de sonido y el rastro de ZR (lista de abajo). Código repasado tres veces; **sin medir** | Todavía no |
 
 - El código de la b258 está en `local/switch-phase-b222`, ya unido con la b257 (`local/switch-phase-b255-cinco`).
 - **Qué parte de la b257 ayuda: la memoria contigua** (tabla en PROBLEMAS.md). `NV_PAR_RENDER` y `NVSW_ADELANTO` no suman nada visible en pelea.
-- De la b258 sólo se probó en la PC lo de los módulos chicos. `engine-typed` no se compiló: puede haber errores de compilación.
 
 ## Próximo paso, en orden
 
@@ -33,11 +33,20 @@ de la versión de PC** (perfil `medium.ini`). No se ganan cuadros bajando gráfi
    cargar: el arreglo está en la b258.
 2. El perfil de guardar ya está leído (en el plan y en PROBLEMAS.md).
 3. Las pruebas de la b257 terminaron. En la b258 queda la memoria contigua; `NV_PAR_RENDER` y `NVSW_ADELANTO`, apagados (se encienden con `=1` y `=192`).
-4. Compilar la b258 en el CI. Si `engine-typed` no compila, arreglar y repetir. **Regla del usuario: una build nueva sólo cuando la anterior está probada entera y revisada.**
-5. Medir la b258 con la lista de abajo.
+4. La b259 se pidió con la b258 sin aprobar, con permiso del usuario, porque trae el rastro de ZR. Si `engine-typed` no compila, arreglar y repetir. **Regla del usuario: una build nueva sólo cuando la anterior está probada entera y revisada.**
+5. Medir la b259: ZR (con `NVSW_RASTRO_TIRO=1`), sonido y guardado.
 6. **PGO sólo después de que una build pase todas las pruebas.** Mostrar antes el cambio del CI y esperar respuesta.
 
-Mientras la consola mide, se puede leer código y escribir para la b258. No para agregarle cosas grandes: cuanto más junte, más cuesta saber qué rompió algo.
+Mientras la consola mide, se puede leer código y escribir para la build siguiente. No para agregarle cosas grandes: cuanto más junte, más cuesta saber qué rompió algo.
+
+## Qué trae la b259 y cómo comprobarlo
+
+| Cambio | Interruptor | Qué mirar |
+|---|---|---|
+| Guardado: la partida vieja pasa a `.nvsw-old` hasta que la nueva tiene su nombre; si se cortó en el medio, vuelve al arrancar | — | Sobrescribir una partida descartable: que cargue y no quede `.nvsw-old`. `[guardado259] recuperado` en `log.txt` sólo tras un corte |
+| Cola de sonido de 6 bloques (128 ms) en vez de 8 (171 ms) | `NVSW_SONIDO_BUFERES`, 4 a 8 | Que no haya cortes en pelea ni al cargar; disparo menos tarde |
+| Rastro de cada toque de ZR | `NVSW_RASTRO_TIRO=1` (apagado) | `[tiro259] toque N` en `log.txt`. Cada línea sale con el toque siguiente: dar uno de más. `pasos ms:acción/grupo`, con `F` si el juego frena el ataque |
+| Física en dos hilos: reserva y creación de hilos comprobadas, señal atómica | `NVSW_FISICA_HILOS=1` (apagado) | Que cargue y no se cierre |
 
 ## Qué trae la b258 y cómo comprobarlo
 

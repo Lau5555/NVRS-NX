@@ -123,6 +123,7 @@ pub fn clean_parts(dir: &Path) -> Vec<String> {
 /// that exists). Its own ending, so that nothing of the player's is ever taken for one.
 const REPLACED: &str = ".nvsw-old";
 
+#[cfg(any(target_os = "horizon", test))]
 fn replaced_name(target: &Path) -> PathBuf {
     let mut name = target.as_os_str().to_owned();
     name.push(REPLACED);

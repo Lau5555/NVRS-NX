@@ -4,7 +4,7 @@ Para un agente que llega de cero. Port de nv-rs (Fallout: New Vegas en Rust) a u
 relojes de fábrica y calidad de PC** (perfil `medium.ini`). No se ganan cuadros bajando gráficos. Reglas y mapa del proyecto: [README.md](README.md).
 
 **Builds:** la **b256** está terminada. La **b257** (memoria contigua, `NV_PAR_RENDER`, lectura adelantada) es la más rápida medida y no tuvo cierres; le falta una sesión larga.
-La **b258** está escrita, sin compilar para la consola ni medir. La b254 y la b255 no se usan (error del compilador, ya resuelto).
+La **b258** se jugó 22 minutos sin cierres, pero no está aprobada (ZR y sonido). La **b259** está escrita, sin medir (última sección). La b254 y la b255 no se usan (error del compilador, ya resuelto).
 Todos los ms son por cuadro y los porcentajes salen de perfiles, con el perfilador puesto. Los renglones inclusivos se solapan: no se suman.
 
 ## Dónde estamos
@@ -232,3 +232,12 @@ Falta saber si `fn_00948310` rechaza la pulsación y dispara después por el bot
   `FRAME_GAP`). La revisión siguió las llamadas y no encontró pasos ni avisos de islas simultáneos en las rutas normales.
 - **Sonido con 4 búferes:** el margen real tras devolver uno es de 64 ms, no 85. Probar 6 y 4 por separado. No vaciar las dos listas de mensajes en el mismo cuadro: cambia el orden.
 - **Foto al final:** si el dibujo no responde, la espera no tiene plazo. Probar sólo en ranuras descartables.
+
+## Escrito para la b259 (25/12), sin medir
+
+- **Guardado:** el arreglo de la segunda revisión, con la terminación `.nvsw-old`. Vale para `.fos`, `.nvse` y el `.ini`. Al arrancar, antes de listar las partidas, se repone la que haya quedado apartada. La prueba aislada cubre cada punto de corte.
+- **Sonido:** 6 bloques en la cola del dispositivo, 128 ms en vez de 171. No arregla los disparos que faltan (`choose_record`, sin medir).
+- **ZR, sólo registro:** `NVSW_RASTRO_TIRO=1` anota de cada toque cuándo lo leyó el juego, si lo vio recién apretado, los intentos de disparo con el estado de las capas 4, 5 y 6, y las balas.
+  El segundo repaso agregó la marca `0x3f0`, con la que el juego descarta el toque, y la secuencia de acción y grupo, que muestra qué cortó un tiro ya empezado.
+- **Ojo al leerlo:** «soltado» incluye los 80 ms que el port retiene cada botón (`HOLD_KEY_MS`): un toque de 60 ms se ve de unos 140.
+- **Física en dos hilos:** corregidos la reserva sin mirar, el hilo que no arranca, la señal común y el tamaño del router. Sigue apagada.

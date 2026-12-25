@@ -12124,6 +12124,7 @@ fn trace_attack_control(e: &mut Engine, this: Ptr<PlayerCharacter>, input: u32, 
         cola: e.global::<u32>(ATTACK_QUEUED),
         traba: e.mem.u8(ATTACK_BUTTON_LATCH),
         arma_lista: process_flag(e, this, 0x454),
+        freno: process_flag(e, this, 0x3f0),
         accion: typed_call!(
             crate::ai::FAMILY,
             0x008a_7570,
