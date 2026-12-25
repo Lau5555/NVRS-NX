@@ -12115,6 +12115,54 @@ fn sync_attack_animation(
     }
 }
 
+/// b259, `NVSW_RASTRO_TIRO=1`: what [`fn_00948310`] finds, told to [`engine_core::rastro_tiro`]. Reads only.
+#[cold]
+fn trace_attack_control(e: &mut Engine, this: Ptr<PlayerCharacter>, input: u32, anim0: u32) {
+    let control = engine_core::rastro_tiro::Control {
+        nuevo: button_state(e, input, 4, 1),
+        abajo: button_state(e, input, 4, 0),
+        cola: e.global::<u32>(ATTACK_QUEUED),
+        traba: e.mem.u8(ATTACK_BUTTON_LATCH),
+        arma_lista: process_flag(e, this, 0x454),
+        accion: typed_call!(
+            crate::ai::FAMILY,
+            0x008a_7570,
+            crate::ai::actor_steps::anim_action(e, crate::word_as(this))
+        )
+        .into_ret()
+        .u32(),
+        grupo: animation_group(e, anim0, 4),
+    };
+    engine_core::rastro_tiro::control(control);
+}
+
+/// The states of the sequences of layers 4, 5 and 6 (99: none), for the same trace.
+#[cold]
+fn trace_layer_states(e: &mut Engine, anim0: u32) -> [u32; 3] {
+    [4u32, 5, 6].map(|layer| {
+        let sequence = typed_call!(
+            crate::animation::FAMILY,
+            0x0049_1040,
+            crate::animation::anim_object::current_sequence_of_group(
+                e,
+                crate::word_as(anim0),
+                crate::word_as(layer)
+            )
+        )
+        .addr();
+        if sequence == 0 {
+            return 99;
+        }
+        typed_call!(
+            crate::ai::FAMILY,
+            0x0080_41a0,
+            crate::ai::actor_frame::generic_location(e, crate::word_as(sequence))
+        )
+        .into_ret()
+        .u32()
+    })
+}
+
 // Typed from 00948310
 /// The player's attack button handling.
 pub fn fn_00948310(e: &mut Engine, this: Ptr<PlayerCharacter>) -> bool {
@@ -12171,6 +12219,9 @@ pub fn fn_00948310(e: &mut Engine, this: Ptr<PlayerCharacter>) -> bool {
         action = vats_attack_step(e, anim0, input, weapon);
     } else {
         e.set_global(VATS_ATTACK_DELAY, 0u32);
+    }
+    if engine_core::rastro_tiro::encendido() {
+        trace_attack_control(e, this, input, anim0);
     }
     if process_flag(e, this, 0x3f0) {
         e.set_global(ATTACK_QUEUED, 0u32);
@@ -12534,6 +12585,7 @@ pub fn fn_00948310(e: &mut Engine, this: Ptr<PlayerCharacter>) -> bool {
         }
         // xNVSE's `PreventFiring` (the call at 00949cf1): with the mods' attacking disabled the
         // attack does not start.
+        let layers = engine_core::rastro_tiro::encendido().then(|| trace_layer_states(e, anim0));
         let alt = e.controls_alt();
         let started = if alt != 0 && alt & engine_core::extend::controls_alt::ATTACKING != 0 {
             false
@@ -12551,6 +12603,13 @@ pub fn fn_00948310(e: &mut Engine, this: Ptr<PlayerCharacter>) -> bool {
             .u8()
                 != 0
         };
+        if let Some(capas) = layers {
+            engine_core::rastro_tiro::intento(engine_core::rastro_tiro::Intento {
+                grupo: group,
+                empezo: started,
+                capas,
+            });
+        }
         if started
             && weapon != 0
             && (typed_call!(

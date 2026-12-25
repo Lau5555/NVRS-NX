@@ -502,6 +502,10 @@ pub fn xinput_get_state(e: &mut Engine, user: u32, state: Ptr) -> u32 {
         e.mem.write(state.addr(), &bytes);
     }
     if user == 0 && state.addr() == GAME_PAD_STATE {
+        // b259: el gatillo derecho (`bRightTrigger`, +7), como lo ve el juego.
+        if bytes[7] != 0 {
+            engine_core::rastro_tiro::leido();
+        }
         state!(e).pads.guardados = (result == ERROR_SUCCESS).then(|| sticks_of(&bytes));
         #[cfg(target_os = "horizon")]
         d3d9_wgpu::pad_timing::guardado();

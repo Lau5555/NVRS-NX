@@ -632,6 +632,12 @@ fn publicar_mando(buttons: u64, sticks: [[i32; 2]; 2]) {
         let ahora = bits_de(&mando);
         PULSADOS.fetch_or(ahora & !antes, Ordering::Relaxed);
         SOLTADOS.fetch_or(antes & !ahora, Ordering::Relaxed);
+        // b259 (`NVSW_RASTRO_TIRO=1`): ZR es el bit 17.
+        if ahora & !antes & (1 << 17) != 0 {
+            engine_core::rastro_tiro::apretado();
+        } else if antes & !ahora & (1 << 17) != 0 {
+            engine_core::rastro_tiro::soltado();
+        }
         d3d9_wgpu::pad_timing::muestra([mando.sticks[2], mando.sticks[3]]);
         *ultimo = Some(mando);
     }

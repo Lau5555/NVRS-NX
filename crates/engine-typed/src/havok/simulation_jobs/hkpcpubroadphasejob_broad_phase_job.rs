@@ -276,7 +276,7 @@ pub fn hk_cpu_broad_phase_job(e: &mut Engine, owner: Ptr, second: u32, job: Ptr)
             fire_impulse_limit_breached(e, world, group);
             raise_flag(e, flag, 2);
         } else {
-            if e.mem.u8(flag) != 2 {
+            if crate::havok::shared_step::flag_value(e, flag) != 2 {
                 profile_record(e, LABEL_TT_WAIT_FOR_SOLVER_CALLBACKS);
                 wait_for_flag(e, flag, false);
                 profile_record(e, PROFILE_END);

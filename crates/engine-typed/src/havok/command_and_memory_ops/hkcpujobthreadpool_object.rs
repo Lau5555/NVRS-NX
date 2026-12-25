@@ -56,6 +56,11 @@ fn give_working_memory(e: &mut Engine, router: u32) -> u32 {
     e.mem.set_u32(router + 0xc, memory);
     e.mem.set_u32(router + 0x18, memory);
     let block = e.vcall(memory, 4, &args![WORKING_MEMORY]).u32();
+    // With no block the thread would write from address 0 on.
+    assert!(
+        block != 0,
+        "havok: no memory for a pool thread (NVSW_FISICA_HILOS)"
+    );
     e.mem.set_u32(router, block);
     e.mem.set_u32(router + 4, block);
     e.mem
@@ -76,7 +81,8 @@ pub fn hk_worker_thread_func(e: &mut Engine, thread: Ptr) -> u32 {
         API_SET_THREAD_IDEAL_PROCESSOR,
         &args![current_thread, ideal_processor],
     );
-    e.with_stack(0x20, |e, router| {
+    // The router's last word is at +0x20 (`hk_free_list_memory_system`'s thread index).
+    e.with_stack(0x30, |e, router| {
         let router = router.addr();
         typed_call!(
             FAMILY,

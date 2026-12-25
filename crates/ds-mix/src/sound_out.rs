@@ -1095,8 +1095,14 @@ pub mod audout {
     /// What one buffer holds: 0x1000 bytes, 1024 frames (21.3 ms) of stereo 16-bit, and the
     /// alignment libnx asks of the samples' block.
     const BUFFER_BYTES: usize = 0x1000;
-    /// How many buffers the device has: eight, 170 ms in flight, each refilled as it is released.
-    const BUFFERS: usize = 8;
+    /// How many buffers the device has, each refilled as it is released: six, 128 ms in flight (b259; eight and 171 ms
+    /// before, heard as a late shot). `NVSW_SONIDO_BUFERES`, 4 to 8, asks for another number.
+    fn buffers() -> usize {
+        std::env::var("NVSW_SONIDO_BUFERES")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .map_or(6, |n: usize| n.clamp(4, 8))
+    }
     /// How long a wait for released buffers lasts before the thread looks at its stop flag
     /// (`audoutWaitPlayFinish`'s timeout; libnx's own longest is 1 s).
     const WAIT_NS: u64 = 100_000_000;
@@ -1359,7 +1365,7 @@ pub mod audout {
         nota("hilo del sonido arrancado", &mut archivo);
         // Y por stderr, por si el archivo de la SD no se pudo abrir: una de las dos vías llega.
         eprintln!("sound: audout: hilo del sonido arrancado");
-        let mut slots: Vec<Slot> = (0..BUFFERS).map(|_| Slot::new()).collect();
+        let mut slots: Vec<Slot> = (0..buffers()).map(|_| Slot::new()).collect();
         let mut frames = vec![0f32; (BUFFER_BYTES / 4) * usize::from(CHANNELS)];
         if !esperar_dispositivo(&*source, &mut frames, &stop) {
             return;
@@ -1367,7 +1373,7 @@ pub mod audout {
         for slot in &mut slots {
             give(&*source, &mut frames, &mut slot.buffer);
         }
-        nota(&format!("{BUFFERS} búferes dados"), &mut archivo);
+        nota(&format!("{} búferes dados", slots.len()), &mut archivo);
         let mut returned = 0u64;
         let (mut mezcla_us, mut mezcla_max, mut espera_max) = (0u64, 0u64, 0u64);
         // Lo que salió en el búfer anterior, y el pico de la tanda: un búfer repetido es un flujo

@@ -135,7 +135,12 @@ pub fn construct_starts_the_threads_with_ideal_processors_from_the_thread_number
             ((index as i32 + 1) % processors) as u32
         };
         e.mem.set_u32(r + 0x1c, ideal);
-        create_thread(e, pool, r);
+        let failed = create_thread(e, pool, r) != 0;
+        // The pool counts this thread already: a step would wait for ever for one that never started.
+        assert!(
+            !(failed && crate::havok::shared_step::enabled()),
+            "havok: pool thread {index} was not made (NVSW_FISICA_HILOS)"
+        );
         offset = offset.wrapping_add(4);
         index += 1;
     }

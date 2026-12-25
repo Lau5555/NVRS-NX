@@ -2274,6 +2274,17 @@ impl Mem {
         Some(unsafe { std::sync::atomic::AtomicU32::from_ptr(self.host_at(a).cast()) })
     }
 
+    /// The byte at `a` as an atomic, for a flag two real threads share: [`Mem::atomic_u32`] of its word (`None` when its
+    /// page is not mapped).
+    pub fn atomic_u8(&self, a: u32) -> Option<&std::sync::atomic::AtomicU8> {
+        let word = self.atomic_u32(a & !3)?;
+        // SAFETY: one byte of the word `atomic_u32` answered for, which lives as long; the guest is little-endian as
+        // the host is, so the byte at `a` is that far into it.
+        Some(unsafe {
+            std::sync::atomic::AtomicU8::from_ptr(word.as_ptr().cast::<u8>().add((a & 3) as usize))
+        })
+    }
+
     /// [`Mem::alloc`], keeping the size asked for (`n`, 1 for 0) for [`Mem::asked_size`]. With the
     /// thread heap on, a block of one of the exe's pools comes from it (`mem/pools.rs`).
     pub fn alloc_asked(&mut self, n: u32) -> u32 {

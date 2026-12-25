@@ -12,7 +12,7 @@
 //! that call go on without the lock and be counted, and the game does not stop.
 
 use engine_core::Engine;
-use std::sync::atomic::{fence, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 /// The longest a listener call waits for another thread's.
@@ -57,19 +57,29 @@ fn wait_until(mut set: impl FnMut() -> bool, longest: Duration) -> bool {
 /// core wrote before the flag is read after it.
 pub fn wait_for_flag(e: &Engine, flag: u32, exported_is_enough: bool) {
     let set = || {
-        let value = std::hint::black_box(e.mem.u8(flag));
+        let value = flag_value(e, flag);
         value == 2 || (exported_is_enough && value == 1)
     };
     assert!(
         wait_until(set, FLAG_WAIT),
         "havok: the flag at {flag:#x} is waited on for ever"
     );
-    fence(Ordering::Acquire);
+}
+
+/// That flag now, and what the other thread wrote before it.
+pub fn flag_value(e: &Engine, flag: u32) -> u8 {
+    match e.mem.atomic_u8(flag) {
+        Some(byte) => byte.load(Ordering::Acquire),
+        None => e.mem.u8(flag),
+    }
 }
 
 /// Sets that flag after everything this thread wrote before.
 pub fn raise_flag(e: &mut Engine, flag: u32, value: u8) {
-    fence(Ordering::Release);
+    if let Some(byte) = e.mem.atomic_u8(flag) {
+        byte.store(value, Ordering::Release);
+        return;
+    }
     e.mem.set_u8(flag, value);
 }
 

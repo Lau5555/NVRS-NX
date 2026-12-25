@@ -2038,6 +2038,15 @@ fn main() {
                 }
             }
         }
+        // b259: una partida que la corrida anterior apartó y no llegó a reemplazar vuelve a su nombre, antes de que el
+        // juego las liste. También el `.ini` de la carpeta de arriba.
+        if let Some(saves) = std::env::var_os("NV_SAVE_OUT").map(std::path::PathBuf::from) {
+            for dir in [Some(saves.as_path()), saves.parent()].into_iter().flatten() {
+                for name in host::save_out::restore_replaced(dir) {
+                    log(&format!("[guardado259] recuperado {name}: la copia anterior se cortó"));
+                }
+            }
+        }
         let overlays = std::env::var("NVSW_SALTYNX").ok().filter(|s| !s.trim().is_empty())
             .or_else(|| d3d9_wgpu::frame_rate::panel::startup_setting("nv-rs Switch", "bSaltyNX"));
         d3d9_wgpu::nativo::overlay::start(overlays.is_some_and(|v| v.trim() == "1"));

@@ -119,6 +119,62 @@ pub fn clean_parts(dir: &Path) -> Vec<String> {
     removed
 }
 
+/// b259: what the file being replaced is called while its new copy takes its name (Horizon does not rename over a file
+/// that exists). Its own ending, so that nothing of the player's is ever taken for one.
+const REPLACED: &str = ".nvsw-old";
+
+fn replaced_name(target: &Path) -> PathBuf {
+    let mut name = target.as_os_str().to_owned();
+    name.push(REPLACED);
+    PathBuf::from(name)
+}
+
+/// b259: `temporary`, complete, takes the name `target` where a rename cannot replace a file. The old file is only
+/// deleted once the new one has its name: before, a stop between the two left neither. A stop part-way is put right by
+/// [`restore_replaced`] at the next start; an error here puts the old file back.
+#[cfg(any(target_os = "horizon", test))]
+fn put_in_place(temporary: &Path, target: &Path) -> std::io::Result<()> {
+    if std::fs::metadata(target).is_err() {
+        return std::fs::rename(temporary, target);
+    }
+    let old = replaced_name(target);
+    if std::fs::metadata(&old).is_ok() {
+        std::fs::remove_file(&old)?;
+    }
+    std::fs::rename(target, &old)?;
+    if let Err(e) = std::fs::rename(temporary, target) {
+        let _ = std::fs::rename(&old, target);
+        return Err(e);
+    }
+    let _ = std::fs::remove_file(&old);
+    Ok(())
+}
+
+/// b259: at the start, before the game lists its saves: a file [`put_in_place`] had set aside goes back to its name
+/// when the run ended before the new one took it, and is deleted when the new one is there. The names put back.
+pub fn restore_replaced(dir: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return vec![];
+    };
+    let names: Vec<String> = entries
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .collect();
+    let mut restored = Vec::new();
+    for name in names {
+        let Some(own) = name.strip_suffix(REPLACED).filter(|own| !own.is_empty()) else {
+            continue;
+        };
+        let (old, target) = (dir.join(&name), dir.join(own));
+        if std::fs::metadata(&target).is_ok() {
+            let _ = std::fs::remove_file(&old);
+        } else if std::fs::rename(&old, &target).is_ok() {
+            restored.push(own.to_string());
+        }
+    }
+    restored
+}
+
 /// What the player starts the game with, for the warnings' words.
 #[cfg(windows)]
 const START: &str = "Play.exe";
@@ -756,17 +812,12 @@ fn run_checked(
             }
             // Bloque 125: en la Switch sin `create_dir_all` (la carpeta ya está en la SD; en la
             // consola crear carpetas desde el NRO trabó el arranque) y, como el sistema de archivos
-            // de Horizon no deja renombrar sobre un archivo que existe, el anterior se borra antes
-            // del rename (el temporal ya está completo en la SD).
+            // de Horizon no deja renombrar sobre un archivo que existe, el anterior se aparta y se
+            // borra recién cuando el nuevo tiene su nombre ([`put_in_place`], b259).
             #[cfg(target_os = "horizon")]
             let written = {
                 let _ = dir;
-                write_part(temporary, bytes).and_then(|()| {
-                    if std::fs::metadata(target).is_ok() {
-                        std::fs::remove_file(target)?;
-                    }
-                    std::fs::rename(temporary, target)
-                })
+                write_part(temporary, bytes).and_then(|()| put_in_place(temporary, target))
             };
             #[cfg(not(target_os = "horizon"))]
             let written = dir
@@ -1349,6 +1400,39 @@ mod tests {
             },
         );
         assert_eq!(std::fs::read(dir.join("gone.fos")).unwrap(), b"kept");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// b259: a save replaced in place, the error that gives the old one back, and each point a run can stop at.
+    #[test]
+    fn the_old_save_is_kept_until_the_new_one_has_its_name() {
+        let dir = std::env::temp_dir().join(format!("nv-save-replace-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (save, part) = (dir.join("a.fos"), dir.join("a.fos.part"));
+        let old = replaced_name(&save);
+        let read = |p: &Path| std::fs::read(p).ok();
+        // The first copy, then one over it.
+        for bytes in [b"one", b"two"] {
+            std::fs::write(&part, bytes).unwrap();
+            put_in_place(&part, &save).unwrap();
+            assert_eq!(read(&save).as_deref(), Some(&bytes[..]));
+            assert!(!part.exists() && !old.exists());
+        }
+        // No new copy to rename: the old one is back.
+        assert!(put_in_place(&part, &save).is_err());
+        assert_eq!(read(&save).as_deref(), Some(&b"two"[..]));
+        assert!(!old.exists());
+        // Stopped before the new one took the name.
+        std::fs::rename(&save, &old).unwrap();
+        std::fs::write(dir.join("notes.old"), b"x").unwrap();
+        assert_eq!(restore_replaced(&dir), vec!["a.fos".to_string()]);
+        assert_eq!(read(&save).as_deref(), Some(&b"two"[..]));
+        // Stopped after it: the new one stays.
+        std::fs::write(&old, b"one").unwrap();
+        assert!(restore_replaced(&dir).is_empty());
+        assert_eq!(read(&save).as_deref(), Some(&b"two"[..]));
+        assert!(!old.exists() && dir.join("notes.old").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

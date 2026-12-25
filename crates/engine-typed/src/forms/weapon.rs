@@ -2803,6 +2803,9 @@ fn fire_shots(e: &mut Engine, shot: &mut Fire, mut spread: f32, target: u32) {
         shots = shots.wrapping_sub(1);
     }
 
+    if shot.is_player {
+        engine_core::rastro_tiro::bala(fired);
+    }
     fire_after_shots(e, shot, fired);
 }
 
