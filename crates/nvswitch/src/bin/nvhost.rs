@@ -239,7 +239,7 @@ fn soltar_reserva() {
 /// El bloque de `scripts/patch.py` con el que se compiló: `log.txt` dice cuál corre, para no
 /// mirar la corrida de un build viejo creyendo que es la última.
 #[cfg(target_os = "horizon")]
-const PARCHE: u32 = 256;
+const PARCHE: u32 = 258;
 
 /// Bloque 73: la memoria de transferencia de nvdrv (`__nx_nv_transfermem_size`, weak en libnx con
 /// 8 MiB). nvservices guarda ahí lo de cada handle de nvmap, y deko3d hace un `DkMemBlock` por
@@ -1303,7 +1303,7 @@ fn poner_fallout_ini_de_la_switch() {
             return;
         }
     };
-    let texto = con_ini_de_prueba(texto, "Fallout.ini");
+    let texto = con_ini_de_prueba(con_cache_de_sonido(texto), "Fallout.ini");
     let hilos = texto
         .lines()
         .filter_map(|l| l.split_once('='))
@@ -1410,6 +1410,9 @@ fn conservar_opciones_del_juego(propio: &str, viejo: &str) {
 const OPCIONES_DEL_JUEGO: [&str; 4] = ["Audio", "Controls", "Interface", "GamePlay"];
 #[cfg_attr(not(target_os = "horizon"), allow(dead_code))]
 const OPCIONES_SUELTAS: [(&str, &str); 1] = [("Display", "fGamma")];
+/// b258: las de `[Audio]` que no son del menú: sin esto, una prueba con `NVSW_INI` las dejaba en `FalloutPrefs-switch.ini`.
+#[cfg_attr(not(target_os = "horizon"), allow(dead_code))]
+const NO_SON_DEL_MENU: [&str; 2] = ["iAudioCacheSize", "iMaxSizeForCachedSound"];
 
 /// `propio` con las claves del menú del juego que `juego` tiene con otro valor (o que `propio` no
 /// tiene), y cuántas cambiaron. Conserva el fin de línea de `propio`.
@@ -1432,7 +1435,11 @@ fn mezclar_opciones_del_juego(propio: &str, juego: &str) -> (String, usize) {
         }
         let Some((clave, valor)) = l.split_once('=') else { continue };
         let (clave, valor) = (clave.trim(), valor.trim());
-        if clave.is_empty() || l.starts_with(';') || !quiere(&seccion, clave) {
+        if clave.is_empty()
+            || l.starts_with(';')
+            || !quiere(&seccion, clave)
+            || NO_SON_DEL_MENU.iter().any(|k| k.eq_ignore_ascii_case(clave))
+        {
             continue;
         }
         if valor_ini(&texto, &seccion, clave).as_deref() == Some(valor) {
@@ -1463,6 +1470,39 @@ fn valor_ini(texto: &str, seccion: &str, clave: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// b258: la caché de sonidos del juego, en la copia que lee. Con sus 256 KB por sonido, 115 de los 132 disparos en primera
+/// persona no entran (el juego les suma 0,25 s de silencio) y se leen de la SD en cada tiro: suenan hasta 0,8 s tarde. Con
+/// estos valores, 2 lecturas en vez de 32. Un valor distinto del original lo puso el usuario: queda. `NVSW_SONIDO_CACHE=0`
+/// deja los del juego.
+#[cfg(target_os = "horizon")]
+fn con_cache_de_sonido(texto: String) -> String {
+    if std::env::var("NVSW_SONIDO_CACHE").is_ok_and(|v| v.trim() == "0") {
+        return texto;
+    }
+    let (nuevo, hechas) = poner_cache_de_sonido(&texto);
+    log(&format!("[nvhost] b258: caché de sonidos, {hechas} de 2 claves cambiadas (NVSW_SONIDO_CACHE=0 las deja)"));
+    nuevo
+}
+
+/// (clave de `[Audio]`, valor original, valor de la consola), en KB.
+#[cfg(any(target_os = "horizon", test))]
+const CACHE_DE_SONIDO: [(&str, &str, &str); 2] =
+    [("iAudioCacheSize", "2048", "16384"), ("iMaxSizeForCachedSound", "256", "2048")];
+
+/// `texto` con [`CACHE_DE_SONIDO`] donde esté el valor original o falte la clave, y cuántas cambió.
+#[cfg(any(target_os = "horizon", test))]
+fn poner_cache_de_sonido(texto: &str) -> (String, usize) {
+    let mut nuevo = texto.to_string();
+    let mut hechas = 0;
+    for (clave, original, valor) in CACHE_DE_SONIDO {
+        if valor_ini(&nuevo, "Audio", clave).is_none_or(|v| v == original) {
+            nuevo = poner_ini(&nuevo, "Audio", clave, valor);
+            hechas += 1;
+        }
+    }
+    (nuevo, hechas)
 }
 
 /// Bloque 224: `NVSW_INI=LOD:fLODFadeOutMultObjects:1.5;General:bUseThreadedAI:1` (en `entorno.txt`;
@@ -2448,6 +2488,20 @@ mod pruebas_opciones_del_juego {
 
     /// Lo que ya coincide no cuenta como cambio.
     /// Bloque 224: cambia la clave que está, agrega la que falta y deja el resto igual.
+    #[test]
+    fn la_cache_de_sonido_respeta_lo_que_puso_el_usuario() {
+        let ini = "[Audio]\r\niAudioCacheSize=2048\r\niMaxSizeForCachedSound=512\r\n";
+        let (n, hechas) = super::poner_cache_de_sonido(ini);
+        assert_eq!((n.as_str(), hechas), ("[Audio]\r\niAudioCacheSize=16384\r\niMaxSizeForCachedSound=512\r\n", 1));
+        let (n, hechas) = super::poner_cache_de_sonido("[General]\nx=1\n");
+        assert_eq!(hechas, 2);
+        assert_eq!(super::valor_ini(&n, "Audio", "iMaxSizeForCachedSound").as_deref(), Some("2048"));
+        // Y no pasan de la copia del juego al archivo del usuario; las del menú, sí.
+        let (n, cambios) = super::mezclar_opciones_del_juego("", "[Audio]\niAudioCacheSize=16384\nfMusicVolume=0.5\n");
+        assert_eq!(cambios, 1);
+        assert!(n.contains("fMusicVolume=0.5") && !n.contains("iAudioCacheSize"));
+    }
+
     #[test]
     fn las_claves_de_prueba_van_en_su_seccion() {
         let ini = "[LOD]\nfA=5\nfB=2\n[General]\nfA=9\n";

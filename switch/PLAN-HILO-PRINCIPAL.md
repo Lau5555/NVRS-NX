@@ -3306,6 +3306,30 @@ Dos pasadas de cada build, partida 17, reloj de fábrica. Memoria libre mínima 
 4. **Cuadros solapados** (fase B): sigue siendo lo que más puede dar al aire libre, y lo más riesgoso.
 5. **Hipótesis, sin comprobar:** instalado como programa propio en vez de NRO, el código podría ir en páginas de 2 MB, y permitiría pedir el cuarto núcleo.
 
+## b254 y b255 · 24/12
+
+El usuario pidió dos builds: la recomendada (**b254**) y la que lleva los cinco pasos de la revisión de la base (**b255**).
+
+| Paso | b254 | b255 |
+|---|---|---|
+| 1. Lista de funciones calientes al día | sí | sí |
+| 2. Guardar sin preguntar por la vigilancia (`STORE_WATCH`) | sí | sí |
+| 3. Nativas sin comprobar (`always_direct`, nueve direcciones de excepción) | sí | sí |
+| 4. Memoria del juego seguida, sin prueba en cada acceso (`CONTIGUOUS`) | no | sí |
+| 5. Reparto del cuadro: visibilidad en varios núcleos y lectura por adelantado | no | sí |
+
+- **Paso 4.** La ventana alta queda a su distancia real de la baja, con lugar pedido al mismo heap; el hueco (992 MiB) vuelve al heap y
+  lo usa el host. Los primeros 64 KiB quedan sin permiso: un puntero nulo corta el programa e informa Atmosphère. Un puntero perdido al hueco o a más
+  de 2 GiB ya no se detecta: puede leer o pisar memoria del host. `NVSW_MEM_CHECADA` y `NV_BLOCK_CHECK` ya no ven los accesos comunes.
+- **Paso 5, y por qué no es «un cuadro mientras se dibuja el anterior».** Con las plantillas, dibujar en el principal es sobre todo leer la escena y
+  compararla. Para solapar cuadros habría que copiar eso mismo antes de que cambie, a un costo parecido, y el hilo de dibujo viejo no corre
+  con las plantillas (los bloques 42–67 nunca pasaron a la base). En su lugar: `NV_PAR_RENDER` encendido (2 ayudantes, nodos de 32 hijos o más; el
+  principal ya participa porque `caller_swap` dejó de negarse) y `adelanto.rs`, un hilo que lee las próximas pasadas para que estén en la L2.
+  No agrega retraso al control. Apagar: `NV_PAR_RENDER=0`, `NVSW_ADELANTO=0`.
+- **Al medir b255:** normal, `NV_PAR_RENDER=0`, `NVSW_ADELANTO=0` y las dos juntas, contra b254. `NV_PAR_RENDER=1` se hundía a 1–2,7 FPS; la causa
+  (un aviso a la SD en cada reparto) está corregida pero sin comprobar.
+- Al integrar cambios de Phase, correr `switch/scripts/perf/revisar_nativas.py`: dice qué dirección falta en la lista del paso 3.
+
 ## b254: cierre al cargar una partida (24/12)
 
 - **Qué pasó:** 4 cierres en 4 cargas, los 4 iguales (`read of unmapped memory`, `00865360 < 008492b0 < 005c54d0`). La b253 carga bien.

@@ -396,6 +396,8 @@ pub fn draw_types(
             local[i as usize] = packet::renderer(e, acc, i).addr();
         }
     }
+    // Switch (b255): otro hilo lee antes que éste lo que estas pasadas van a mirar.
+    engine_core::adelanto::pedir(e, &local[..n as usize], low, high);
     own::with_cursors(e, acc, |e, c| {
         if count != 0 {
             let mut i = 0u32;
@@ -479,6 +481,7 @@ pub fn draw_types(
             c.set_active(e, best, active);
         }
     });
+    engine_core::adelanto::fin();
     let mut i = 0u32;
     while i < packet::renderer_count(e, acc) {
         let holder = local[(i as usize + 2).min(MAX_RENDERERS as usize + 1)];

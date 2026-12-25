@@ -498,7 +498,9 @@ mod host {
     // newlib's heap, and the kernel's own query (libnx's `svcGetInfo`).
     extern "C" {
         fn memalign(alignment: usize, size: usize) -> *mut c_void;
+        fn malloc(size: usize) -> *mut c_void;
         fn free(ptr: *mut c_void);
+        fn svcSetMemoryPermission(addr: *mut c_void, size: usize, perm: u32) -> u32;
         fn svcGetInfo(out: *mut u64, id: u32, handle: u32, id1: u64) -> u32;
     }
 
@@ -547,6 +549,9 @@ mod host {
     /// The host address of guest address [`HIGH_START`] (the high window's first byte), 0 when the
     /// console has no block for the window.
     static HIGH_BASE: AtomicUsize = AtomicUsize::new(0);
+    /// The heap's block that holds the high window when it isn't the block's first byte
+    /// ([`contiguous_windows`]), else 0.
+    static HIGH_BLOCK: AtomicUsize = AtomicUsize::new(0);
     /// The host buffer the table of mapped pages lives in: a block of the heap of its own, never
     /// part of a window (host memory, so nothing maps it).
     static TABLE_SRC: AtomicUsize = AtomicUsize::new(0);
@@ -572,6 +577,11 @@ mod host {
 
     /// Switch (bloque 35): las lecturas por debajo siguen mirando la tabla (punteros casi nulos).
     pub const UNCHECKED_FROM: usize = 0x1_0000;
+
+    /// The bytes of the low window.
+    pub fn low_len() -> usize {
+        LOW_LEN.load(Ordering::Relaxed)
+    }
 
     pub fn high() -> *mut u8 {
         HIGH_BASE.load(Ordering::Relaxed) as *mut u8
@@ -615,9 +625,12 @@ mod host {
             HIGH_START + HIGH
         ));
         log_regions();
-        let low = low_window();
-        // SAFETY: a fresh block of the heap, aligned to a page; nothing else holds it.
-        let high = unsafe { memalign(PAGE, HIGH) };
+        let (low, high) = if super::CONTIGUOUS {
+            contiguous_windows()
+        } else {
+            // SAFETY: a fresh block of the heap, aligned to a page; nothing else holds it.
+            (low_window(), unsafe { memalign(PAGE, HIGH) })
+        };
         if high.is_null() {
             crate::engine::start_mark(&format!(
                 "[start] 5a1 guest memory: sin memoria para la ventana alta ({HIGH:#x} bytes): \
@@ -650,6 +663,53 @@ mod host {
         TABLE_SRC.store(table as usize, Ordering::Relaxed);
         MODE.store(READY, Ordering::Relaxed);
         (low.cast(), table.cast())
+    }
+
+    /// The first guest bytes, which no page maps: a null pointer's fields.
+    const NULL_AREA: usize = UNCHECKED_FROM;
+
+    /// Switch (b255, [`super::CONTIGUOUS`]): the two windows at the distance their guest addresses have, so that
+    /// guest address `a` of either is at the low one's first byte plus `a` and an access asks nothing. The heap
+    /// gives the low window; then a block for the hole between them (992 MiB), sized for the next one to begin at or
+    /// just below the high window's place; then that one; and the hole goes back to the heap, where the host's own
+    /// blocks live from here on. The first 64 KiB lose their permissions: an access through a null pointer stops the
+    /// process there (a crash report in `atmosphere/crash_reports`), where the table of pages used to stop the run.
+    /// What nothing stops any more is a wild pointer into the hole or above 0x80000000: it reads, or writes, the
+    /// host's own memory.
+    fn contiguous_windows() -> (*mut u8, *mut c_void) {
+        const SLACK: usize = 0x4_0000;
+        // SAFETY: blocks of the heap of ours, freed once at most.
+        unsafe {
+            let low = memalign(PAGE, LOW);
+            if low.is_null() {
+                panic!("guest memory: the console has no block of {LOW:#x} bytes (b255 needs it whole)");
+            }
+            let place = low as usize + HIGH_START;
+            // How much the hole's block asks for: what lies between, less room for the heap's own headers.
+            let hole = malloc(HIGH_START - LOW - SLACK);
+            let block = malloc(HIGH + 2 * SLACK);
+            let (from, to) = (block as usize, block as usize + HIGH + 2 * SLACK);
+            crate::engine::start_mark(&format!(
+                "[start] b255 guest memory: ventana baja en {low:p}, hueco en {hole:p}, ventana alta pedida en \
+                 {place:#x}, bloque {from:#x}..{to:#x}"
+            ));
+            if hole.is_null() || block.is_null() || from > place || to < place + HIGH {
+                panic!(
+                    "guest memory: the heap did not give the two windows at their distance (b255); the build \
+                     without the contiguous memory runs here"
+                );
+            }
+            free(hole);
+            LOW_BASE.store(low as usize, Ordering::Relaxed);
+            LOW_LEN.store(LOW, Ordering::Relaxed);
+            HIGH_BLOCK.store(from, Ordering::Relaxed);
+            let refused = svcSetMemoryPermission(low, NULL_AREA, 0);
+            crate::engine::start_mark(&format!(
+                "[start] b255 guest memory: memoria seguida desde {low:p}; primeros {NULL_AREA:#x} bytes sin permiso \
+                 ({refused:#x})"
+            ));
+            (low.cast(), place as *mut c_void)
+        }
     }
 
     /// The low window: [`LOW`] bytes of the heap, or three quarters, a half, a quarter of them (a
@@ -744,11 +804,16 @@ mod host {
             free(table as *mut c_void);
         }
         let high = HIGH_BASE.swap(0, Ordering::Relaxed);
+        let block = HIGH_BLOCK.swap(0, Ordering::Relaxed);
         if high != 0 {
-            free(high as *mut c_void);
+            free(if block != 0 { block } else { high } as *mut c_void);
         }
         let low = LOW_BASE.swap(0, Ordering::Relaxed);
         if low != 0 {
+            if super::CONTIGUOUS {
+                // Readable and writable again before the heap writes in it.
+                svcSetMemoryPermission(low as *mut c_void, NULL_AREA, 3);
+            }
             free(low as *mut c_void);
         }
         LOW_LEN.store(0, Ordering::Relaxed);
@@ -843,6 +908,13 @@ const _: fn() = || {
     fn movable<T: Send>() {}
     movable::<Mem>();
 };
+
+/// Switch, b255: whether the console's guest memory is one stretch, the high window at its guest distance from the
+/// low one (`host::contiguous_windows`), so that a plain load or store is the access alone: no test of the window and
+/// no table. `NVSW_MEM_CHECADA=1` and `NV_BLOCK_CHECK` then don't see the plain accesses.
+/// `NVSW_MEMORIA_PARTIDA=1` when building puts the two blocks and the test back.
+pub const CONTIGUOUS: bool =
+    cfg!(target_os = "horizon") && option_env!("NVSW_MEMORIA_PARTIDA").is_none();
 
 /// Whether a plain guest store asks for the store diagnostics (`Mem::store_diag`: the write watch, the block
 /// check's store mode, the race census, the store track, the store log). Switch, b254: not in the console's build,
@@ -1037,7 +1109,7 @@ impl Space {
     #[cfg(target_os = "horizon")]
     #[inline(always)]
     fn host_of(&self, a: usize) -> *mut u8 {
-        if a >= host::HIGH_START {
+        if !CONTIGUOUS && a >= host::HIGH_START {
             self.high.wrapping_add(a - host::HIGH_START)
         } else {
             self.base.wrapping_add(a)
@@ -3458,6 +3530,12 @@ impl Mem {
         #[cfg(target_os = "horizon")]
         let (base, unchecked) = self.space.window();
         #[cfg(target_os = "horizon")]
+        if CONTIGUOUS {
+            // SAFETY: an address the game may use lies in one of the two windows, heap memory that stays for the
+            // run ([`CONTIGUOUS`]); a null one's page has no permission.
+            return unsafe { std::ptr::read_unaligned(base.add(a as usize).cast::<[u8; N]>()) };
+        }
+        #[cfg(target_os = "horizon")]
         if (a as usize).wrapping_sub(host::UNCHECKED_FROM) < unchecked {
             // SAFETY: `[a, a + 8)` lies in the low window, heap memory of the guest space that
             // stays allocated for the run ([`host::unchecked`]). A plain load, as below.
@@ -3534,6 +3612,13 @@ impl Mem {
         #[cfg(target_os = "horizon")]
         let (base, unchecked) = self.space.window();
         #[cfg(target_os = "horizon")]
+        if CONTIGUOUS {
+            // SAFETY: as in `Mem::load`.
+            return Some(u32::from_le_bytes(unsafe {
+                std::ptr::read_unaligned(base.add(a as usize).cast::<[u8; 4]>())
+            }));
+        }
+        #[cfg(target_os = "horizon")]
         if (a as usize).wrapping_sub(host::UNCHECKED_FROM) < unchecked {
             // SAFETY: as in `Mem::load`'s unchecked read.
             return Some(u32::from_le_bytes(unsafe {
@@ -3599,6 +3684,12 @@ impl Mem {
         debug_assert!(N <= 8);
         #[cfg(target_os = "horizon")]
         let (base, unchecked) = self.space.window();
+        #[cfg(target_os = "horizon")]
+        if CONTIGUOUS {
+            // SAFETY: as in `Mem::load`.
+            unsafe { std::ptr::write_unaligned(base.add(a as usize).cast::<[u8; N]>(), b) };
+            return;
+        }
         #[cfg(target_os = "horizon")]
         if (a as usize).wrapping_sub(host::UNCHECKED_FROM) < unchecked {
             // SAFETY: as in `Mem::load`'s unchecked read: eight bytes of the low window.
@@ -3824,6 +3915,21 @@ impl Mem {
         } else {
             None
         }
+    }
+
+    /// Switch (b255): a look at guest memory for a thread that only warms the cache ([`Peek`]); `None` off the
+    /// console, where the pages of the guest space are not all there to be read.
+    pub fn vistazo(&self) -> Option<Peek> {
+        #[cfg(target_os = "horizon")]
+        {
+            let len = host::low_len();
+            return (len != 0).then_some(Peek {
+                base: self.space.base.cast_const(),
+                len,
+            });
+        }
+        #[cfg(not(target_os = "horizon"))]
+        None
     }
 
     /// NUL-terminated byte string at `a` (without the NUL). Searched a page at a time; a string
@@ -4151,6 +4257,39 @@ impl Span<'_> {
         u32::from_le_bytes(unsafe {
             std::ptr::read_unaligned(self.host.add(off as usize).cast::<[u8; 4]>())
         })
+    }
+}
+
+/// The guest's low window read from any thread, with no `Mem`, no table and no fault: a word outside it is 0, and
+/// what is read may be stale or torn. For reads whose answer changes nothing (`crate::adelanto`).
+#[derive(Clone, Copy)]
+pub struct Peek {
+    base: *const u8,
+    len: usize,
+}
+
+// SAFETY: it only reads, through a raw pointer, heap memory that stays for the whole run (`host::reserve`); what
+// another thread writes meanwhile is at worst read torn, and nobody decides anything on it.
+unsafe impl Send for Peek {}
+
+impl Peek {
+    /// The word at `a`; 0 outside the window or in its first 64 KiB.
+    #[inline(always)]
+    pub fn word(self, a: u32) -> u32 {
+        let a = a as usize;
+        if a < 0x1_0000 || a + 4 > self.len {
+            return 0;
+        }
+        // SAFETY: four bytes inside the window. Volatile: the read itself is the point.
+        unsafe { std::ptr::read_volatile(self.base.add(a & !3).cast::<u32>()) }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn of(bytes: &[u8]) -> Peek {
+        Peek {
+            base: bytes.as_ptr(),
+            len: bytes.len(),
+        }
     }
 }
 

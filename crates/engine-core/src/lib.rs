@@ -85,6 +85,7 @@ pub mod avisos;
 pub mod call_count;
 pub mod call_trace;
 pub mod census;
+pub mod adelanto;
 pub mod conflictos;
 pub mod cxx_exception;
 pub mod d3dx_direct;
