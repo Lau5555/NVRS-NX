@@ -3329,3 +3329,14 @@ Dos pasadas de cada build, partida 17, reloj de fábrica. Memoria libre mínima 
   - Lo que hoy decide el cuadro es la física. Lo próximo a medir es `NVSW_FISICA_HILOS=1`.
 - **Un cierre:** `read of unmapped memory at 00000103 (in 0086e650 < 0086a850)` a los 180 s, tercera tanda de enemigos, con el perfilador. No está en ningún registro anterior.
   La repetición igual, con `NVSW_FAULT_LOG`, terminó bien. Causa desconocida.
+
+## Phase: el fork se cerró y sigue en MCI (revisado 24/12, 23 h)
+
+- `phase-1ne/nv-rs` quedó terminado en `d8cc35e0b`: desde `a1d13428d` sólo hay documentación, avisos de licencia y comentarios. Nada para integrar.
+- El trabajo sigue en `phase-1ne/mojave-ci` (Mojave Conservation Initiative, GPLv3+, igual que este repositorio), revisado hasta `5848a1e17`. Primero quiere igualar al juego original;
+  saca NVSE, JIP, JohnnyGuitar y UI Organizer (los usamos: no seguirlo entero). Nada de lo revisado apunta a FPS.
+- **Sirve:** `153888fef` rayo contra el terreno (`00d24b50`), que falla cerca del borde de una celda; toca el mismo archivo que la b252 (`e9bdce302`), hay que unirlo a mano.
+  `d2863eafb`, un pedido de memoria de 0xFFFFFFF9 a 0xFFFFFFFF bytes devolvía un bloque vacío: corrección chica en `mem.rs`.
+- **A pensar:** `d7a16b1e3` escribe la partida al disco antes de cambiarle el nombre (protege de un corte; en la SD puede alargar el guardado). `fb6410999` termina los guardados en cualquier salida.
+- **No conviene ahora:** `0ef0f7ced` busca la variable en cada lectura de un script (más lento en el principal) y `398fa9bd2` va con ése; `1fe5377ce` y el PR 44 sólo cambian valores
+  extremos o NaN; `57446a08d` no afecta al juego (una sola corrida); el PR 20 es orden de código; el PR 15 es un cronómetro de sonido.
