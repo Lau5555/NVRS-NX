@@ -5,7 +5,7 @@
 **Para seguir el trabajo: [relevo/README.md](relevo/README.md)** (builds, próximo paso, reglas) y [relevo/PROBLEMAS.md](relevo/PROBLEMAS.md) (medidas).
 Acá queda el registro por fecha: las secciones viejas valen como historia.
 
-**Dónde estamos** (b256, relojes de fábrica): celdas al aire libre 28,5 / 23,5 FPS; interior de prueba 38,7; peleas 5 a 10. Casino, sin repetir desde la b241: ~20 cruzando
+**Dónde estamos** (b257, relojes de fábrica): celdas al aire libre 29,5 / 23,7 FPS; peleas 8 a 14 disparando. Interior de prueba 38,7 (b256). Casino, sin repetir desde la b241: ~20 cruzando
 y ~24 quieto. Meta: 30 estables.
 
 **En uso**
@@ -19,15 +19,17 @@ y ~24 quieto. Meta: 30 estables.
 | Índice de archivos sueltos (`NVSW_INDICE_SD=1`) | la SD pasa de 15,0 s a 0,2 s por corrida |
 | Shaders en un archivo (b225), registro en su hilo (b230) | arranque 52,4 → 44,7 s; sin tirones por registro |
 | Memoria por hilo (b236), cola de obstáculos y `fmod` (b237) | sin medir por separado |
+| Compresión del color (medida en la b256, encendida desde la b258) | interiores +2 a +4 %, celdas +2 %, misma imagen |
+| **Memoria contigua (b257)** | pelea +22 a +66 % en casi todos los tramos contra la b256 |
 | Sonido que se reintenta (b241) | no era la causa de la traba: la b241 se trabó una vez después de 13 arranques buenos |
 
 **Medido y apagado:** reparto entre núcleos de la b242 (esqueletos sin ganancia; visibilidad, 2 a 3 FPS).
 
-**Escrito y sin medir:** la b257 (compilada) y la b258 (sin compilar para la consola). Qué traen y qué mirar: [relevo](relevo/README.md).
+**Escrito y sin medir:** la b258 (sin compilar para la consola). Qué trae y qué mirar: [relevo](relevo/README.md).
 
 **Pendiente, en orden**
 
-1. Terminar las pruebas de la b256 y medir la b257; después, con permiso, compilar la b258.
+1. Terminar las pruebas de la b257 (qué parte ayuda y caché de sonido); decidir los arreglos, unirla a la b258 y, con permiso, compilar.
 2. Peleas: física en dos hilos, y estudiar cómo aplazar las escrituras a la física (lo hace Fallout 4).
 3. Tirones: guardar, cambio de arma, cruce de celdas, personaje que aparece (~250 ms), pipelines nuevas.
 4. Preparar un cuadro mientras se dibuja el anterior: lo que más podría dar y lo más riesgoso.

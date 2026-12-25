@@ -19,13 +19,14 @@ de la versión de PC** (perfil `medium.ini`). No se ganan cuadros bajando gráfi
 | b176 | Referencia vieja y estable, en la ruta principal de la SD | De respaldo |
 | **b253** | Medida. Un cierre en una pelea larga | **La recomendada para jugar, por ahora** |
 | b254, b255 | Cierres por un error del compilador, ya esquivado | No |
-| **b256** | En pruebas. Más rápida que la b253 en casi todo y sin cierres con la configuración normal. Es la que está en la ruta B de la SD | Para medir |
-| **b257** | La b256 más memoria contigua, `NV_PAR_RENDER` y lectura adelantada. **Pelea: +22 a +66 % en casi todos los tramos** contra la b256 (2 pasadas ABBA); celdas +3,2 y +0,8 %. Interiores: Wrangler +14 a +22 %, los demás iguales o hasta +3 %. Sin cierres | **Medida entera.** Por descarte, la mejora viene de la memoria contigua: apagar `NV_PAR_RENDER` o `NVSW_ADELANTO` no la quita, ni en celdas ni en pelea (la pelea grande varía hasta 14 % con `NV_PAR_RENDER=0`, con una sola pasada de base: no concluye). Falta una sesión larga jugada y guardar |
+| **b256** | Terminada. Más rápida que la b253 en casi todo y sin cierres con la configuración normal | Base de comparación |
+| **b257** | La b256 más memoria contigua, `NV_PAR_RENDER` y lectura adelantada. **Pelea: +22 a +66 % en casi todos los tramos** contra la b256 (2 pasadas ABBA); celdas +3,2 y +0,8 %; Wrangler +14 a +22 %, los demás interiores iguales o hasta +3 %. Sin cierres en las rutas ni en 25 minutos jugados por el usuario, que la sintió mejor | **En la ruta B.** Falta la prueba del sonido (en curso) y una sesión larga |
 | **b258** | Escrita, **sin compilar para la consola ni medir** | — |
 
-- El código de la b258 está en `local/switch-phase-b222`; la b257, en `local/switch-phase-b255-cinco`. **Son ramas separadas: la b258 no trae los cambios de la b257.** Si la b257
-  mide bien, hay que unirlos antes de compilar; si no, la b258 sale sin ellos.
-- **En GitHub la rama llega a `95b78dd73`. Lo que sigue, desde `cb8d7235c`, puede estar sólo en la PC:** comprobar con `git status -sb`. Subirlo necesita permiso.
+- El código de la b258 está en `local/switch-phase-b222`; la b257, en `local/switch-phase-b255-cinco`. **Son ramas separadas: la b258 no trae los cambios de la b257.** La b257
+  midió bien: hay que unirlas antes de compilar.
+- **Qué parte de la b257 ayuda: la memoria contigua** (tabla en PROBLEMAS.md). `NV_PAR_RENDER` y `NVSW_ADELANTO` no suman nada visible en pelea.
+- **En GitHub la rama llega a `112ea6e71`. Lo que sigue puede estar sólo en la PC:** comprobar con `git status -sb`. Subirlo necesita permiso.
 - `const PARCHE` (`crates/nvswitch/src/bin/nvhost.rs`) sigue en 256: pasarlo a 258 antes de compilar.
 - De la b258 sólo se probó en la PC lo de los módulos chicos. `engine-typed` no se compiló: puede haber errores de compilación.
 
@@ -34,8 +35,8 @@ de la versión de PC** (perfil `medium.ini`). No se ganan cuadros bajando gráfi
 1. **La b256 está terminada** (25/12). `NVSW_BARRERA_LIGERA=1` no cambia nada; `NVSW_COMPRESION=1` da +2 a +4 % con la misma imagen y queda encendida en la b258. `NVSW_FISICA_HILOS=1` se cierra al
    cargar: el arreglo está en la b258.
 2. El perfil de guardar ya está leído (en el plan y en PROBLEMAS.md).
-3. La b257 ya está medida. **Unirla a la b258** con el visto bueno del usuario: chocan `PARCHE`, `controller_sequence.rs` (queda la versión de esta rama, que es la más nueva) y `PLAN-HILO-PRINCIPAL.md`.
-4. **Pedir permiso** y compilar la b258 en el CI. **Regla del usuario: una build nueva sólo cuando la anterior está probada entera y revisada.**
+3. **Terminar las pruebas de la b257**: qué parte ayuda (`serie-solo-memoria.sh`, falta la segunda pasada de la b256) y la caché de sonido (`serie-sonido.sh`). Con eso, decidir qué arreglos entran en la b258 y mostrarle la lista al usuario.
+4. Unir la b257: chocan `PARCHE`, `controller_sequence.rs` (queda la versión de esta rama, que es la más nueva) y `PLAN-HILO-PRINCIPAL.md`. **Con el visto bueno del usuario**, subir y compilar la b258 en el CI. **Regla del usuario: una build nueva sólo cuando la anterior está probada entera y revisada.**
 5. Medir la b258 con la lista de abajo.
 6. **PGO sólo después de que una build pase todas las pruebas.** Mostrar antes el cambio del CI y esperar respuesta.
 
@@ -54,6 +55,7 @@ Mientras la consola mide, se puede leer código y escribir para la b258. No para
 | Compresión del color, encendida | `NVSW_COMPRESION=0` la apaga | Pip-Boy, V.A.T.S. y exterior de día |
 | Los toques cortos del gatillo no se pierden (`peek_state`) | — | Rifle semiautomático en pelea: cada toque de ZR, un tiro |
 | El registro guarda lo que no pudo escribir (`log_file`) | — | Leer `log.txt` durante una pasada: que no falten líneas |
+| Medidor de trabas del dibujo | — | `[traba258]` en `deko3d-stderr.txt`: con poco tiempo en el procesador, el hilo esperaba o no tenía núcleo; con casi todo, trabajaba |
 | La espera de los guardados cede el procesador | — | `save: waited N ms` |
 | La foto de la partida se lee al final del guardado | `NV_SAVE_PICTURE_LATER=1` (apagado) | Con una partida de prueba: que cargue, que la foto se vea y que el resto del archivo no cambie |
 | Cambio de arma: contadores y huesos | — | Dos cuadros de ~117 ms por cambio en la b256; mejor caso calculado, ~80 |
@@ -94,6 +96,7 @@ Los guiones están fuera del repositorio, en `~/fnv/medidas/guiones-claude/`. Ca
 | Subirla a la ruta B | `instalar-prueba.sh bNNN`; volver a la b253: `instalar-b253.sh` |
 | Prueba general | `serie-prueba-1.sh`, `serie-prueba-2.sh` |
 | Comparar con y sin una variable, en orden ABBA | `serie-variante.sh bNNN nombre ruta.txt "VAR=valor"` |
+| Cuánto tarda en oírse un disparo, con dos tamaños de caché | `serie-sonido.sh bNNN`, después `busca_disparos.py` |
 | Perfiles | `serie-perfil-pelea.sh`, `serie-perfil-armas.sh`, `serie-perfil-guardar.sh` |
 | Leer un perfil | `perfil_hilo.py`, `quien_paga.py`, `hijos.py` |
 | Leer un cierre | `rastro.py` con `NVSW_FAULT_LOG` |

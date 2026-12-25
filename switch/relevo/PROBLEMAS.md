@@ -3,8 +3,8 @@
 Para un agente que llega de cero. Port de nv-rs (Fallout: New Vegas en Rust) a una **Switch Lite** con deko3d. **Meta: 30 FPS estables con los
 relojes de fábrica y calidad de PC** (perfil `medium.ini`). No se ganan cuadros bajando gráficos. Reglas y mapa del proyecto: [README.md](README.md).
 
-**Builds:** la **b256** está en medición: pasó la pelea, las celdas y el interior sin cierres con la configuración normal. La **b257** (memoria contigua, `NV_PAR_RENDER`, lectura
-adelantada) está compilada y sin medir. La **b258** está escrita, sin compilar para la consola ni medir. La b254 y la b255 no se usan (error del compilador, ya resuelto).
+**Builds:** la **b256** está terminada. La **b257** (memoria contigua, `NV_PAR_RENDER`, lectura adelantada) es la más rápida medida y no tuvo cierres; le falta la prueba del sonido.
+La **b258** está escrita, sin compilar para la consola ni medir. La b254 y la b255 no se usan (error del compilador, ya resuelto).
 Todos los ms son por cuadro y los porcentajes salen de perfiles, con el perfilador puesto. Los renglones inclusivos se solapan: no se suman.
 
 ## Dónde estamos
@@ -18,9 +18,19 @@ Todos los ms son por cuadro y los porcentajes salen de perfiles, con el perfilad
 | Pelea grande (16 enemigos), disparando / girando | 4,4 / 4,8 | 5,3 / 6,8 | Física |
 
 FPS a relojes de fábrica, 2 pasadas con la b253 y 3 con la b256 (celdas: una con la b253). Sin repetir desde antes: casino 20 cruzando y 23,9 quieto (b241);
-interiores pesados 18, ahí manda la GPU (b251). **Las peleas no salen iguales:** la misma configuración dio 144 y 189 ms en dos pasadas del grupo grande.
+interiores pesados 18, ahí manda la GPU (b251). La b257 está en la tabla de abajo. **Las peleas no salen iguales:** la misma configuración dio 144 y 189 ms en dos pasadas del grupo grande.
 
-## 1. Peleas: 5 a 10 FPS (el más grande)
+**Qué parte de la b257 ayuda** (25/12, FPS promedio disparando, girando y después; ruta de combate, ABCCBA con la segunda pasada de la b256 pendiente):
+
+| Pelea | b256 (1 pasada) | b257, sólo memoria contigua (2) | b257 completa (2) |
+|---|---:|---:|---:|
+| Chica | 13,6 | 17,4 | 16,6 |
+| Hormigas (sin el «después») | 10,5 | 11,7 | 11,5 |
+| Grande | 7,7 | 11,2 | 10,9 |
+
+«Sólo memoria» es la b257 con `NV_PAR_RENDER=0` y `NVSW_ADELANTO=0`. La mejora viene de la memoria contigua; los otros dos no suman nada visible. No comparar esta tabla con la de arriba: junta otros tramos.
+
+## 1. Peleas: 5 a 14 FPS (el más grande)
 
 **El camino crítico de la pelea grande** (perfil de la b253, % del cuadro):
 
@@ -76,8 +86,9 @@ Quieto al aire libre (perfil de la b253, 56 ms por cuadro) espera cerca del 2 %.
 - **También para la b258:** la inversa de la raíz del esqueleto se guarda entre las mallas de un personaje (`NVSW_INVERSA=0` lo apaga) y cada llamada envuelta de los guiones se anota en una lista corta
   (tope de ganancia: 0,66 % quieto y 0,31 en pelea).
 - **Candidatos:** la cola de partículas recorre todas las mallas del nodo (`005526f0`); `skin_bound` (3,4) de a cuatro números.
-- **El overclock casi no ayudó** (b253: 65 % más de CPU, cerca de 13 % menos de cuadro; no es un ABBA). Candidatos: esperas entre hilos y fallos de caché. La b257 prueba lo segundo.
-- `NV_PAR_RENDER=1` bajaba a 2–3 FPS por avisos escritos a la SD en cada reparto. Arreglado y encendido en la b257, sin medir.
+- **El overclock casi no ayudó** (b253: 65 % más de CPU, cerca de 13 % menos de cuadro; no es un ABBA). Candidatos: esperas entre hilos y fallos de caché.
+- `NV_PAR_RENDER=1` bajaba a 2–3 FPS por avisos escritos a la SD en cada reparto. Arreglado y encendido en la b257: ni suma ni resta de forma visible.
+- **En la b257 los accesos a memoria ya son una sola instrucción** (comprobado en el desensamblado de una decena de funciones calientes). `Engine::vcall` tampoco tiene un recorte grande: pesa ~0,5 % propio en pelea (perfil de la b253).
 - **Sin intentar:** preparar un cuadro mientras se dibuja el anterior. Es lo que más podría dar y lo más riesgoso.
 - El cuarto núcleo necesita un NPDM propio: consultar antes. PGO queda para cuando una build pase todas las pruebas, con permiso del usuario.
 
@@ -88,7 +99,7 @@ Quieto al aire libre (perfil de la b253, 56 ms por cuadro) espera cerca del 2 %.
 | 2,0 s, una vez | Casi ningún hilo trabajó en ese cuadro | **Sin causa conocida** |
 | 1,0 y 2,0 s con el hilo de dibujo ocupado | En uno, un comando `Packets` de 1,56 s; en otro, 0,79 s creando pipelines | Abierto |
 | 0,5 a 3,6 s al guardar | Dos partes. **Una espera:** `00850ba0` (`StartSaveGame`) gira hasta que terminan las búsquedas de camino (encaja con el caso de 2,0 s). **El guardado en sí:** ~415 ms de más, medido en la b256: 55 % recorrer los objetos, 29 % esperar la foto de la partida, 7 % las rutas | La espera y la foto, atacadas en la b258, sin compilar. Falta abaratar el recorrido (`save_game` de los personajes, `write_at`) |
-| 0,2 a 0,8 s al compilar un sombreador | Una vez cada uno: después queda en la SD. Le pasa mucho más a quien empieza con la SD limpia | Abierto |
+| 0,2 a 2,2 s al compilar un sombreador | Casi todo el tiempo es `uam`. Una vez cada uno: después queda en la SD. Le pasa mucho más a quien empieza con la SD limpia | Abierto |
 | Dos cuadros de ~117 ms al guardar o sacar el arma | `reload_targets` reapunta todas las animaciones del jugador | La b256 bajó poco (eran ~135). Otro recorte en la b258, sin compilar (mejor caso calculado: ~80) |
 | ~100 ms por aviso propio | `eprintln!` a la SD desde el principal | Arreglado para la b258 |
 | 50 a 60 ms cada 600 cuadros | Dos tareas nuestras de registro | Arreglado para la b258 |
@@ -143,4 +154,13 @@ una rama propia, y no compilar otra build mientras la anterior no esté probada 
 - **Disparos sin sonido: suenan tarde.** Buscando la onda exacta del rifle (`fire_2d_01/02`) en el audio de los clips: un tiro a 8,6 s suena a 9,4 s; dos, a 22,7 y 22,9 s, suenan juntos a 23,5 s.
   Hipótesis, sin probar: `Audio:iAudioCacheSize=2048` (2 MB para todos los sonidos; sólo los disparos de ese rifle suman unos 2 MB). Lo que no está en la caché se carga con `AudioLoadTask`, en la cola general de cargas.
   Prueba lista, sin build nueva: caché de 16384 con `NVSW_INI`, grabando con `NV_SOUND_RECORD`.
-- **Trabas de más de 2 s:** en esa partida `[pipe199]` anota 10 compilaciones de sombreadores, de hasta 2,2 s; una coincide con una traba de 2,4 s. Otra, de 2,2 s, no está explicada.
+- **Trabas de 250 ms o más en esa partida** (`tirones.txt`, sin contar las demás del menú y las cargas de archivos):
+
+  | Causa | Cuántas | Duración |
+  |---|---:|---|
+  | Sombreador compilado en el hilo de dibujo | 5 (dos, en un menú) | 0,3 a 2,2 s |
+  | Cuadro con guardado (dos son también el primero tras una carga; uno, en un menú) | 8 | 0,4 a 1,3 s |
+  | **El hilo de dibujo detenido en un comando `Scene`, sin explicar** | 3 (a los 266, 708 y 1256 s) | 0,9, 1,8 y 2,2 s |
+
+  En las tres últimas no hay lecturas de SD, sombreadores ni llamadas lentas a deko3d que las expliquen. `Scene` son los dibujos por plantilla. No se sabe si el hilo trabaja o espera: lo dirá el medidor `[traba258]` de la b258.
+  `NVSW_PIPELINE_FONDO=1` prepara los sombreadores en otro hilo, pero lo que los usa puede no dibujarse mientras tanto; medido una vez (b229), sin ganancia. Volver a probarlo con la SD sin esos sombreadores y mirando la imagen.
