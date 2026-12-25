@@ -15,6 +15,7 @@ use super::{
 };
 use crate::{ai, dispatch};
 use engine_core::ptr::{Field, Layout, Ptr};
+use engine_core::typed::moved::Store;
 use engine_core::{args, typed_call, Engine};
 
 /// The map lock's entry (`thiscall(lock, 0)`; it spins and yields to the other game threads) and
@@ -195,6 +196,41 @@ pub fn iterate_lip_task_map(
     found
 }
 
+/// Whether [`walk`] passes over empty buckets at once ([`skip_empty`]). Switch (b258): on, `NVSW_MAPA_VACIO=0` off.
+#[inline(always)]
+fn skips_empty() -> bool {
+    #[cfg(target_os = "horizon")]
+    {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ON.get_or_init(|| std::env::var("NVSW_MAPA_VACIO").map_or(true, |v| v.trim() != "0"))
+    }
+    #[cfg(not(target_os = "horizon"))]
+    false
+}
+
+/// Moves an iterator that starts a bucket afresh to the first bucket with a node, or to the last one. A bucket whose
+/// head is null answers "nothing" and leaves only the interface's scratch words, which the next bucket's search writes
+/// again; the last bucket is always searched as the exe does, so the walk ends in the same state. The model loader
+/// walks its map of waiting references every frame, nearly always empty: 3 % of the main thread standing still outside.
+fn skip_empty(e: &mut Engine, s: Store, this: Ptr<LockFreeMap>, it: Ptr<LockFreeMapIterator>) {
+    let last = map_get(e, s, this, LockFreeMap::iNumBuckets).wrapping_sub(1);
+    let heads = map_get(e, s, this, LockFreeMap::pBuckets);
+    let start = e.get(it, LockFreeMapIterator::iBucket);
+    let mut bucket = start;
+    // A count of 0 wraps `last` round: left to the exe's own walk.
+    while bucket < last
+        && last != u32::MAX
+        && s.get(e, LockFreeMap::bucket(heads, bucket), BucketHead::head)
+            .word()
+            == 0
+    {
+        bucket += 1;
+    }
+    if bucket != start {
+        e.set(it, LockFreeMapIterator::iBucket, bucket);
+    }
+}
+
 /// The bucket walk of [`iterate`] and [`iterate_words`], under the lock: `first` finds a bucket's
 /// first node, `next` the node after the iterator's last key.
 #[inline(always)]
@@ -211,6 +247,10 @@ fn walk(
     let mut found = false;
     if e.get(it, LockFreeMapIterator::cFlags) & AT_END == 0 {
         loop {
+            let fresh = e.get(it, LockFreeMapIterator::cFlags) & HAS_LAST_KEY == 0;
+            if fresh && keep_going != 0 && skips_empty() {
+                skip_empty(e, s, this, it);
+            }
             let bucket = e.get(it, LockFreeMapIterator::iBucket);
             let last_key = field_ptr(it, LockFreeMapIterator::LastKey);
             let face = interface(e, this);

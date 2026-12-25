@@ -3484,3 +3484,9 @@ del hilo principal, en dos partes grandes:
 - Cola `011ca174` (`00552570`): 5,8. No repite el cálculo de los esqueletos: son nodos de la celda con partículas, que el hilo de tareas saltea (byte +6 de los datos,
   `00c1ad90`) y deja al principal. Recorre todas las mallas del nodo, no sólo las partículas; lo que sobra es a lo sumo unos 3 puntos, sin contar todavía.
 - `skin_bound` (esfera de cada malla con esqueleto, unión hueso por hueso): 3,4. Candidato chico a escribirse de a cuatro números, con resultado idéntico bit a bit.
+
+**Mapa de referencias pendientes, recorrido vacío en cada cuadro (b258, encendido; `NVSW_MAPA_VACIO=0` lo apaga).** `fn_00448cc0_limited` busca cada cuadro qué modelos
+hay que empezar a cargar, y para eso revisa todas las casillas del mapa una por una con la búsqueda completa (`0044e550`), aunque no haya nada: 3,0 % del hilo principal
+quieto afuera, 0,6 en pelea (perfil de la b253). Ahora saltea bajo el mismo candado las casillas de cabeza nula y busca como antes desde la primera ocupada o la última.
+Vale también para `0044c640` y `00906570`. Modelo comparado en 60.000 mapas al azar: mismo resultado y mismo estado del iterador. Falta compilar (CI) y medir.
+En ese caso el hilo principal casi no espera (~2 %): cada ahorro ahí llega al cuadro. La maquinaria de llamadas (`vcall`, `call`, `typed_overridden_listed`…) suma ~6 % y ya estaba afinada.
