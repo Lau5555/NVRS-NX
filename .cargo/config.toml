@@ -9,7 +9,3 @@ CFLAGS_aarch64_nintendo_horizon = "-march=armv8-a+crc+crypto -mtune=cortex-a57 -
 # El libc de third_party/libc describe newlib/libnx de aarch64, no el de 3DS.
 [patch.crates-io]
 libc = { path = "third_party/libc" }
-
-# PGO: compila con el perfil de uso de switch/pgo (ver su README.md). La ruta es la del CI: el perfil sólo sirve compilando ahí.
-[target.aarch64-nintendo-horizon]
-rustflags = ["-Cprofile-use=/src/nv-rs/switch/pgo/b257.profdata"]
