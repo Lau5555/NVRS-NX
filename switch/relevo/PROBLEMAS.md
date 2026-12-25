@@ -181,7 +181,8 @@ ya casi no se lee de la SD (3 lecturas contra 32).
 Las cuatro primeras filas grababan el sonido y corrían más lentas (unos 10 a 30 FPS); las cinco últimas, a unos 47 FPS.
 
 En esta prueba manda cuánto se aprieta y cuánto pasó desde el tiro anterior, no la postura. Con toques seguidos salen los 10: el botón llega al juego. Con el arma en reposo, un toque corto casi nunca dispara y uno de
-medio segundo siempre. Falta saber si `fn_00948310` rechaza la pulsación y dispara después por el botón mantenido, o si empieza el tiro y soltar lo cancela.
+medio segundo siempre. **Pista:** `held_attack` compara el tiempo apretado con `fPowerAttackDelay` (`011cdda8`), que en el exe vale 0,3 s. Al pasarlo pide el grupo 0x5C (ataque fuerte). Puede que los tiros de 500 ms salgan por ahí y que la pulsación inicial se haya perdido; no explica los 11 de 20 con 200 ms.
+Falta saber si `fn_00948310` rechaza la pulsación y dispara después por el botón mantenido, o si empieza el tiro y soltar lo cancela.
 
 - **Un toque corto de ZR a veces no dispara.** El juego lee el mando 3 veces por cuadro: `Controls::Poll` (la que manda), la interfaz (¿hay mando?) y la vibración. Las tres gastaban `PULSADOS`/`SOLTADOS`
   (`horizon_window.rs`), así que un toque que cayera antes de una de las otras dos se perdía. Arreglado para la b258: sólo la lectura a `GAME_PAD_STATE` los gasta; las demás usan `PadSource::peek_state`. Falta probarlo en la consola.
