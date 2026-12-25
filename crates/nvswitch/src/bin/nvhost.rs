@@ -1179,7 +1179,8 @@ mod perfil_host {
         let mut hilos: Vec<(u16, u32)> = totales.iter().map(|(&t, &n)| (t, n)).collect();
         // Bloque 139: el "hilo 900" (las ventanas lentas del principal) va siempre primero.
         hilos.sort_by(|a, b| (b.0 >= 900).cmp(&(a.0 >= 900)).then(b.1.cmp(&a.1)));
-        for &(t, n) in hilos.iter().take(64) {
+        // b258: con 64 el corte dejó afuera al hilo de dibujo (hay más de cien, casi todos dormidos y con las mismas muestras).
+        for &(t, n) in hilos.iter().take(256) {
             let _ = writeln!(o, "hilo {t} muestras {n}");
             let mut p: Vec<(u64, u32)> = propio.iter().filter(|(k, _)| k.0 == t).map(|(k, &v)| (k.1, v)).collect();
             p.sort_by(|a, b| b.1.cmp(&a.1));

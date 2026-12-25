@@ -3377,3 +3377,12 @@ Dos pasadas de cada build, partida 17, reloj de fábrica. Memoria libre mínima 
 
 - Ningún cierre. Tiros: grupo chico 8,0 a 9,6 FPS; hormigas 7,7 a 10,2; grupo grande 4,4 a 5,3. Giro en el grupo grande 4,8 a 6,8. Interior 38,5 y 38,7. Memoria libre mínima 812 a 864 MiB.
 - Un tramo suelto de la b256 salió bajo (13,1 después del grupo chico; las otras dos, 23,0 y 22,1).
+
+## La espera en `Present`: el hilo de dibujo ocupado (25/12)
+
+- Partida del 24/12 (b253, con overclock de Lauty): 100 tirones con más de 5 ms de espera en `Present`, 10,5 s en total. En los 26 mayores el hilo de dibujo figura ocupado con «trabajo propio», no esperando la ventana
+  ni a la cola; en muchos, los envíos de la cola también tardan de 40 a 155 ms en ese cuadro. Dos cuadros solos suman el 29 %: 1.984 ms (un comando `Packets` de 1.562 ms) y 1.073 ms (789 creando pipelines).
+- «Ocupado» es tiempo de reloj: incluye el rato en que el hilo no tiene núcleo. Hipótesis, sin probar: en la pelea compite por turnos (prioridad 0x3b) con el principal, la física, el sonido y las cargas en 3 núcleos.
+- `NVSW_PRIORIDADES=nv-render=2c,nv-wgpu-submit=2c` existe desde el bloque 78 y seguía **sin medir**. Está en todas las builds: `serie-prioridad.sh b256`, pelea y celdas, ABBA.
+  Mirar FPS, cuadros de más de 100 ms y que el sonido no corte (los dos hilos dejan de ceder el núcleo a los de 0x3b).
+- El perfil de la pelea no sirve para esto: `perfil-host.txt` cortaba en 64 hilos y dejó afuera al de dibujo. Desde la b258, 256.
