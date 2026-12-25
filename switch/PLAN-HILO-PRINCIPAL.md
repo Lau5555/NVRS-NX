@@ -3448,3 +3448,10 @@ tenía tope. Falta la consola. Si anda, mirar además los tramos «después»: e
 
 **Otros ports con Havok:** Warband NX reparte esqueletos en 3 núcleos (+14 %) y guarda en la SD los árboles MOPP para cargar más rápido (batalla 1,1 → 0,5 s); Viblivion
 usa `iNumHavokThreads=2` (acá, medido, no mejoró). No encontré en los revisados una optimización del cálculo de choques.
+
+### Guiones del juego y lo que queda en serie (25/12, perfiles de la b253)
+- Quieto afuera (56 FPS), % del hilo principal: guiones del juego 12 (referencias de las celdas 7,2; misiones y resto 4), sonido 4,6, física propia del jugador 4,5.
+- **Aviso al kernel sin nadie esperando** (b258): `Shared::release` llamaba a `svcSignalProcessWideKey` cada vez que un hilo soltaba los datos de xNVSE (en cada
+  contador de referencias de un guion). ~0,5 % quieto, ~0,15 % en pelea. Ahora avisa sólo si alguien espera; prueba con tres hilos en engine-core.
+- Hilo de física en la pelea grande: registros internos de tiempo de Havok y TLS 0,9 %, candados 0,8 %, limpiar memoria 2,6 % sumando sus tres funciones. Ninguno mueve los FPS solo.
+- Huesos (7,3 % en la pelea): `NV_PAR_BONES` ya los reparte y medido no ganó; no se repite.

@@ -1900,6 +1900,9 @@ pub(crate) enum ExtSlot {
 pub(crate) struct Shared {
     /// The engine that holds it; `None` when free.
     holder: std::sync::Mutex<Option<u64>>,
+    /// The threads waiting on `freed`, changed with `holder` locked: with none, a release wakes nobody. On the console
+    /// a wake is a kernel call even when no thread waits, and scripts release at every reference count.
+    waiting: std::sync::atomic::AtomicU32,
     freed: std::sync::Condvar,
     value: std::cell::UnsafeCell<Box<dyn std::any::Any + Send>>,
 }
@@ -1911,6 +1914,7 @@ impl Shared {
     fn new(value: Box<dyn std::any::Any + Send>) -> Shared {
         Shared {
             holder: std::sync::Mutex::new(None),
+            waiting: std::sync::atomic::AtomicU32::new(0),
             freed: std::sync::Condvar::new(),
             value: std::cell::UnsafeCell::new(value),
         }
@@ -1922,8 +1926,11 @@ impl Shared {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         *h = None;
+        let waited_for = self.waiting.load(std::sync::atomic::Ordering::Relaxed) != 0;
         drop(h);
-        self.freed.notify_one();
+        if waited_for {
+            self.freed.notify_one();
+        }
     }
 }
 
@@ -1996,12 +2003,14 @@ fn hold(s: &std::sync::Arc<Shared>, engine: u64, real: Option<&crate::real_threa
             .holder
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        s.waiting.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         while h.is_some() {
             h = s
                 .freed
                 .wait(h)
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
         }
+        s.waiting.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
         *h = Some(engine);
     });
     HELD.with(|l| l.borrow_mut().push((s.clone(), engine)));
@@ -2623,6 +2632,38 @@ mod tests {
 
     /// The links run outermost first, each through `call_next` to the one before, the base last;
     /// a cached base is not reached directly once wrapped (the cache is emptied).
+    /// Threads that fight for a slot all get it: a release wakes whoever waits, though it wakes nobody when none does.
+    #[test]
+    fn a_shared_slot_goes_round_the_threads_that_wait_for_it() {
+        let slot = std::sync::Arc::new(super::Shared::new(Box::new(0u32)));
+        let (told, done) = std::sync::mpsc::channel();
+        for engine in 1..=3u64 {
+            let (slot, told) = (slot.clone(), told.clone());
+            std::thread::spawn(move || {
+                for round in 0..2000 {
+                    super::hold(&slot, engine, None);
+                    // SAFETY: this thread holds the slot.
+                    let value = unsafe { &mut *slot.value.get() };
+                    *value.downcast_mut::<u32>().unwrap() += 1;
+                    if round % 50 == 0 {
+                        std::thread::sleep(std::time::Duration::from_micros(50));
+                    }
+                    super::release_held();
+                }
+                told.send(()).unwrap();
+            });
+        }
+        for _ in 0..3 {
+            done.recv_timeout(std::time::Duration::from_secs(30))
+                .expect("a thread was left asleep");
+        }
+        super::hold(&slot, 9, None);
+        let value = unsafe { &*slot.value.get() };
+        assert_eq!(value.downcast_ref::<u32>(), Some(&6000));
+        super::release_held();
+        assert_eq!(slot.waiting.load(std::sync::atomic::Ordering::Relaxed), 0);
+    }
+
     #[test]
     fn a_wrap_runs_in_front_of_its_next_link_in_table_order() {
         let mut e = engine();
