@@ -3508,7 +3508,10 @@ Sólo se probó en el bloque 17, a 11 FPS, junto con otras: no se podía ver. Pr
 **Guardar partida: de 0,5 a 3,6 s en un solo cuadro (25/12, en estudio).** Hay al menos dos partes, y no van juntas:
 - *Espera de las rutas.* `00850ba0` es `BGSSaveLoadManager::StartSaveGame`: pausa `PathManager` e `IOManager` y gira hasta que terminan las búsquedas de camino en curso (no entran nuevas: `00aa6220` reserva
   la escritura). Encaja con el guardado de 2046 ms (principal 396 pedidos de memoria, otros hilos 162.339). La b258 anota `save: waited N ms`. Salida posible: pedir la pausa y empezar a guardar recién cuando
-  esté lista, como ya hace el juego con `NavMeshObstacleManager` (estado 1). Sin escribir.
+  esté lista, como ya hace el juego con `NavMeshObstacleManager` (estado 1).
+  **Escrito para la b258, sin compilar** (`early_pause` en `save/manager_ops.rs`, `NVSW_GUARDAR_PAUSA=0` lo apaga): sólo los guardados en cola (puertas, esperas, guiones). Espera como mucho 90 cuadros
+  y después guarda como antes. El guardado rápido y el del menú siguen iguales. Simulado (300 partidas al azar, tiempos inventados): espera por guardado de 54 a 5 cuadros, ninguna pausa queda puesta, y el
+  `NavMeshObstacleManager` deja de quedar trabado cuando un guardado le levanta la pausa (pasa con la lógica original). Mirar en la b258: `save: the paths paused N frames ahead` y que los personajes caminen después.
 - *El guardado en sí*, cerca de 1 s con los otros hilos quietos: falta el perfil (`serie-perfil-guardar.sh b256`, 14 guardados seguidos).
 
 **Referencias:** `momusdigital/fnv_decomp`, `f3_decomp` y `f4_decomp` (CC0) traen los nombres originales por dirección (`// @fnv 0x...`): buscar ahí qué es cada `fn_00XXXXXX` antes de dar una función por vista.

@@ -1976,15 +1976,131 @@ pub fn bgssaveloadmanager_get_play_time_string(
     );
 }
 
+/// The pause of the path searches asked for before a queued save, not inside it (Switch, b258).
+///
+/// `StartSaveGame` (`00850ba0`) pauses the path manager and turns until the searches under way end: a
+/// long one held a save's frame for up to 2 s. A queued save (a door, a wait, a script) may start on
+/// any later frame, so the pause is asked for first and the game runs on until it is there, as
+/// `NavMeshObstacleManager::Update` does for its own swap. `NVSW_GUARDAR_PAUSA=0` turns it off.
+mod early_pause {
+    use engine_core::ptr::Ptr;
+    use engine_core::{typed_call, Engine};
+    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
+    /// The frames a save has waited, 0 while none waits.
+    static FRAMES: AtomicU32 = AtomicU32::new(0);
+    /// The frames in a row the pause was found in force.
+    static HELD: AtomicU32 = AtomicU32::new(0);
+    /// After so many frames the save goes on and waits itself, as before.
+    const MOST_FRAMES: u32 = 90;
+    /// `NavMeshObstacleManager`'s state: 1 while it waits for a pause of its own.
+    const OBSTACLES_STATE: u32 = 0x190;
+
+    fn on() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        cfg!(target_os = "horizon")
+            && *ON
+                .get_or_init(|| !std::env::var("NVSW_GUARDAR_PAUSA").is_ok_and(|v| v.trim() == "0"))
+    }
+
+    fn paths(e: &mut Engine) -> Ptr {
+        let manager = typed_call!(
+            crate::forms::FAMILY,
+            0x0047_d0b0,
+            crate::forms::actor_base_data::path_manager_instance(e)
+        );
+        crate::word_as(manager)
+    }
+
+    fn paused(e: &mut Engine) -> bool {
+        let manager = paths(e);
+        typed_call!(
+            crate::pathing::FAMILY,
+            0x006e_bc90,
+            crate::pathing::pause_control::is_paused(e, manager)
+        )
+    }
+
+    /// Asks for the pause; nothing when it is asked for or in force already.
+    fn pause(e: &mut Engine) {
+        let manager = paths(e);
+        typed_call!(
+            crate::pathing::FAMILY,
+            0x006e_bc70,
+            crate::pathing::pause_control::pause(e, manager)
+        );
+    }
+
+    /// Whether the save may start: the pause is in force for the second frame in a row. The frame
+    /// between is the obstacle manager's: when it was waiting for the same pause it does its swap and
+    /// lifts it, and the save asks again.
+    pub fn ready(e: &mut Engine) -> bool {
+        if !on() {
+            return true;
+        }
+        let frames = FRAMES.fetch_add(1, Relaxed) + 1;
+        if frames > MOST_FRAMES {
+            println!(
+                "save: the paths did not pause in {MOST_FRAMES} frames, the save waits for them"
+            );
+            return true;
+        }
+        if paused(e) {
+            if HELD.fetch_add(1, Relaxed) >= 1 {
+                println!("save: the paths paused {frames} frames ahead");
+                return true;
+            }
+        } else {
+            HELD.store(0, Relaxed);
+            pause(e);
+        }
+        false
+    }
+
+    /// The save ran, was refused, or is not queued any more: the pause asked for is lifted, unless
+    /// the save's end did it. When the obstacle manager waits for one, it gets it and lifts it itself.
+    pub fn done(e: &mut Engine) {
+        if FRAMES.load(Relaxed) == 0 {
+            return;
+        }
+        FRAMES.store(0, Relaxed);
+        HELD.store(0, Relaxed);
+        let obstacles = typed_call!(
+            crate::pathing::FAMILY,
+            0x006c_0720,
+            crate::pathing::obstacle_manager::instance(e)
+        )
+        .addr();
+        if obstacles != 0 && e.mem.u32(obstacles.wrapping_add(OBSTACLES_STATE)) == 1 {
+            pause(e);
+            return;
+        }
+        let manager = paths(e);
+        typed_call!(
+            crate::pathing::FAMILY,
+            0x006e_bcd0,
+            crate::pathing::pause_control::resume(e, manager)
+        );
+    }
+}
+
 // Typed from 00851d90
 pub fn bgssaveloadmanager_update_queued_saves(e: &mut Engine, this: Ptr) {
+    if [0x0f, 0x10, 0x11]
+        .iter()
+        .all(|at| e.mem.u8(this.addr() + at) == 0)
+    {
+        early_pause::done(e);
+        return;
+    }
     let autosave = e.mem.u8(this.addr() + 0x0f);
     if autosave != 0 {
         if autosave > 1 {
             e.mem.set_u8(this.addr() + 0x0f, autosave - 1);
-        } else if !queued_save_blocked(e) {
+        } else if !queued_save_blocked(e) && early_pause::ready(e) {
             let manager = Ptr::new(e.global::<u32>(MANAGER_INSTANCE));
             typed_call!(FAMILY, 0x0085_0a40, fn_00850a40(e, manager));
+            early_pause::done(e);
         }
         return;
     }
@@ -1992,7 +2108,7 @@ pub fn bgssaveloadmanager_update_queued_saves(e: &mut Engine, this: Ptr) {
     if forced != 0 {
         if forced > 1 {
             e.mem.set_u8(this.addr() + 0x10, forced - 1);
-        } else if !queued_save_blocked(e) {
+        } else if !queued_save_blocked(e) && early_pause::ready(e) {
             let manager = Ptr::new(e.global::<u32>(MANAGER_INSTANCE));
             typed_call!(
                 FAMILY,
@@ -2000,6 +2116,7 @@ pub fn bgssaveloadmanager_update_queued_saves(e: &mut Engine, this: Ptr) {
                 bgssaveloadmanager_save_game(e, manager, Ptr::NULL, u32::MAX, false)
             );
             e.mem.set_u8(this.addr() + 0x10, 0);
+            early_pause::done(e);
         }
         return;
     }
@@ -2007,9 +2124,10 @@ pub fn bgssaveloadmanager_update_queued_saves(e: &mut Engine, this: Ptr) {
     if system != 0 {
         if system > 1 {
             e.mem.set_u8(this.addr() + 0x11, system - 1);
-        } else if !queued_save_blocked(e) {
+        } else if !queued_save_blocked(e) && early_pause::ready(e) {
             let manager = Ptr::new(e.global::<u32>(MANAGER_INSTANCE));
             typed_call!(FAMILY, 0x0085_0a90, fn_00850a90(e, manager));
+            early_pause::done(e);
         }
     }
 }
