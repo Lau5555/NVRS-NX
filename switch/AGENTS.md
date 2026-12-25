@@ -104,7 +104,7 @@ La desconexión temprana funcionó en el menú de b176 y falló al cerrar
 el calentamiento b193 de `8wETuW0C`. No repetir la misma secuencia.
 
 **b197 · GPT Astra · 21/12/2026.** Se integraron los 184 commits de
-Phase hasta `bf261ed7d`, incluido #105. [CI aprobada](https://github.com/Lau5555/NVRS-NX/actions/runs/50807058528).
+Phase hasta `bf261ed7d`, incluido #105. [CI aprobada](https://github.com/Lau5555/NewVegas-nx/actions/runs/50807058528).
 NRO y ELF verificados en `~/fnv/nro/b197/`. Prueba manual del usuario el 21/12. Ver [sincronización](upstream-sync.md)
 y [validación pendiente](PLAN-HILO-PRINCIPAL.md). b176 sigue como estable.
 No reemplazar b193/b194 en la tanda de Freebuff. El último calentamiento
@@ -138,7 +138,7 @@ el retardo del stick tras disparar, más movimiento, colisiones y animaciones.
 
 **b192 · GPT Astra.** Diagnóstico de culling compacto sobre b191, sin
 activar la optimización por defecto. Freebuff valida primero con `check`
-según el [plan](PLAN-HILO-PRINCIPAL.md). [CI de b192](https://github.com/Lau5555/NVRS-NX/actions/runs/50708753744).
+según el [plan](PLAN-HILO-PRINCIPAL.md). [CI de b192](https://github.com/Lau5555/NewVegas-nx/actions/runs/50708753744).
 **b193** agrega los siete commits de Phase como bloque separado. Sólo
 fuentes por decisión del usuario. Sin publicar ni instalar NRO. La referencia
 estable sigue siendo b176 (`61178d6d1`), sin PGO. GitHub Releases conserva b170.
@@ -1612,7 +1612,7 @@ GetCapabilities y GetState de usuarios distintos de 0 ya no consumen pulsos. En 
   virtual en `corrida.py` y la nota de reasignación de arriba en `1f18c2e95`.
 - En `eef484fd0` Codex separó la consulta de conexión de la lectura de pulsos y agregó
   la correlación con Present. Pasaron las cuatro pruebas de `pad_timing` y la
-  [compilación b173](https://github.com/Lau5555/NVRS-NX/actions/runs/50435041016).
+  [compilación b173](https://github.com/Lau5555/NewVegas-nx/actions/runs/50435041016).
   Ambas copias del NRO en la SD dieron SHA-256
   `739a7b8dd9b2522fd64f98a1976d0c86f4ff53368ad0b1f3c3d213f2f82fd70d`.
 - Prueba de Codex con mando virtual. Máximos HID a retorno de Present de 140 ms
@@ -1720,7 +1720,7 @@ NV_SETUP_TIME=1 informa llamadas y ticks por destino del slot de constantes
 en cada ventana. Conserva la consulta de la tabla después de texturas y los
 hooks. Sin la variable no se consulta el mapa. Ver PLAN-HILO-PRINCIPAL.md.
 
-[CI b178](https://github.com/Lau5555/NVRS-NX/actions/runs/50518369030)
+[CI b178](https://github.com/Lau5555/NewVegas-nx/actions/runs/50518369030)
 y prueba fija completadas. Lighting 3.0 suma 53,48 % de los ticks de
 constantes del slot 0x7c. Restaurada b176 con SHA-256 verificado. Para
 b179 ver el candidato en PLAN-HILO-PRINCIPAL.md.
@@ -1731,7 +1731,7 @@ NVSW_LIGHTING30_DIRECT=1 activa typed_call! para 00bbef90 en el slot
 0x7c. Apagado por defecto. Mantener la lectura del destino tras texturas.
 Comparar 0/1/1/0 en el mismo binario, sin NV_SETUP_TIME.
 
-[CI b179](https://github.com/Lau5555/NVRS-NX/actions/runs/50523569890)
+[CI b179](https://github.com/Lau5555/NewVegas-nx/actions/runs/50523569890)
 de dc6e784ba pasó en el segundo intento. El primero perdió comunicación
 con el runner sin diagnóstico de Rust. No se cambió la configuración.
 ABBA con calentamiento aparte. +0,86 % fijo y −0,18 % en movimiento.
@@ -1744,7 +1744,7 @@ Con NV_SETUP_TIME=1, cada ventana registra llamadas y ticks por fase de
 constants_with en NVSW_SETUP_LOG. Incluye las geometrías con esqueleto.
 Mantener NVSW_LIGHTING30_DIRECT apagado. Separar diagnóstico y FPS.
 
-[CI b180](https://github.com/Lau5555/NVRS-NX/actions/runs/50536710074)
+[CI b180](https://github.com/Lau5555/NewVegas-nx/actions/runs/50536710074)
 de 5e68fef45 pasó al primer intento. Verificado el SHA-256 del NRO en la SD
 `3fc47cdd0928c44836811e24f2070d06dc0c6a5de36c26e5a20ac6bf339d689c`.
 Luces 37 %, mapas 24 % y modelo 22 % dentro de constants_with. Detalles en
@@ -1757,7 +1757,7 @@ NV_SETUP_TIME=1 registra cinco intervalos de light_set_up por combinación
 de luces direccionales y puntuales transformadas. Misma configuración de
 b180, sin cambiar cálculos ni hooks. Separar el calentamiento.
 
-[CI b181](https://github.com/Lau5555/NVRS-NX/actions/runs/50541175946)
+[CI b181](https://github.com/Lau5555/NewVegas-nx/actions/runs/50541175946)
 de 074fc1ace en verde. SHA-256 local del NRO
 `7bf6fb468e100c5618fefbd4bcceeaf75be299476748564c5b0f8337dd53b7a1`.
 El 19/12 sys-agent no respondió antes de la primera comprobación de HOME.
@@ -1784,7 +1784,7 @@ Rama experimental con el PR #70 completo sobre b181. No incluye el ensayo
 XY ni cambios de render. El objetivo es corregir física y animación.
 Comparar contra b181 con los diagnósticos desactivados. Ver upstream-sync.md.
 
-[CI Horizon b182](https://github.com/Lau5555/NVRS-NX/actions/runs/50548806099)
+[CI Horizon b182](https://github.com/Lau5555/NewVegas-nx/actions/runs/50548806099)
 de fc51b2fd3 pasó. Artefactos locales verificados en ~/fnv/nro/b182/.
 La automatización de consola se detuvo antes de acceder a la Switch.
 No quedó programada ninguna instalación. Retomar sólo cuando vuelva a estar

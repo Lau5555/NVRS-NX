@@ -1,7 +1,7 @@
 nv-rs (bases)
 =============
 
-Rama del port: switch-b63 (Lau5555/NVRS-NX), hecha sobre switch-rebase.
+Rama del port: switch-b63 (Lau5555/NewVegas-nx), hecha sobre switch-rebase.
 
 phaseone:   https://github.com/phase-1ne/nv-rs   main @ 6f23f73a2  (15/12/2026)  <- base del árbol
 slaterain:  https://github.com/slaterain/nv-rs   main @ f03e427e4  (12/12/2026)  (entera dentro de phaseone main)

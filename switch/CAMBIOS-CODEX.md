@@ -21,10 +21,10 @@ arreglos de Havok del PR #70 son trabajo de sus autores originales.
 | b179 · `dc6e784ba` | Añadí despacho por `typed_call!` para Lighting 3.0 detrás de `NVSW_LIGHTING30_DIRECT`. | ABBA de 0/1/1/0 en el mismo binario. +0,86 % fijo y −0,18 % caminando. Queda apagado. |
 | b180 · `5e68fef45` | Desglosé diez fases de `constants_with` en `draw/lighting30.rs`. | Luces, mapas y modelo sumaron cerca del 82 % del tiempo de esa función. |
 | b181 · `074fc1ace` | Separé cinco intervalos de `light_set_up` y conté las transformaciones por tipo. | Una direccional y cero puntuales en las 231.187 llamadas de las ventanas analizadas de Goodsprings. |
-| b182 · `fc51b2fd3` | Integré el [PR #70](https://github.com/phase-1ne/nv-rs/pull/70) completo, todavía abierto. Verifiqué los 31 archivos contra el PR y el NRO y ELF contra sus hashes. | Correcciones de física y animación. [CI Horizon aprobada](https://github.com/Lau5555/NVRS-NX/actions/runs/50548806099). ABBA frente a b181 sin mejora clara. Las pruebas específicas de física siguen pendientes. |
-| b183 · `c2a6f7982` | Sincronicé main hasta `f1284d87b`, incluido el arreglo de FaceGen por hilo. | [CI](https://github.com/Lau5555/NVRS-NX/actions/runs/50582385804) aprobada. |
-| b184 · `30f2fc987` | Integré la cadena experimental hasta `26ce70f62`. Resolví siete conflictos conservando la sincronización de Horizon y las pruebas de ambas ramas. | [CI](https://github.com/Lau5555/NVRS-NX/actions/runs/50584288404) aprobada. Los PR abiertos se evalúan juntos. |
-| b185 · `10af2aa64` | Retiré la caché opcional de b17 y recuperé el orden de lectura de matrices de phaseone. Conservé los contadores. | [CI](https://github.com/Lau5555/NVRS-NX/actions/runs/50586877128) aprobada. |
+| b182 · `fc51b2fd3` | Integré el [PR #70](https://github.com/phase-1ne/nv-rs/pull/70) completo, todavía abierto. Verifiqué los 31 archivos contra el PR y el NRO y ELF contra sus hashes. | Correcciones de física y animación. [CI Horizon aprobada](https://github.com/Lau5555/NewVegas-nx/actions/runs/50548806099). ABBA frente a b181 sin mejora clara. Las pruebas específicas de física siguen pendientes. |
+| b183 · `c2a6f7982` | Sincronicé main hasta `f1284d87b`, incluido el arreglo de FaceGen por hilo. | [CI](https://github.com/Lau5555/NewVegas-nx/actions/runs/50582385804) aprobada. |
+| b184 · `30f2fc987` | Integré la cadena experimental hasta `26ce70f62`. Resolví siete conflictos conservando la sincronización de Horizon y las pruebas de ambas ramas. | [CI](https://github.com/Lau5555/NewVegas-nx/actions/runs/50584288404) aprobada. Los PR abiertos se evalúan juntos. |
+| b185 · `10af2aa64` | Retiré la caché opcional de b17 y recuperé el orden de lectura de matrices de phaseone. Conservé los contadores. | [CI](https://github.com/Lau5555/NewVegas-nx/actions/runs/50586877128) aprobada. |
 
 Los diagnósticos b178, b180 y b181 se activan con `NV_SETUP_TIME=1`.
 Los porcentajes de esas funciones tienen denominadores distintos.
@@ -204,7 +204,7 @@ mediciones nuevas en consola ni cambios al binario publicado.
 - Comprobé que Phase es ancestro del commit de integración y que el
   diff pasa `git diff --check`. La comparación en hardware contra b196
   queda separada de la tanda b193/b194. Se mantiene b176 como estable.
-- [CI del workspace](https://github.com/Lau5555/NVRS-NX/actions/runs/50807058528)
+- [CI del workspace](https://github.com/Lau5555/NewVegas-nx/actions/runs/50807058528)
   compiló b197. Verifiqué la versión 0.197 del NACP y los dos SHA-256.
 - Freebuff reprodujo el fallo del mando virtual en el menú de b176.
   En la verificación posterior confirmó HOME sin aplicación, b176 en
@@ -254,7 +254,7 @@ de b197. Los datos privados quedan en la PC. Ver el
 
 ### GPT Astra · cierre de b198 · 21/12
 
-[CI del segundo intento](https://github.com/Lau5555/NVRS-NX/actions/runs/50849599477)
+[CI del segundo intento](https://github.com/Lau5555/NewVegas-nx/actions/runs/50849599477)
 aprobada. Verifiqué el NRO y el ELF. Dejé 34 NRO disponibles hasta b198
 en `NVRS-NX-NRO/` de la SD externa de la PC, con `SHA256SUMS`, `INDICE.tsv`,
 `LEEME.txt` y `PRUEBAS.tsv`. No hay NRO independiente de b186 en la

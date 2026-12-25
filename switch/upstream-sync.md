@@ -95,12 +95,12 @@ nv-rs resuelvan los hilos (hilo de dibujo): al llegar, sincronizar primero y vol
 
 ### Verificación b175
 
-- [Horizon 50479885532](https://github.com/Lau5555/NVRS-NX/actions/runs/50479885532)
+- [Horizon 50479885532](https://github.com/Lau5555/NewVegas-nx/actions/runs/50479885532)
   pasó. Se despachó el workflow desde switch-b174 con ref de código
   `45b006d91555f965bbc4c92975130fd34d93427f` y tres trabajos para reutilizar
   la imagen de herramientas. El intento en frío había recibido HTTP 403 de devkitPro.
   ELF y NRO verificados en `~/fnv/nro/b175/`.
-- [CI workspace 50480478563](https://github.com/Lau5555/NVRS-NX/actions/runs/50480478563)
+- [CI workspace 50480478563](https://github.com/Lau5555/NewVegas-nx/actions/runs/50480478563)
   corre en la rama aislada ci/workspace-b175 con base 01e425922 y pruebas
   independientes de timing.rs. No incluye la integración de Horizon. El fallo anterior
   de phase/integracion afectaba main_sdm y nif_image_reader de typed_nimain.
@@ -111,8 +111,8 @@ Se mantiene phaseone 01e425922 y la base b175 45b006d91. El cambio de ejecución
 es exclusivo de Horizon. Usar el workflow switch-build desde switch-b174 con
 el SHA completo de b176 en ref para reutilizar la caché de la imagen.
 
-[Compilación Horizon de b176](https://github.com/Lau5555/NVRS-NX/actions/runs/50487519951)
-en verde con 61178d6d1. La [CI workspace independiente](https://github.com/Lau5555/NVRS-NX/actions/runs/50480478563)
+[Compilación Horizon de b176](https://github.com/Lau5555/NewVegas-nx/actions/runs/50487519951)
+en verde con 61178d6d1. La [CI workspace independiente](https://github.com/Lau5555/NewVegas-nx/actions/runs/50480478563)
 también terminó en verde con la base nativa y las pruebas de contadores de b175.
 No compila el código exclusivo de Horizon. Las dos pruebas de concurrencia de
 detached.rs pasaron en la PC y se verificó el cierre real en la Switch.
@@ -134,7 +134,7 @@ m_uiLoad tras la llamada virtual. La prueba con tamaños [4, 4] no distingue
 los índices. También queda comprobar que la prueba de load_header alcanza
 la conversión de 10.0.1.2 a 10.0.1.1.
 
-[CI Horizon](https://github.com/Lau5555/NVRS-NX/actions/runs/50510728316)
+[CI Horizon](https://github.com/Lau5555/NewVegas-nx/actions/runs/50510728316)
 compiló 1a8dc795c con tres trabajos. SHA-256 de nvswitch-b.nro
 f94d91c44ba0963d08dd584f5608b6acc8eea5cc6d9fe926cb9ad4056291dec5.
 Conservar b177-native como experimento por la regresión medida en consola.
@@ -172,7 +172,7 @@ pruebas de Havok. El [workspace de #68](https://github.com/phase-1ne/nv-rs/actio
 perdió comunicación con el runner. Esa interrupción no identifica un fallo
 del código.
 
-[CI del port](https://github.com/Lau5555/NVRS-NX/actions/runs/50548806099)
+[CI del port](https://github.com/Lau5555/NewVegas-nx/actions/runs/50548806099)
 compiló fc51b2fd378395cfee47593630037195db9e2d4c. NRO y ELF verificados
 contra SHA256SUMS en la PC. NRO SHA-256
 `7ecb44038761af37a62b1f4b1e20c4342e082fda7c66a9a9b062f562af175ec9`.
@@ -222,7 +222,7 @@ Slaterain permanece en `f03e427e4`. El diagnóstico b186 usó el NRO b185.
 Por indicación del usuario se posterga optimizar las sombras solares y
 se compara el juego base sin ellas, sólo durante las pruebas.
 
-[CI Horizon b187](https://github.com/Lau5555/NVRS-NX/actions/runs/50620479352)
+[CI Horizon b187](https://github.com/Lau5555/NewVegas-nx/actions/runs/50620479352)
 aprobada en `edced2b79`. SHA-256 del NRO
 `130fa4bf18bf9a9e9673881c3b36cfa2e89fcb11211bb132104c7ab95c00fcfc`.
 Se verificaron los dos artefactos y el símbolo de limpieza de hilos.
@@ -241,25 +241,25 @@ Pasaron los cuatro grupos de pruebas de engine. El [trabajo de Ubuntu](https://g
 recibió señal de apagado del runner y salió con 143. No demuestra un fallo
 del motor. No se incluyó en b187 ni en b188. Revisar al sincronizar main.
 
-[CI b188](https://github.com/Lau5555/NVRS-NX/actions/runs/50623602543)
+[CI b188](https://github.com/Lau5555/NewVegas-nx/actions/runs/50623602543)
 aprobada en `d1433665b`. SHA-256 del NRO
 `d7047a8dae3f1cbfa074286413071f306582b5988673ff62dc225f1988d7e9aa`.
 El ensayo de direcciones queda en la rama experimental. Se retoma b187.
 
 ### b189–b190 · 20/12 · preparación de dibujo
 
-Ambas usan Phase 5460d5371. [b189](https://github.com/Lau5555/NVRS-NX/actions/runs/50633516395)
+Ambas usan Phase 5460d5371. [b189](https://github.com/Lau5555/NewVegas-nx/actions/runs/50633516395)
 `0bd1e1a18` añade contadores de reutilización a NV_SETUP_TIME. Dos pruebas
 aisladas pasaron. Se verificó el NRO de la ruta B en la SD, SHA-256
 `d6cf82e2326b730bdd56c0fee30acb8c09646d6c22f290aa47bc95336471205c`.
-[b190](https://github.com/Lau5555/NVRS-NX/actions/runs/50658498086/attempts/2)
+[b190](https://github.com/Lau5555/NewVegas-nx/actions/runs/50658498086/attempts/2)
 `8aae8ed89` compara registros float antes de construir paquetes pequeños.
 Pasaron las 82 pruebas de d3d9-stream en PC con --release e incluyendo
 las dos de rendimiento. Ver [método y límites](PLAN-HILO-PRINCIPAL.md).
 
 ### b191 · 20/12 · integración de Phase 6436b89ff
 
-GPT Astra integró en [b191](https://github.com/Lau5555/NVRS-NX/actions/runs/50670829552)
+GPT Astra integró en [b191](https://github.com/Lau5555/NewVegas-nx/actions/runs/50670829552)
 (`2cbaa11c1`) los 28 commits de 5460d5371..6436b89ff, incluido el
 [PR #101](https://github.com/phase-1ne/nv-rs/pull/101) en cbd078dff.
 f41c1e4f0 corrige el orden de lectura de datos del jacobiano y de los
@@ -317,8 +317,8 @@ la base completa en el siguiente bloque.
 
 CI compiló b193 y b194 correctamente en el workflow
 [`switch-build.yml`](../.github/workflows/switch-build.yml), `-j 3`, una por
-vez. [b193 CI](https://github.com/Lau5555/NVRS-NX/actions/runs/50737379872) ·
-[b194 CI](https://github.com/Lau5555/NVRS-NX/actions/runs/50740750611).
+vez. [b193 CI](https://github.com/Lau5555/NewVegas-nx/actions/runs/50737379872) ·
+[b194 CI](https://github.com/Lau5555/NewVegas-nx/actions/runs/50740750611).
 El NRO b194 mide 170300556 bytes; SHA-256
 `5f5b6a70aeb9cb1059fcf13a94e846207c62418b40fef67fddb52979ab4ef021`.
 NRO, ELF y `SHA256SUMS` están preparados en `~/fnv/nro/b194/`;
@@ -333,8 +333,8 @@ del ELF y del NRO de ambas compilaciones en la PC.
 
 | Build | Código | CI Workspace | SHA-256 del NRO |
 |---|---|---|---|
-| b195 | `d5e496438` | [50749458940](https://github.com/Lau5555/NVRS-NX/actions/runs/50749458940) | `9864e05a81801fbf6a88fef8068408508d5790a69149e92cc864a4110b66b112` |
-| b196 | `dae903011` | [50753005610](https://github.com/Lau5555/NVRS-NX/actions/runs/50753005610) | `9e90717c5e56985db8f1e8dd8e3d10b32c44b0894035787c1149f04686805bf1` |
+| b195 | `d5e496438` | [50749458940](https://github.com/Lau5555/NewVegas-nx/actions/runs/50749458940) | `9864e05a81801fbf6a88fef8068408508d5790a69149e92cc864a4110b66b112` |
+| b196 | `dae903011` | [50753005610](https://github.com/Lau5555/NewVegas-nx/actions/runs/50753005610) | `9e90717c5e56985db8f1e8dd8e3d10b32c44b0894035787c1149f04686805bf1` |
 
 ### Integración de b197
 
@@ -358,7 +358,7 @@ Se resolvieron tres conflictos en crates/engine-typed/src.
   visibilidad se ejecuta en el acto. El hilo de dibujo conserva la opción
   de diferirla al siguiente OnIdle del bloque 153.
 
-[CI de b197](https://github.com/Lau5555/NVRS-NX/actions/runs/50807058528)
+[CI de b197](https://github.com/Lau5555/NewVegas-nx/actions/runs/50807058528)
 terminó correctamente en 31 min 48 s con `switch-b174`, `jobs=3` y
 `uam=renut`. Comprobé el nombre «nv-rs switch B» y la versión 0.197
 en el NACP del NRO. Verifiqué ambos archivos contra SHA256SUMS en
@@ -374,9 +374,9 @@ Queda pendiente probar en consola. Sin publicación de binarios.
 ## b198
 
 La rama `local/switch-phase-b198` compila el código `fc92c9726` basado
-en b197. El [primer intento](https://github.com/Lau5555/NVRS-NX/actions/runs/50816496598)
+en b197. El [primer intento](https://github.com/Lau5555/NewVegas-nx/actions/runs/50816496598)
 perdió contacto con la máquina de CI a los 51 minutos en la compilación
-de nvhost. El [segundo intento](https://github.com/Lau5555/NVRS-NX/actions/runs/50849599477)
+de nvhost. El [segundo intento](https://github.com/Lau5555/NewVegas-nx/actions/runs/50849599477)
 usa el mismo commit con `jobs=2` y `uam=renut` desde `switch-b174`.
 
 La segunda CI terminó correctamente en 45 min 11 s. GPT Astra verificó
@@ -417,10 +417,10 @@ borrador y con conflictos. `main` no cambió. No se integra.
 
 ### CI de b199
 
-El [primer intento](https://github.com/Lau5555/NVRS-NX/actions/runs/50871656551)
+El [primer intento](https://github.com/Lau5555/NewVegas-nx/actions/runs/50871656551)
 con `69665ab85`, `jobs=2` y `uam=renut` perdió contacto con la máquina de CI a
 los 47 min de compilar nvhost, como el primer intento de b198. El
-[reintento](https://github.com/Lau5555/NVRS-NX/actions/runs/50881651578) con
+[reintento](https://github.com/Lau5555/NewVegas-nx/actions/runs/50881651578) con
 el mismo commit y la misma configuración terminó bien. Verifiqué los SHA-256
 en `~/fnv/nro/b199/`, la versión 0.199 del NRO y las cadenas `[pipe199]` y
 `uam_espera` en el ELF. La SD externa no estaba montada. Sin instalación ni
@@ -433,7 +433,7 @@ publicación.
 
 ### CI de b200
 
-El [run 50902682174](https://github.com/Lau5555/NVRS-NX/actions/runs/50902682174)
+El [run 50902682174](https://github.com/Lau5555/NewVegas-nx/actions/runs/50902682174)
 con `8a833e00f`, `jobs=2` y `uam=renut` terminó bien en unos 30 min. Verifiqué
 los SHA-256 en `~/fnv/nro/b200/`, la versión 0.200 del NRO y las cadenas
 `SD aparte` y `nv-shader-sd` en el ELF. Copia en la SD externa como
@@ -466,7 +466,7 @@ ABBA, porque cambian la lógica de AI y de Havok.
 
 ### CI de b201
 
-El [run 50950586671](https://github.com/Lau5555/NVRS-NX/actions/runs/50950586671)
+El [run 50950586671](https://github.com/Lau5555/NewVegas-nx/actions/runs/50950586671)
 con `7aa472d34`, `jobs=2` y `uam=renut` terminó bien. Verifiqué los SHA-256 en
 `~/fnv/nro/b201/`, la versión 0.201 y las cadenas `stick201`, `jug_edad_med`
 y `b201: perfilador` en el ELF. Sin instalar: la consola tenía 5 % de batería.

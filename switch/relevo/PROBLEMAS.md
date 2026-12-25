@@ -128,7 +128,8 @@ Quieto al aire libre (perfil de la b253, 56 ms por cuadro) espera cerca del 2 %.
 ## 7. Defectos a la vista
 
 - Un cierre en pelea larga con la b253 (`00000103 in 0086e650 < 0086a850`), una sola vez. Causa desconocida.
-- Paredes de roca estiradas en la presa: siguen. `NVSW_REPETICION` no era la causa.
+- Paredes de roca estiradas en la presa: el usuario no las volvió a ver en su última prueba (25/12); sin causa hallada, seguir mirando. `NVSW_REPETICION` no era la causa.
+- Cielo demasiado brillante: no pasa con el HDR encendido (usuario, 25/12). Con el HDR apagado, sin arreglar.
 - Mancha gris en el terreno lejano: sin cerrar.
 
 ## Descartado con medidas: no repetir
