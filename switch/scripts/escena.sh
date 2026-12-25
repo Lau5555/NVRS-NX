@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../.."
 D=$1; ENV=${2:--}; [ "$ENV" != - ] && ENV=$(realpath "$ENV"); INI=${3:-nv-rs-switch/config/Fallout-switch.ini}
 python3 - "$ENV" <<'PY'
 import ftplib,io,sys
-f=ftplib.FTP(); f.connect('192.168.0.10',6001,timeout=20); f.login()
+f=ftplib.FTP(); f.connect('192.168.0.2',6001,timeout=20); f.login()
 p='/switch/nv-rs-switch/entorno.txt'
 if sys.argv[1]=='-':
     try: f.delete(p)

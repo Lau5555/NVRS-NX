@@ -2,12 +2,12 @@
 # corrida-perfil.sh SALIDA INI : perfil de 90 s quieto en el mundo (dos cortes restados)
 set -u
 cd $NVRS_ROOT
-export SYSAGENT_HOST=192.168.0.10
+export SYSAGENT_HOST=192.168.0.2
 D=$1; INI=$2; C=nv-rs-switch/build/console/$D; S=$NVRS_ROOT/nv-rs-switch/scripts/perf
 printf 'DKP_CHUNK_POOL=128\nDKP_SUBMIT_UNLOCKED=1\nNV_NATIVE_DRAW=1\nNVSW_PERFIL_HOST=1\nNVSW_PERFIL_COMPLETO=5\n' > $S/entorno.txt
 python3 - $S/entorno.txt <<'PY'
 import ftplib,sys
-f=ftplib.FTP();f.connect('192.168.0.10',6001,timeout=30);f.login()
+f=ftplib.FTP();f.connect('192.168.0.2',6001,timeout=30);f.login()
 f.storbinary('STOR /switch/nv-rs-switch/entorno.txt',open(sys.argv[1],'rb')); f.quit()
 PY
 timeout 900 python3 nv-rs-switch/scripts/corrida.py $D --ini $INI --pasos preparar,lanzar,menu,continuar | tail -2
@@ -16,7 +16,7 @@ python3 - $C <<'PY'
 import ftplib,io,re,sys,time
 C=sys.argv[1]
 def get(n):
-    f=ftplib.FTP();f.connect('192.168.0.10',6001,timeout=30);f.login()
+    f=ftplib.FTP();f.connect('192.168.0.2',6001,timeout=30);f.login()
     b=io.BytesIO()
     try: f.retrbinary('RETR /switch/nv-rs-switch/'+n,b.write)
     except Exception: pass

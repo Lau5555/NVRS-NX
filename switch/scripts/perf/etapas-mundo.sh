@@ -3,13 +3,13 @@
 # carga «Continue», deja 60 s quieto en el mundo, baja frames.tsv/log/perf/draw.txt, cierra, y devuelve
 # el entorno base y la A al forwarder.
 cd $NVRS_ROOT/nv-rs-switch
-export SYSAGENT_HOST=192.168.0.10
+export SYSAGENT_HOST=192.168.0.2
 V=$1; C=build/console/$2; mkdir -p $C
 { cat build/entorno-base.txt; echo NV_STAGE_TIME=1; echo NV_FRAME_LOG=sdmc:/switch/nv-rs-switch/frames.tsv; printf '%b\n' "$3"; } | grep -v '^$' > $C/entorno.txt
 scripts/perf/forwarder.sh $V || exit 1
 python3 - $C <<'P'
 import ftplib,sys
-f=ftplib.FTP();f.connect('192.168.0.10',6001,timeout=60);f.login()
+f=ftplib.FTP();f.connect('192.168.0.2',6001,timeout=60);f.login()
 f.storbinary('STOR /switch/nv-rs-switch/entorno.txt',open(sys.argv[1]+'/entorno.txt','rb'))
 for n in ('log.txt','perf.txt','start.txt','stderr.txt','frames.tsv','draw.txt'):
     try: f.delete('/switch/nv-rs-switch/'+n)
@@ -22,7 +22,7 @@ python3 - $C <<'PY'
 import ftplib,io,re,sys,time
 C=sys.argv[1]
 def get(n):
-    f=ftplib.FTP();f.connect('192.168.0.10',6001,timeout=60);f.login()
+    f=ftplib.FTP();f.connect('192.168.0.2',6001,timeout=60);f.login()
     b=io.BytesIO()
     try: f.retrbinary('RETR /switch/nv-rs-switch/'+n,b.write)
     except Exception: pass
@@ -43,7 +43,7 @@ S=scripts/sysagent.py; timeout 20 python3 $S cmd "click HOME" >/dev/null; sleep 
 timeout 30 python3 $S cmd applicationStatus | grep -o 'running=[01]'
 python3 - <<'P'
 import ftplib
-f=ftplib.FTP();f.connect('192.168.0.10',6001,timeout=60);f.login()
+f=ftplib.FTP();f.connect('192.168.0.2',6001,timeout=60);f.login()
 f.storbinary('STOR /switch/nv-rs-switch/entorno.txt',open('build/entorno-base.txt','rb'))
 try: f.delete('/switch/nv-rs-switch/frames.tsv')
 except Exception: pass
