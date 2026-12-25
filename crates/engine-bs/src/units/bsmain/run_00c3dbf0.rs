@@ -405,7 +405,9 @@ pub fn fn_00c3dbf0_play_budget(e: &mut Engine, this: Ptr) -> bool {
     };
     let (catch_up, ended) = backlog_catch_up(e, queued);
     if ended != 0 {
-        eprintln!("loads finished in small steps: a catch-up ran {ended} frames");
+        engine_core::avisos::dejar(format!(
+            "loads finished in small steps: a catch-up ran {ended} frames"
+        ));
     }
     // Switch (b250): a long frame gives the loads the time its 60 FPS frames would have, the walk apart.
     let pace = play_pace(queued, e.mem.u32(this.addr().wrapping_add(PENDING_COUNT)));

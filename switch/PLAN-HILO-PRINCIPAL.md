@@ -3361,3 +3361,19 @@ Dos pasadas de cada build, partida 17, reloj de fábrica. Memoria libre mínima 
 - **Arreglo, sin compilar para la consola ni medir:** la marca sale sólo en los cuadros 1 y 600, y el heap libre lo cuenta sólo el latido (línea «bloque 115», cada 30 s), que ahora dice cuánto tardó.
 - `mallinfo` toma el candado de malloc también desde el latido: si la cifra nueva es alta, puede frenar a los otros hilos cada 30 s y hay que espaciarla o sacarla.
 - Comprobar en la b258: ningún tirón repetido en múltiplos de 600.
+
+## La carga al cruzar de zona (25/12)
+
+- El tirón mayor del recorrido de celdas (305 ms con la b256, 252 de ellos en `00c3dfa0`) es la espera por las cargas de prioridad 0 de la celda en la que se entra.
+  La fila de celdas de adelante ya no cuenta: el arreglo `cell_entry_wait` está encendido. **Casi no pasa jugando:** una vez en la partida del 24/12 (118 ms). El recorrido vuela al triple de velocidad y no da tiempo
+  a la precarga. No se toca: esperar menos es entrar a una celda sin sus objetos críticos.
+- Lo que sí pasa jugando, en esa partida: 39 tirones de cruce, 3,0 s de exceso. La puesta de la rejilla (9 celdas entran, 9 a 14 salen) suma 1,0 s, hasta 296 ms en un cuadro.
+  La mayoría de los otros son cuadros que descargan una sola celda en 5 a 10 ms y dejan **unos 55 ms de mediana sin nombre**.
+- Descartado: que ese hueco sean los mensajes `[carga251]`. Ya estaba en la b229, con una mediana parecida (38 a 54 ms entre la b229 y la b241).
+- **Para la b258:** el perfilador junta aparte las muestras del principal dentro de los cuadros largos («hilo 902», desde `NVSW_PERFIL_TIRON` = 80 ms). Correrlo en un recorrido a velocidad normal, sin `speedmult`.
+- En la misma partida, fuera de los cruces, la espera en `Present` es lo que más suma: 10,5 de los 28,9 s de exceso. Es el hilo de dibujo o la placa, no la carga.
+
+## b256 contra b253, pelea (24/12, 3 pasadas contra 2, relojes de fábrica)
+
+- Ningún cierre. Tiros: grupo chico 8,0 a 9,6 FPS; hormigas 7,7 a 10,2; grupo grande 4,4 a 5,3. Giro en el grupo grande 4,8 a 6,8. Interior 38,5 y 38,7. Memoria libre mínima 812 a 864 MiB.
+- Un tramo suelto de la b256 salió bajo (13,1 después del grupo chico; las otras dos, 23,0 y 22,1).

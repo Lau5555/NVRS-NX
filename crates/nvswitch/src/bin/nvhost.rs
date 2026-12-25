@@ -1060,6 +1060,13 @@ mod perfil_host {
         let mut ventana2: Vec<([u64; PROFUNDIDAD], usize)> = Vec::with_capacity(512);
         let mut ventana_desde = (std::time::Instant::now(), d3d9_wgpu::latido::presentados());
         let mut lentas = 0u32;
+        // b258: las muestras del hilo principal tomadas dentro de los cuadros largos, como "hilo 902". Una ventana de medio
+        // segundo diluye un tirón de 100 ms entre diez cuadros normales. Largo: desde NVSW_PERFIL_TIRON ms (80), y menos de
+        // 2 s, que ya es una carga.
+        let tiron: u128 = std::env::var("NVSW_PERFIL_TIRON").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(80);
+        let mut cuadro: Vec<([u64; PROFUNDIDAD], usize)> = Vec::with_capacity(1024);
+        let mut cuadro_desde = (std::time::Instant::now(), crate::FRAMES_SEEN.load(std::sync::atomic::Ordering::Relaxed));
+        let mut tirones = 0u32;
         loop {
             std::thread::sleep(std::time::Duration::from_millis(2));
             let n = crate::compat::HILOS_N.load(std::sync::atomic::Ordering::Relaxed).min(crate::compat::HILOS.len());
@@ -1090,6 +1097,9 @@ mod perfil_host {
                 if idx == hilo_juego && ventana.len() < ventana.capacity() {
                     ventana.push((marcos, k));
                 }
+                if idx == hilo_juego && cuadro.len() < cuadro.capacity() {
+                    cuadro.push((marcos, k));
+                }
                 if idx == hilo_render && ventana2.len() < ventana2.capacity() {
                     ventana2.push((marcos, k));
                 }
@@ -1104,6 +1114,18 @@ mod perfil_host {
                     *inclusivo.entry((t, a)).or_default() += 1;
                 }
             }
+            let visto = crate::FRAMES_SEEN.load(std::sync::atomic::Ordering::Relaxed);
+            if visto != cuadro_desde.1 {
+                let ms = cuadro_desde.0.elapsed().as_millis();
+                if visto == cuadro_desde.1 + 1 && ms >= tiron && ms < 2000 {
+                    tirones += 1;
+                    for (m, k) in cuadro.iter() {
+                        sumar(902, &m[..*k], &mut totales, &mut propio_ex, &mut inclusivo);
+                    }
+                }
+                cuadro.clear();
+                cuadro_desde = (std::time::Instant::now(), visto);
+            }
             let dura = ventana_desde.0.elapsed();
             if dura >= std::time::Duration::from_millis(500) {
                 let ahora = d3d9_wgpu::latido::presentados();
@@ -1114,16 +1136,7 @@ mod perfil_host {
                     lentas += 1;
                     for (num, v) in [(900u16, &ventana), (901u16, &ventana2)] {
                         for (m, k) in v.iter() {
-                            *totales.entry(num).or_default() += 1;
-                            *propio_ex.entry((num, m[0])).or_default() += 1;
-                            let mut vistos: [u64; PROFUNDIDAD] = [0; PROFUNDIDAD];
-                            for (j, &a) in m[..*k].iter().enumerate() {
-                                if vistos[..j].contains(&a) {
-                                    continue;
-                                }
-                                vistos[j] = a;
-                                *inclusivo.entry((num, a)).or_default() += 1;
-                            }
+                            sumar(num, &m[..*k], &mut totales, &mut propio_ex, &mut inclusivo);
                         }
                     }
                 }
@@ -1136,8 +1149,19 @@ mod perfil_host {
                 ultima = seg;
                 escribir(&totales, &propio_ex, &inclusivo, &cadenas, seg);
                 if seg < 15 || seg % 60 < 10 {
-                    log(&format!("[nvhost] bloque 117: perfil-host.txt escrito ({} hilos con muestras, {lentas} ventanas lentas)", totales.len()));
+                    log(&format!("[nvhost] bloque 117: perfil-host.txt escrito ({} hilos con muestras, {lentas} ventanas lentas, {tirones} cuadros largos)", totales.len()));
                 }
+            }
+        }
+    }
+
+    /// Una muestra (la pila, de adentro hacia afuera) a la cuenta del hilo `t`: cada dirección una vez en lo inclusivo.
+    fn sumar(t: u16, pila: &[u64], totales: &mut HashMap<u16, u32>, propio: &mut HashMap<(u16, u64), u32>, inclusivo: &mut HashMap<(u16, u64), u32>) {
+        *totales.entry(t).or_default() += 1;
+        *propio.entry((t, pila[0])).or_default() += 1;
+        for (j, &a) in pila.iter().enumerate() {
+            if !pila[..j].contains(&a) {
+                *inclusivo.entry((t, a)).or_default() += 1;
             }
         }
     }
