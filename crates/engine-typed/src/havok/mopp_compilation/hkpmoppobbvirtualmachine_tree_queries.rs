@@ -58,7 +58,9 @@ fn visit_hkp_mopp_obb_virtual_machine_query_aabb_on_tree(
         }
     }
     let t = this.addr();
-    e.with_stack(0x280, |e, frame| {
+    // (b258, seen by phase-1ne: the frame is not cleared whole for every branch the walk enters. All that is read of it
+    // is the 0x70 bytes cleared here; the rest is the error text's buffer, written before it is read.)
+    e.with_stack_uncleared(0x280, |e, frame| {
         let f = frame.addr();
         for i in 0..0x1c {
             e.mem.set_u32(f + 4 * i, 0);
@@ -345,10 +347,15 @@ fn visit_hkp_mopp_obb_virtual_machine_query_aabb_on_tree(
                     let masked = ((a3 >> 9) << 8) as u32 & e.mem.u32(t + 0x34);
                     let value = masked | int(e, s + 0x2c).wrapping_add(amount) as u32;
                     let array = e.mem.u32(t);
-                    let router =
-                        typed_call!(FAMILY, 0x00c8_5750, crate::havok::agents::memory_router(e));
                     let capacity = e.mem.u32(array + 8) & 0x3fff_ffff;
                     if e.mem.u32(array + 4) == capacity {
+                        // (The exe asks for the router at every leaf, a thread-local read with no effect; only a full
+                        // list uses it.)
+                        let router = typed_call!(
+                            FAMILY,
+                            0x00c8_5750,
+                            crate::havok::agents::memory_router(e)
+                        );
                         let allocator = e.mem.u32(router + 0x10);
                         typed_call!(
                             FAMILY,

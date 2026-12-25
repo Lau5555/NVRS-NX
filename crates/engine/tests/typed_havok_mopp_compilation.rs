@@ -3745,7 +3745,8 @@ mod hkpmoppobbvirtualmachine_tree_queries {
             e.mem.set_u32(machine + 52, u32::MAX);
             args![machine, state, code, 0i32].to_vec()
         })
-        .goes_by_address(&[0x00c8_5750])
+        // The typed version asks for the memory router only for a full list; these lists have room.
+        .ignore_calls(&[0x00c8_5750])
         .run()
         .assert_same();
     }

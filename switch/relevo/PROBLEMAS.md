@@ -52,8 +52,8 @@ espera. En la pelea grande el cuadro dura lo del hilo 32 (146 ms) más lo que el
 - **Descartado por el usuario:** animar menos seguido a los personajes lejanos.
 
 **Qué haría falta:**
-1. Abaratar un paso de Havok. Código: `crates/engine-typed/src/havok/` y `crates/engine-havok/src/units/`. Falta el perfil completo del hilo 32; el de la b250 sólo
-   guardó 40 funciones suyas.
+1. Abaratar un paso de Havok. Código: `crates/engine-typed/src/havok/` y `crates/engine-havok/src/units/`. El resumen del perfil del hilo 32
+   (b252) está en `switch/PLAN-HILO-PRINCIPAL.md`: muchas funciones chicas, la mayor 2,7 %.
 2. Adelantar a la espera algo de lo que el principal hace después, si se demuestra que no toca lo mismo que los hilos 31 y 32.
 3. Escena y animación: buscar trabajo repetido por hueso y por objeto quieto.
 

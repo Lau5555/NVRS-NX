@@ -3499,3 +3499,17 @@ b253): se espera recuperar alrededor de la mitad. Sin interruptor: mismo comport
 pelea (perfil de la b253), 1,19 en el pedido y los ceros y 0,37 en la copia. Ahora copia directo de a 4 KB; si no hay memoria el sonido se pierde como antes. La copia pasará a pagar
 parte de lo que pagaban los ceros (traer la memoria), así que se espera recuperar entre 0,4 y 0,9. 73 pruebas de `dsound` bien. Sin interruptor.
 Los impactos de bala (2,96 en la misma pelea) son trabajo del juego repartido entre manchas, casquillos y heridas: nada que sobre a la vista.
+
+## Revisión de la física por phase-1ne (25/12)
+
+Leyeron la rama, sin medir en la Switch. Su cuenta: los arreglos seguros juntos darían 5 a 15 % del tiempo de física; las palancas grandes siguen siendo `NVSW_FISICA_HILOS` y
+`NVSW_FISICA_PASOS`. Contrastado con el perfil de la b253 en pelea (% del hilo 32; Havok es 55,5):
+
+| Lo que señalan | Peso medido | Estado |
+|---|---:|---|
+| Recorrido del árbol MOPP (`00dd1400`): 640 bytes a cero por recursión y el gestor de memoria por hoja | 3,2 el recorrido entero | Confirmado; hecho para la b258, sin compilar ni medir |
+| Choque contra triángulos (`bv_tree_process`): copias palabra por palabra, transformación y cápsula recalculadas | 13,2 el paso por triángulos | Sin verificar en el código; el que más pesa |
+| Resolver contactos (`solver::iterations`) y armarlos (`hk_simple_contact…build_jacobian`) | 6,3 y 2,8 | Sin verificar; cuidado con el orden de redondeo x87 |
+| Poner en cero (todo el hilo) | 1,6 | Conocido y repartido |
+| Lecturas de TLS (todo el hilo) | 0,9 | Conocido |
+| Eventos TOI | 0,8 | Chico |
