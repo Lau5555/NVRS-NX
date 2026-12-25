@@ -3391,8 +3391,8 @@ Dos pasadas de cada build, partida 17, reloj de fábrica. Memoria libre mínima 
 
 - **Sombreadores:** en la partida del 24/12 el hilo de dibujo compiló tres con UAM: 197, 219 y 784 ms (los dos primeros, en menús). Cada uno se hace una vez y queda en la SD, así que las corridas de prueba
   no lo muestran: entre la b220 y la b256 hay sólo cinco en unas 230 corridas (b229 y b251). No es lo que frena el juego de Lauty; sí le va a pasar mucho más a quien empiece con la SD limpia.
-- `NVSW_PIPELINE_FONDO=1` (b226) los hace en otro hilo, pero los objetos sin su sombreador no se dibujan hasta que está. Medido una vez con la b229 y sin ganancia. Queda apagado; para la versión de testers conviene más
-  repartir la lista ya hecha que encenderlo.
+- `NVSW_PIPELINE_FONDO=1` (b226) los hace en otro hilo, pero los objetos sin su sombreador no se dibujan hasta que está. Medido una vez con la b229 y sin ganancia. Queda apagado.
+  Los programas compilados derivan de los del juego: no se reparten. Para testers, hacerlos en la carga o volver a medir este interruptor con la SD limpia.
 - **La parada de 2.046 ms** (cuadro 24557): casi ningún hilo trabajó en ese cuadro (118 pedidos de memoria fuera del principal, ningún envío). Sin explicar. Las capturas de video no calzan con esa hora, aunque sin reloj
   en el registro no se puede asegurar. Desde la b258 el perfilador junta también el hilo de dibujo en los cuadros largos («hilo 903», con `NVSW_PERFIL_HILO2`).
 - **Celdas, b256 contra b253** (dos pasadas nuevas de la b256, una de la b253): norte 28,5 contra 25,5 FPS; oeste 23,5 contra 22,7. Igual que en la primera pasada.
