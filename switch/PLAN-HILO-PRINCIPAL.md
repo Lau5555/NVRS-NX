@@ -3490,6 +3490,12 @@ Con `quien_paga.py` (fuera del repositorio) se ve qué sitio paga cada función:
 - **Descartado:** el candado de las voces (2,24 en pelea) ya se suelta entre voz y voz desde la b250; los avisos `a section of…` salen una vez por lugar y casi todos cargando; leer la palabra de control x87
   es una instrucción; `x87_dot3_store32` (2,4 quieto) ya tiene un camino normal de 47 instrucciones y reescribirlo lo deja en 41.
 
+**Prioridades del hilo de dibujo, celdas (25/12, b256, ABBA): descartadas.** `NVSW_PRIORIDADES=nv-render=2c,nv-wgpu-submit=2c`: norte 28,36 contra 28,53 FPS, oeste 23,46 contra 23,52. En la pelea tampoco ganó.
+
+**Las partículas en otro hilo: a probar de nuevo, sin compilar** (25/12). Quieto afuera, la cola `011ca174` gasta 4,8 % del principal en los controladores de los sistemas de partículas (el cálculo
+del sistema, 2,5; lo que emiten, 2,0) y dibujarlas, 1,4. El juego trae `General:bUseThreadedParticleSystem` (0 de fábrica): `NiParticleSystem::UpdateSystem` entrega el cálculo a un hilo de tareas. **Tope: 2,5 puntos.**
+Sólo se probó en el bloque 17, a 11 FPS, junto con otras: no se podía ver. Prueba: `NVSW_INI=General:bUseThreadedParticleSystem:1` en la b256, celdas, ABBA; mirar cierres y que humo y chispas se vean igual.
+
 **Mover trabajo del hilo 32 al 31: no hay nada que ganar** (25/12, perfil de la b253, pelea grande). Antes del paso de Havok el 32 hace detección (2,2), movimiento (3,8)
 y menores; el 31 trabaja en paralelo unos 9 puntos (animación, combate, magia, actores altos). Los dos llegan ocupados al paso; el 31 queda libre recién cuando Havok
 empieza (espera la etapa 7 del 32: 52,8). Lo que baja el cuadro es el paso mismo: dos hilos, terreno guardado o menos pares.

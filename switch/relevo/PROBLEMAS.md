@@ -73,7 +73,6 @@ Quieto al aire libre (perfil de la b253, 56 ms por cuadro) espera cerca del 2 %.
   veces por línea de script en vez de cinco (1,55 en total) y las muestras de cada disparo se copian sin llenar antes el bloque de ceros (1,56 en pelea).
 - **Candidatos:** la cola de partículas recorre todas las mallas del nodo (`005526f0`); `skin_bound` (3,4) de a cuatro números.
 - **El overclock casi no ayudó** (b253: 65 % más de CPU, cerca de 13 % menos de cuadro; no es un ABBA). Candidatos: esperas entre hilos y fallos de caché. La b257 prueba lo segundo.
-- **`NVSW_PRIORIDADES=nv-render=2c,nv-wgpu-submit=2c`** (b256, pelea, 2 pasadas contra 2): sin ganancia clara, igual parte de cuadros de más de 100 ms. Las celdas, en medición.
 - `NV_PAR_RENDER=1` bajaba a 2–3 FPS por avisos escritos a la SD en cada reparto. Arreglado y encendido en la b257, sin medir.
 - **Sin intentar:** preparar un cuadro mientras se dibuja el anterior. Es lo que más podría dar y lo más riesgoso.
 - El cuarto núcleo necesita un NPDM propio: consultar antes. PGO queda para cuando una build pase todas las pruebas, con permiso del usuario.
@@ -119,7 +118,7 @@ Quieto al aire libre (perfil de la b253, 56 ms por cuadro) espera cerca del 2 %.
 
 ## Descartado con medidas: no repetir
 
-`HAVOK:fMaxTime=0.0333` (−11 a −23 %) · `bTaskletActorSceneGraphUpdates` y `NV_PAR_BONES` (sin ganancia clara) · `NVSW_SHADERS_JUNTOS=0` (igual) · mover trabajo del hilo 32 al 31
+`HAVOK:fMaxTime=0.0333` (−11 a −23 %) · `bTaskletActorSceneGraphUpdates` y `NV_PAR_BONES` (sin ganancia clara) · `NVSW_SHADERS_JUNTOS=0` (igual) · `NVSW_PRIORIDADES` para el hilo de dibujo (pelea y celdas, igual) · mover trabajo del hilo 32 al 31
 antes del paso (ya está repartido) · bajar gráficos o animar menos seguido a los personajes lejanos (decisión del usuario).
 
 ## Por dónde empezar sin consola
