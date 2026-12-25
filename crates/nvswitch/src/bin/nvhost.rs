@@ -1060,11 +1060,13 @@ mod perfil_host {
         let mut ventana2: Vec<([u64; PROFUNDIDAD], usize)> = Vec::with_capacity(512);
         let mut ventana_desde = (std::time::Instant::now(), d3d9_wgpu::latido::presentados());
         let mut lentas = 0u32;
-        // b258: las muestras del hilo principal tomadas dentro de los cuadros largos, como "hilo 902". Una ventana de medio
+        // b258: las muestras del hilo principal tomadas dentro de los cuadros largos, como "hilo 902" (y las del de
+        // NVSW_PERFIL_HILO2, como "hilo 903"). Una ventana de medio
         // segundo diluye un tirón de 100 ms entre diez cuadros normales. Largo: desde NVSW_PERFIL_TIRON ms (80), y menos de
         // 2 s, que ya es una carga.
         let tiron: u128 = std::env::var("NVSW_PERFIL_TIRON").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(80);
         let mut cuadro: Vec<([u64; PROFUNDIDAD], usize)> = Vec::with_capacity(1024);
+        let mut cuadro2: Vec<([u64; PROFUNDIDAD], usize)> = Vec::with_capacity(1024);
         let mut cuadro_desde = (std::time::Instant::now(), crate::FRAMES_SEEN.load(std::sync::atomic::Ordering::Relaxed));
         let mut tirones = 0u32;
         loop {
@@ -1100,6 +1102,9 @@ mod perfil_host {
                 if idx == hilo_juego && cuadro.len() < cuadro.capacity() {
                     cuadro.push((marcos, k));
                 }
+                if idx == hilo_render && cuadro2.len() < cuadro2.capacity() {
+                    cuadro2.push((marcos, k));
+                }
                 if idx == hilo_render && ventana2.len() < ventana2.capacity() {
                     ventana2.push((marcos, k));
                 }
@@ -1119,11 +1124,14 @@ mod perfil_host {
                 let ms = cuadro_desde.0.elapsed().as_millis();
                 if visto == cuadro_desde.1 + 1 && ms >= tiron && ms < 2000 {
                     tirones += 1;
-                    for (m, k) in cuadro.iter() {
-                        sumar(902, &m[..*k], &mut totales, &mut propio_ex, &mut inclusivo);
+                    for (num, v) in [(902u16, &cuadro), (903u16, &cuadro2)] {
+                        for (m, k) in v.iter() {
+                            sumar(num, &m[..*k], &mut totales, &mut propio_ex, &mut inclusivo);
+                        }
                     }
                 }
                 cuadro.clear();
+                cuadro2.clear();
                 cuadro_desde = (std::time::Instant::now(), visto);
             }
             let dura = ventana_desde.0.elapsed();
