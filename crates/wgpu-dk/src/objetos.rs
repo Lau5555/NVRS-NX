@@ -724,12 +724,13 @@ impl Drop for TextureDk {
     }
 }
 
-/// `NVSW_COMPRESION=1`: los render targets de color con compresión del hardware (por omisión no). b254: sólo los
+/// Los render targets de color con compresión del hardware; `NVSW_COMPRESION=0` la apaga. Encendida desde la b258: con la
+/// b256 dio +2 a +4 % en celdas e interiores, y la misma imagen. b254: sólo los
 /// de color, como la swapchain: la unidad de texturas no lee la profundidad comprimida, y para leerla hay que
 /// descomprimirla antes (`dkCmdBufResolveDepthValues`), que acá no se hace.
 pub(crate) fn compresion() -> bool {
     static SI: std::sync::LazyLock<bool> =
-        std::sync::LazyLock::new(|| std::env::var("NVSW_COMPRESION").is_ok_and(|v| v.trim() == "1"));
+        std::sync::LazyLock::new(|| !std::env::var("NVSW_COMPRESION").is_ok_and(|v| v.trim() == "0"));
     *SI
 }
 
