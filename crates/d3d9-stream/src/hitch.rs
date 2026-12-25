@@ -432,6 +432,49 @@ pub fn mark() -> u64 {
     }
 }
 
+/// b258: a chunk of the game's commands that takes this long (ns) gets a line of its own ([`slow_chunk`]).
+pub const SLOW_CHUNK_NS: u64 = 250_000_000;
+
+/// The processor time this thread has used (ns): the console's kernel counts it (`InfoType_ThreadTickCount`,
+/// 13.0.0 on). `None` where there is no such count.
+pub fn thread_cpu() -> Option<u64> {
+    #[cfg(all(target_os = "horizon", target_arch = "aarch64"))]
+    {
+        unsafe extern "C" {
+            fn svcGetInfo(out: *mut u64, id: u32, handle: u32, id1: u64) -> u32;
+        }
+        /// libnx's `InfoType_ThreadTickCount` and `CUR_THREAD_HANDLE`; `u64::MAX`: on every core.
+        const THREAD_TICKS: u32 = 25;
+        const CUR_THREAD: u32 = 0xffff_8000;
+        let mut t = 0u64;
+        // SAFETY: a query of this thread's own count into a local.
+        let ok = unsafe { svcGetInfo(&mut t, THREAD_TICKS, CUR_THREAD, u64::MAX) } == 0;
+        ok.then(|| (u128::from(t) * 625 / 12) as u64)
+    }
+    #[cfg(not(all(target_os = "horizon", target_arch = "aarch64")))]
+    {
+        None
+    }
+}
+
+/// The line of a chunk that took `ns`, `cpu` of them running: with little of it running the thread was waiting or
+/// did not have its core; with nearly all of it, it was working. `None` below [`SLOW_CHUNK_NS`].
+pub fn slow_chunk(ns: u64, cpu: Option<u64>, longest: (&str, u64)) -> Option<String> {
+    if ns < SLOW_CHUNK_NS {
+        return None;
+    }
+    let ms = |n: u64| n as f64 / 1e6;
+    let ran = cpu.map_or("sin dato".to_owned(), |c| {
+        format!("{:.1} ms ({:.0} %)", ms(c), 100.0 * c as f64 / ns as f64)
+    });
+    Some(format!(
+        "[traba258] tanda de dibujo {:.1} ms, en el procesador {ran}; el comando más largo {} {:.1} ms",
+        ms(ns),
+        longest.0,
+        ms(longest.1)
+    ))
+}
+
 /// The longest single thing the render thread carried out: a command, or an entry of a native section's packets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Longest {
@@ -511,6 +554,20 @@ pub(crate) mod tests {
     /// The tests that turn the timing on or off, or read the longest calls, one at a time (the switch and the
     /// longest are the whole program's).
     pub(crate) static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn a_slow_chunk_says_how_long_it_ran() {
+        assert_eq!(slow_chunk(SLOW_CHUNK_NS - 1, Some(1), ("Packets", 1)), None);
+        let line = slow_chunk(2_000_000_000, Some(20_000_000), ("Packets", 1_639_000_000)).unwrap();
+        assert!(
+            line.contains("2000.0 ms, en el procesador 20.0 ms (1 %)"),
+            "{line}"
+        );
+        assert!(line.contains("Packets 1639.0 ms"), "{line}");
+        assert!(slow_chunk(2_000_000_000, None, ("Packets", 1))
+            .unwrap()
+            .contains("sin dato"));
+    }
 
     #[test]
     fn adds_land_in_their_count() {

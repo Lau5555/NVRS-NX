@@ -1516,6 +1516,9 @@ fn carry_out(chunk: &Chunk, backend: &mut dyn Backend, check: bool, hash: &mut u
     let mut last = Reply::None;
     let timing = crate::hitch::timing();
     let mut mark = if timing { crate::hitch::mark() } else { 0 };
+    // b258: one query of the thread's processor time a chunk, a second only for a slow one.
+    let (start, cpu) = (mark, timing.then(crate::hitch::thread_cpu).flatten());
+    let mut longest = ("", 0u64);
     for i in 0..chunk.len() {
         let cmd = chunk.get(i);
         if check {
@@ -1527,10 +1530,21 @@ fn carry_out(chunk: &Chunk, backend: &mut dyn Backend, check: bool, hash: &mut u
             let name = cmd.name();
             last = backend.execute(cmd);
             let now = crate::hitch::mark();
-            crate::hitch::note_command(name, now.saturating_sub(mark));
+            let took = now.saturating_sub(mark);
+            crate::hitch::note_command(name, took);
+            if took > longest.1 {
+                longest = (name, took);
+            }
             mark = now;
         } else {
             last = backend.execute(cmd);
+        }
+    }
+    let took = mark.saturating_sub(start);
+    if timing && took >= crate::hitch::SLOW_CHUNK_NS {
+        let ran = cpu.and_then(|c| Some(crate::hitch::thread_cpu()?.saturating_sub(c)));
+        if let Some(line) = crate::hitch::slow_chunk(took, ran, longest) {
+            eprintln!("{line}");
         }
     }
     if chunk.check.is_some_and(|recorded| recorded != *hash) {
