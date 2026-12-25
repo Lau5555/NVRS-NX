@@ -104,7 +104,23 @@ Los guiones están fuera del repositorio, en `~/fnv/medidas/guiones-claude/`. Ca
 
 - `~/fnv/repos/fnv_decomp`: nombres originales por dirección (`// @fnv 0x…`). **Buscar ahí qué es cada `fn_00XXXXXX`.** Leerlo con `git show origin/HEAD:ruta`, que es más nuevo que la copia.
 - `~/fnv/repos/referencias/decomp-1225/f4_decomp`: Fallout 4 de PC, el mismo motor más nuevo. Buscar por nombre `Clase::función`. Lo hallado está en el plan.
+- [Página de progreso de Phase](https://phase-1ne.github.io/nv-rs/): una foto del 23/12 de quién hizo qué, por sistema. Datos en `data/progress.json`. Su `main` tiene las 47.770 funciones nativas;
+  **a esta rama le faltan 257** (137 son las que envuelven los extensores). Cruzadas con los perfiles de la b253 y la b256, ninguna pasa del 0,06 % propio en el hilo principal: no traerlas por velocidad.
 - Phase: revisado hasta `5848a1e17` de `mojave-ci`. Falta decidir sobre `d7a16b1e3` y `fb6410999`.
+
+## Mapa del código
+
+| Sistema | Traducción original (`crates/`) | Qué tiene |
+|---|---|---|
+| Juego | `engine-fallout-*` | IA, combate, misiones, guiones, celdas, menús |
+| Havok | `engine-havok` | Choques, cadáveres, articulaciones |
+| Gamebryo | `engine-gamebryo` | Escena, animación, partículas |
+| Bethesda | `engine-bs` | Sombreadores, sonido, archivos, sistema |
+| Base | `engine-core` | Memoria, hilos, cuentas x87 |
+| SpeedTree | `engine-speedtree` | Árboles y plantas |
+| **Versión nativa de todo lo anterior** | **`engine-typed`** | Lo que corre de verdad: los cambios van acá |
+| Switch | `nvswitch`, `wgpu-dk` | Arranque de la consola y dibujo con deko3d |
+| Dibujo | `d3d9-stream`, `d3d9-wgpu` | De Direct3D 9 a `wgpu-dk` |
 
 ## Qué espera el usuario
 
