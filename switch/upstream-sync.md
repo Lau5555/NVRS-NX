@@ -321,8 +321,8 @@ vez. [b193 CI](https://github.com/Lau5555/NVRS-NX/actions/runs/50737379872) ·
 [b194 CI](https://github.com/Lau5555/NVRS-NX/actions/runs/50740750611).
 El NRO b194 mide 170300556 bytes; SHA-256
 `5f5b6a70aeb9cb1059fcf13a94e846207c62418b40fef67fddb52979ab4ef021`.
-NRO, ELF y `SHA256SUMS` están preparados en `/home/lautym/fnv/nro/b194/`;
-b193 está en `/home/lautym/fnv/nro/b193/`. No hay publicación ni instalación
+NRO, ELF y `SHA256SUMS` están preparados en `~/fnv/nro/b194/`;
+b193 está en `~/fnv/nro/b193/`. No hay publicación ni instalación
 nueva. Siguiente paso: Freebuff mide ABBA b193/b194 y registra `pad173`, sin
 Status Monitor y con b176 como ruta estable de restauración.
 

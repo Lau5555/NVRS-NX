@@ -1,6 +1,6 @@
 # Freebuff · mediciones de NVRS-NX en Switch
 
-Tu tarea es medir las builds indicadas por Lauty y dejar resultados para Codex.
+Tu tarea es medir las builds indicadas por el usuario y dejar resultados para Codex.
 Usá el ejecutable local de esta PC. Codex se encarga del código, Git, CI y
 las decisiones de rendimiento. No edites el repositorio ni los guiones.
 No envíes registros, capturas, partidas o datos privados al chat ni a terceros.
@@ -13,7 +13,7 @@ Este comando sólo lee la PC y verifica los SHA-256 de los artefactos.
 ~/fnv/tools/nv-apoyo/medir-freebuff estado
 ```
 
-- Esperá un aviso vigente de Lauty de que la Switch está libre **para pruebas**.
+- Esperá un aviso vigente del usuario de que la Switch está libre **para pruebas**.
   Si sólo autoriza subir archivos, no abras el juego. Si vuelve a usarla,
   no inicies otra tanda. No interrumpas una transferencia de NRO.
 - Confirmá que Codex no esté midiendo en paralelo. Una sola tanda por vez.
@@ -21,7 +21,7 @@ Este comando sólo lee la PC y verifica los SHA-256 de los artefactos.
 - Se necesita b176 para restaurar y todas las builds de la fila elegida en
   estado OK. Si falta una, marcá esa tanda pendiente. No descargues otra
   versión como sustituto ni lances compilaciones.
-- El 20/12 Lauty encargó a Freebuff la ejecución de las pruebas en consola.
+- El 20/12 el usuario encargó a Freebuff la ejecución de las pruebas en consola.
   La ABBA b190/b191 ya se completó y se analizó. Los datos finales están en
   `~/fnv/medidas/freebuff-swkit-b191-jYJKv1QW`; b191 quedó unos puntos
   porcentuales por debajo de b190 en fijo y recorrido. b176 sigue como
@@ -100,7 +100,7 @@ el NRO de la ruta B. A=b193, B=b194. Descarta calentamientos y mide fijo
 y recorrido en orden ABBA. Usa Save1_Exterior, NV_SAVE_OUT aislado y
 NV_SUN_SHADOWS=0. Registra también las ventanas `pad173`; sirven para cruzar
 lectura XInput y presentación con los giros, pero no miden el píxel de la
-pantalla. Mantener el foco en el primer giro tras disparar que Lauty mostró
+pantalla. Mantener el foco en el primer giro tras disparar que el usuario mostró
 en el clip interior. No usar `corrida.py preparar`, editar INI ni escribir
 sobre partidas. Esta tanda no verifica colisiones, pendientes ni animaciones;
 si b194 arranca y completa el recorrido, planear esa comprobación aparte.
@@ -149,7 +149,7 @@ Cierre · ambas rutas b176 verificadas / HOME / sin aplicación / detachControll
 
 Sólo informar éxito si aparece la línea final de verificación de ambas rutas.
 Si falla HOME, la conexión, el hash, la escena o la restauración, conservar
-la carpeta, detener la secuencia y avisar a Lauty y Codex en el chat local.
+la carpeta, detener la secuencia y avisar al usuario y Codex en el chat local.
 Indicar la última fase confirmada y qué falta verificar. No forzar botones,
 cerrar otras aplicaciones, borrar archivos ni sobrescribir un NRO desconocido.
 Un fallo de comunicación por sí solo no demuestra un cierre del juego.

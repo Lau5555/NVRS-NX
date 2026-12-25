@@ -10,6 +10,6 @@ CFLAGS_aarch64_nintendo_horizon = "-march=armv8-a+crc+crypto -mtune=cortex-a57 -
 [patch.crates-io]
 libc = { path = "third_party/libc" }
 
-# PGO, entrenamiento (switch/pgo/README.md). rustc no trae runtime de perfiles para Horizon: es switch/pgo/libnvsw_profile.a.
+# PGO: compila con el perfil de uso de switch/pgo (ver su README.md). La ruta es la del CI: el perfil sólo sirve compilando ahí.
 [target.aarch64-nintendo-horizon]
-rustflags = ["-Zno-profiler-runtime", "-Cprofile-generate", "--cfg=nvsw_pgo"]
+rustflags = ["-Cprofile-use=/src/nv-rs/switch/pgo/b257.profdata"]

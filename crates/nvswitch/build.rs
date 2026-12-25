@@ -25,15 +25,6 @@ fn main() {
         println!("cargo:rustc-link-arg-bins=--symbol-ordering-file={}", orden.display());
         println!("cargo:rustc-link-arg-bins=--no-warn-symbol-ordering");
     }
-    // PGO, build de entrenamiento: el runtime de los contadores.
-    if std::env::var_os("CARGO_CFG_NVSW_PGO").is_some() {
-        let runtime = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../switch/pgo/libnvsw_profile.a");
-        println!("cargo:rerun-if-changed={}", runtime.display());
-        println!("cargo:rustc-link-arg-bins={}", runtime.display());
-        // Que el enlazador saque las funciones sin uso con sus contadores.
-        println!("cargo:rustc-link-arg-bins=-z");
-        println!("cargo:rustc-link-arg-bins=start-stop-gc");
-    }
     for dir in [
         "/opt/devkitpro/libnx/lib",
         "/opt/devkitpro/portlibs/switch/lib",

@@ -3,7 +3,7 @@
 cd $NVRS_ROOT
 sube() { timeout 120 python3 -c "
 import ftplib,io,sys
-f=ftplib.FTP();f.connect('192.168.0.10',6001,timeout=60);f.login()
+f=ftplib.FTP();f.connect('192.168.0.2',6001,timeout=60);f.login()
 f.storbinary('STOR /switch/nv-rs-switch/Fallout-switch.ini',open(sys.argv[1],'rb')); f.quit(); print('ini',sys.argv[1])" "$1"; }
 E='NV_SETUP_CACHE=1\nNV_WGPU_SORT_DRAWS=1'
 for v in ai hilos audio; do
