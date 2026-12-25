@@ -292,7 +292,13 @@ mod log_file {
         written: u64,
         /// Ya avisó que pasó [`LIMIT`].
         full: bool,
+        /// b258: lo que no se pudo escribir porque otro tenía el archivo abierto (leerlo desde la PC alcanza). Va con lo
+        /// siguiente; antes se perdía, y una ruta terminada parecía colgada.
+        pendiente: String,
     }
+
+    /// Tope de [`Log::pendiente`]: pasado esto se pierde lo nuevo, como antes.
+    const PENDIENTE: usize = 256 << 10;
 
     impl Log {
         fn open() -> Log {
@@ -300,7 +306,7 @@ mod log_file {
             // `FindDevice`, y con la lista de dispositivos cambiando justo ahí ese índice es -1 y
             // el proceso cae leyendo `devoptab_list[-1]`.
             let written = std::fs::metadata(PATH).map_or(0, |meta| meta.len());
-            Log { written, full: false }
+            Log { written, full: false, pendiente: String::new() }
         }
     }
 
@@ -375,13 +381,19 @@ mod log_file {
             log.full = true;
             format!("[nvhost] {PATH} pasó los {} MiB: no se anotan más líneas", LIMIT >> 20)
         } else {
-            line.to_string()
+            let mut todo = std::mem::take(&mut log.pendiente);
+            todo.push_str(line);
+            todo
         };
         let Ok(mut file) = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(PATH)
         else {
+            if line.len() < PENDIENTE {
+                log.pendiente = line;
+                log.pendiente.push('\n');
+            }
             return;
         };
         if writeln!(file, "{line}").is_ok() && file.flush().is_ok() {

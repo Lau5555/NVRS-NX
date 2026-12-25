@@ -20,7 +20,7 @@ de la versión de PC** (perfil `medium.ini`). No se ganan cuadros bajando gráfi
 | **b253** | Medida. Un cierre en una pelea larga | **La recomendada para jugar, por ahora** |
 | b254, b255 | Cierres por un error del compilador, ya esquivado | No |
 | **b256** | En pruebas. Más rápida que la b253 en casi todo y sin cierres con la configuración normal. Es la que está en la ruta B de la SD | Para medir |
-| **b257** | Compilada, **sin medir**. Es la b256 más memoria contigua, `NV_PAR_RENDER` y lectura adelantada | Lo próximo a medir |
+| **b257** | La b256 más memoria contigua, `NV_PAR_RENDER` y lectura adelantada. **Pelea: +22 a +66 % en casi todos los tramos** contra la b256 (2 pasadas ABBA); celdas +3,2 y +0,8 %. Sin cierres | Faltan interiores y saber qué parte lo da |
 | **b258** | Escrita, **sin compilar para la consola ni medir** | — |
 
 - El código de la b258 está en `local/switch-phase-b222`; la b257, en `local/switch-phase-b255-cinco`. **Son ramas separadas: la b258 no trae los cambios de la b257.** Si la b257
@@ -52,6 +52,7 @@ Mientras la consola mide, se puede leer código y escribir para la b258. No para
 | Inversa de la raíz del esqueleto guardada | `NVSW_INVERSA=0` lo apaga | Personajes bien dibujados |
 | Autoguardado que pide la pausa antes | `NVSW_GUARDAR_PAUSA=0` lo apaga | `save: the paths paused N frames ahead`; que los personajes caminen después de guardar |
 | Compresión del color, encendida | `NVSW_COMPRESION=0` la apaga | Pip-Boy, V.A.T.S. y exterior de día |
+| El registro guarda lo que no pudo escribir (`log_file`) | — | Leer `log.txt` durante una pasada: que no falten líneas |
 | La espera de los guardados cede el procesador | — | `save: waited N ms` |
 | La foto de la partida se lee al final del guardado | `NV_SAVE_PICTURE_LATER=1` (apagado) | Con una partida de prueba: que cargue, que la foto se vea y que el resto del archivo no cambie |
 | Cambio de arma: contadores y huesos | — | Dos cuadros de ~117 ms por cambio en la b256; mejor caso calculado, ~80 |
