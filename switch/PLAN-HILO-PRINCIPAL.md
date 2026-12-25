@@ -3119,6 +3119,8 @@ y en `ruta-cargas` de b252 hay lugares donde el hilo de dibujo espera 41–49 ms
   que no vuelve a atar shaders iguales (hasta ahora daba 0): si algo se dibuja con el shader de otro, mirar ahí primero.
 - `NVSW_BARRERA_LIGERA=1` (apagado): `Primitives` sin L2 entre pasadas y cómputo; completa si hay una copia de por medio y al principio del envío.
 - `NVSW_COMPRESION=1` (apagado): ahora sólo color. La profundidad queda para cuando se descomprima antes de leerla.
+- **Medidas con la b256 (25/12, celdas, ABBA, 2 pasadas de cada una, sin cierres).** Barrera ligera: 28,62 contra 28,53 al norte y 23,41 contra 23,34 al oeste, ruido: queda apagada.
+  Compresión del color: 29,12 contra 28,63 (+1,7 %) y 24,10 contra 23,55 (+2,4 %), con las pasadas sin solaparse. Falta comparar la imagen y medir interiores.
 - En la PC: 13 pruebas de `wgpu-dk`; 2.300 pipelines de 300 programas en un simulacro de deko3d (un bloque, ningún programa pisado); el Rust de consola,
   sólo revisado de tipos. Medir por separado, con fotos: salón y un lugar donde mande la GPU.
 - Igual o ya resuelto: Zcull encendido, alto de bloque (89), posiciones de MSAA, factor de alfa, uam de renut, estados por diferencia. `tiledCache`

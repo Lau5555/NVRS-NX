@@ -31,8 +31,8 @@ de la versión de PC** (perfil `medium.ini`). No se ganan cuadros bajando gráfi
 
 ## Próximo paso, en orden
 
-1. **Terminar la b256** (25/12, 02:12, series en marcha): `NVSW_BARRERA_LIGERA=1`, después `NVSW_COMPRESION=1` y el perfil de guardar. Los resultados quedan en `~/fnv/medidas/claude-b256-*`.
-   No lanzar otra cosa mientras corran.
+1. **Terminar la b256.** Hechas el 25/12: `NVSW_BARRERA_LIGERA=1` no cambia nada; `NVSW_COMPRESION=1` da +1,7 y +2,4 % en celdas, y **falta comparar la imagen y medirla en interiores** antes de
+   encenderla. Sigue el perfil de guardar. Los resultados quedan en `~/fnv/medidas/claude-b256-*`. No lanzar otra cosa mientras corra una serie.
 2. **Leer el perfil de guardar**: repartir el segundo que tarda entre recorrer los objetos, escribir el archivo y renombrar las copias.
 3. **Medir la b257** entera, y además con `NV_PAR_RENDER=0`, con `NVSW_ADELANTO=0` y con las dos, contra la b256.
 4. **Pedir permiso** y compilar la b258 en el CI. **Regla del usuario: una build nueva sólo cuando la anterior está probada entera y revisada.**
