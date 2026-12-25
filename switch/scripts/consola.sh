@@ -14,11 +14,11 @@
 #   scripts/consola.sh sha <remoto>           # baja a /tmp y calcula el SHA-256
 #   scripts/consola.sh limpiar                # borra los .txt de la corrida anterior
 #
-# Variables: IP=192.168.0.10  FTP_PORT=6001  FTP_USER=anonymous  FTP_PASS=
+# Variables: IP=192.168.0.2  FTP_PORT=6001  FTP_USER=anonymous  FTP_PASS=
 #            DIR=/switch/nv-rs-switch
 set -u -o pipefail
 
-IP=${IP:-192.168.0.10}
+IP=${IP:-192.168.0.2}
 FTP_PORT=${FTP_PORT:-6001}
 FTP_USER=${FTP_USER:-anonymous}
 FTP_PASS=${FTP_PASS:-}
@@ -164,7 +164,7 @@ scripts/consola.sh — transporte a la consola por FTP (sys-ftpd-light :6001)
   scripts/consola.sh sha <remoto>           # baja a /tmp y calcula el SHA-256
   scripts/consola.sh limpiar                # borra los .txt de la corrida anterior
 
-Variables: IP=192.168.0.10  FTP_PORT=6001  FTP_USER=anonymous  FTP_PASS=
+Variables: IP=192.168.0.2  FTP_PORT=6001  FTP_USER=anonymous  FTP_PASS=
            DIR=/switch/nv-rs-switch
 USO
         exit 2
