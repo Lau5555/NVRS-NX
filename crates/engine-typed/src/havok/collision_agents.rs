@@ -741,6 +741,7 @@ pub fn update_slot(
     const FIELD_C: u32 = 0xc;
     const FIELD_18: u32 = 0x18;
     const FIELD_4: u32 = 4;
+    crate::havok::caja::olvidar(e, first);
     let object = e.mem.u32(holder.addr());
     let value = e.vcall(object, SLOT, &args![]).u32();
     e.with_stack(FRAME_BYTES, |e, record| {

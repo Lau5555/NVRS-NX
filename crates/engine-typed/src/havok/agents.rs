@@ -14,7 +14,7 @@
 //! exe stores (`at_precision`).
 
 use super::maths::{self, Vec4};
-use super::{shapes, FAMILY};
+use super::{caja, shapes, FAMILY};
 use crate::native::Real;
 use engine_core::ptr::Ptr;
 use engine_core::x87::x87_quiet_bits;
@@ -36,6 +36,8 @@ const GSK_END: u32 = 0x010c_41f8;
 /// `hkBvTreeAgent3::calcAabbAndQueryTree` (`00d2d4f0`, cdecl, eight words) and the one-to-many
 /// machine (`00da4aa0`, cdecl, five words).
 const CALC_AABB_AND_QUERY_TREE: u32 = 0x00d2_d4f0;
+/// The hit buffer's length in words (0x4000 bytes).
+const MOST_HITS: u32 = 0x1000;
 /// `hk4dGskCollideCalcToi` (cdecl, seven words), `hkGskAgentUtil::processCollisionNoTim` (cdecl,
 /// seven words) and the manifold's point adder (`00dae3a0`, cdecl, five words).
 /// The shapes' `convertVertexIdsToVertices` slot and the bodies this family has.
@@ -119,8 +121,8 @@ pub fn bv_tree_process(
         let first = e.mem.u32(agent);
         let second = e.mem.u32(agent.wrapping_add(4));
         let input = e.mem.u32(agent.wrapping_add(0xc));
-        let count = e
-            .call(
+        let search = |e: &mut Engine, cached: u32| {
+            e.call(
                 CALC_AABB_AND_QUERY_TREE,
                 &args![
                     first,
@@ -128,12 +130,26 @@ pub fn bv_tree_process(
                     transform,
                     agent.wrapping_add(0x70),
                     input,
-                    0u32,
+                    cached,
                     buffer,
-                    0x1000u32
+                    MOST_HITS
                 ],
             )
-            .i32();
+            .i32()
+        };
+        // Switch (b258), to measure: the triangles of the last search while the body stays in its box.
+        let count = if caja::encendida() {
+            let owner = [first, second, e.mem.u32(first), e.mem.u32(second)];
+            e.with_stack(0x20, |e, cached| {
+                let cached = cached.addr();
+                caja::antes(e, result, owner, cached);
+                let count = search(e, cached);
+                caja::despues(e, result, owner, cached, count, MOST_HITS as i32);
+                count
+            })
+        } else {
+            search(e, 0)
+        };
         let source = typed_call!(
             crate::havok::FAMILY,
             0x00d2_d4b0,

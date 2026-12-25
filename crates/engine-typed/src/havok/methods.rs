@@ -10940,6 +10940,7 @@ pub fn hk_agent1n_machine_update_track_first_sector(
         e.mem.set_u32(track, 0);
         e.mem.set_u32(track + FIELD_4, 0);
         e.mem.set_u32(track + FIELD_8, RECORD);
+        crate::havok::caja::olvidar(e, track);
     }
     engine_core::typed_call!(
         crate::havok::FAMILY,

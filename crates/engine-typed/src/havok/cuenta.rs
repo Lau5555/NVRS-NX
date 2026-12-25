@@ -65,7 +65,8 @@ pub fn tras_paso(e: &Engine, world: u32) {
         held += u32::from(quiet != 0 && quiet != size);
     }
     let asleep = e.mem.u32(world + WORLD_INACTIVE_COUNT);
+    let (searches, reuses) = super::caja::sacar_cuenta();
     engine_core::avisos::dejar(format!(
-        "[fisica258] pasos={steps} islas={count} dormidas={asleep} cuerpos={bodies} animados={keyframed} quietos={still} mayor={largest} mezcladas={held}"
+        "[fisica258] pasos={steps} islas={count} dormidas={asleep} cuerpos={bodies} animados={keyframed} quietos={still} mayor={largest} mezcladas={held} busquedas={searches} ahorradas={reuses}"
     ));
 }

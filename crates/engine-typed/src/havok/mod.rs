@@ -103,6 +103,7 @@ pub mod bv_tree_agent;
 pub mod bv_tree_agent3;
 pub mod bv_tree_shape;
 pub mod caching_shape_phantom;
+pub mod caja;
 pub mod callbacks;
 pub mod camera_caster;
 pub mod capsule_capsule_agent;

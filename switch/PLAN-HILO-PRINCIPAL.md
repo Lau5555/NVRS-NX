@@ -3436,3 +3436,11 @@ segundo y 1,6 s a 15. Además, por debajo de 20 FPS la física va en cámara len
   configuración: ahí sí puede juntarlos. Mirar los tramos «después» con `NVSW_FISICA_HILOS=1`.
 - **Candidato:** la búsqueda de triángulos se rehace en cada paso; `calcAabbAndQueryTree` acepta una caja guardada y `00d2d890` le pasa 0. Tope: 9 puntos, menos lo que
   cuesten los triángulos de más de una caja agrandada. Hay que invalidarla si cambia la forma.
+
+**Búsqueda contra el terreno, escrita (b258, apagada, sin compilar entera ni medir): `NVSW_CAJA_TERRENO=1`.** `havok/caja.rs` le da a `00d2d4f0` la caja guardada que el
+juego no usa. Se anula al crear el agente, al cambiar los filtros y cada 8 usos. Medir junto con `NVSW_FISICA_CUENTA=1` (`busquedas`, `ahorradas`). Mirar que nada atraviese el piso.
+
+**`NVSW_FISICA_HILOS=1` en la b256: se cierra al cargar la partida** (`00d93ba0: the flag … is waited on for ever`, hilo 18). Ya no es la falla de la b254. Sigue apagada.
+
+**Otros ports con Havok:** Warband NX reparte esqueletos en 3 núcleos (+14 %) y guarda en la SD los árboles MOPP para cargar más rápido (batalla 1,1 → 0,5 s); Viblivion
+usa `iNumHavokThreads=2` (acá, medido, no mejoró). No encontré en los revisados una optimización del cálculo de choques.
