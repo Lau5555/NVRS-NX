@@ -3337,6 +3337,8 @@ Dos pasadas de cada build, partida 17, reloj de fábrica. Memoria libre mínima 
   saca NVSE, JIP, JohnnyGuitar y UI Organizer (los usamos: no seguirlo entero). Nada de lo revisado apunta a FPS.
 - **Sirve:** `153888fef` rayo contra el terreno (`00d24b50`), que falla cerca del borde de una celda; toca el mismo archivo que la b252 (`e9bdce302`), hay que unirlo a mano.
   `d2863eafb`, un pedido de memoria de 0xFFFFFFF9 a 0xFFFFFFFF bytes devolvía un bloque vacío: corrección chica en `mem.rs`.
+  **Integrados los dos en la rama (después de la b256), sin compilar para la consola ni medir.** Rayos: 25.000 al azar iguales a la traducción original en un crate aparte; el código
+  anterior falla en la misma prueba. Memoria: 118 pruebas de `mem::` bien. Al medir, mirar que los rayos (cuentas x87 paso a paso) no cuesten FPS.
 - **A pensar:** `d7a16b1e3` escribe la partida al disco antes de cambiarle el nombre (protege de un corte; en la SD puede alargar el guardado). `fb6410999` termina los guardados en cualquier salida.
 - **No conviene ahora:** `0ef0f7ced` busca la variable en cada lectura de un script (más lento en el principal) y `398fa9bd2` va con ése; `1fe5377ce` y el PR 44 sólo cambian valores
   extremos o NaN; `57446a08d` no afecta al juego (una sola corrida); el PR 20 es orden de código; el PR 15 es un cronómetro de sonido.

@@ -3913,6 +3913,12 @@ impl Mem {
             return self.with_shared(s, |m| m.alloc(size));
         }
         crate::hitch::heap(false);
+        // Un pedido que no entra en ninguna zona del montón se corta acá, como un montón lleno. Los más
+        // grandes (el exe pide 0xFFFFFFFF cuando cantidad por tamaño desborda) darían la vuelta al
+        // redondear: un bloque de cero bytes entregado mientras sigue libre. (MCI `d2863eafb`.)
+        if size > HEAP_END - HEAP_HIGH_BASE {
+            self.heap_exhausted(size);
+        }
         let asked = size;
         let guard = if self.check.is_some() { GUARD } else { 0 };
         let pool = heap::pool_size(size);
@@ -4950,6 +4956,22 @@ mod tests {
         m.free(keep);
         m.check_heap();
         assert!(m.take_block_reports().is_empty());
+    }
+
+    /// Un pedido mayor que la zona más grande corta igual que un montón lleno, hasta 0xFFFFFFFF, que
+    /// redondeado a 8 son cero bytes.
+    #[test]
+    fn a_request_bigger_than_the_heap_stops_as_a_full_heap_does() {
+        for size in [HEAP_END - HEAP_HIGH_BASE + 1, 0xffff_fff0, u32::MAX] {
+            let mut m = Mem::new();
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| m.alloc(size)));
+            let why = r.unwrap_err();
+            let text = why.downcast_ref::<String>().cloned().unwrap_or_default();
+            assert!(
+                text.starts_with(&format!("heap exhausted allocating {size} bytes (live 0 ")),
+                "{size:#x}: {text}"
+            );
+        }
     }
 
     /// A full heap stops with its state: live and free bytes, the largest free block, the sizes
