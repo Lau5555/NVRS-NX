@@ -12,8 +12,8 @@
 
 use engine_core::Engine;
 use std::cell::RefCell;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::OnceLock;
 
 /// Dónde lleva el número el registro del agente.
 const TRACK_ID: u32 = 0xc;
@@ -154,7 +154,7 @@ pub fn sacar_cuenta() -> (u32, u32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{MOST_USES, NOTHING, SLOTS, Table};
+    use super::{Table, MOST_USES, NOTHING, SLOTS};
 
     const OWNER: [u32; 4] = [1, 2, 3, 4];
 

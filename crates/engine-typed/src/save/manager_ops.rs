@@ -1094,6 +1094,8 @@ pub fn fn_00850c20(e: &mut Engine, _unused_this: Ptr) {
             0u8
         )
     );
+    // Switch (b258): a queued save's early pause would keep this turning for ever.
+    early_pause::done(e);
     loop {
         let path_manager = typed_call!(
             crate::forms::FAMILY,
@@ -2038,10 +2040,20 @@ mod early_pause {
         );
     }
 
+    /// Whether a queued save starts on this frame. One that a fade or a loading menu stops keeps no
+    /// pause meanwhile: the characters go on finding their way.
+    pub fn may_save(e: &mut Engine) -> bool {
+        if super::queued_save_blocked(e) {
+            done(e);
+            return false;
+        }
+        ready(e)
+    }
+
     /// Whether the save may start: the pause is in force for the second frame in a row. The frame
     /// between is the obstacle manager's: when it was waiting for the same pause it does its swap and
     /// lifts it, and the save asks again.
-    pub fn ready(e: &mut Engine) -> bool {
+    fn ready(e: &mut Engine) -> bool {
         if !on() {
             return true;
         }
@@ -2064,7 +2076,7 @@ mod early_pause {
         false
     }
 
-    /// The save ran, was refused, or is not queued any more: the pause asked for is lifted, unless
+    /// The save ran, was refused or stopped, or is not queued any more, or a load begins: the pause asked for is lifted, unless
     /// the save's end did it. When the obstacle manager waits for one, it gets it and lifts it itself.
     pub fn done(e: &mut Engine) {
         if FRAMES.load(Relaxed) == 0 {
@@ -2104,7 +2116,7 @@ pub fn bgssaveloadmanager_update_queued_saves(e: &mut Engine, this: Ptr) {
     if autosave != 0 {
         if autosave > 1 {
             e.mem.set_u8(this.addr() + 0x0f, autosave - 1);
-        } else if !queued_save_blocked(e) && early_pause::ready(e) {
+        } else if early_pause::may_save(e) {
             let manager = Ptr::new(e.global::<u32>(MANAGER_INSTANCE));
             typed_call!(FAMILY, 0x0085_0a40, fn_00850a40(e, manager));
             early_pause::done(e);
@@ -2115,7 +2127,7 @@ pub fn bgssaveloadmanager_update_queued_saves(e: &mut Engine, this: Ptr) {
     if forced != 0 {
         if forced > 1 {
             e.mem.set_u8(this.addr() + 0x10, forced - 1);
-        } else if !queued_save_blocked(e) && early_pause::ready(e) {
+        } else if early_pause::may_save(e) {
             let manager = Ptr::new(e.global::<u32>(MANAGER_INSTANCE));
             typed_call!(
                 FAMILY,
@@ -2131,7 +2143,7 @@ pub fn bgssaveloadmanager_update_queued_saves(e: &mut Engine, this: Ptr) {
     if system != 0 {
         if system > 1 {
             e.mem.set_u8(this.addr() + 0x11, system - 1);
-        } else if !queued_save_blocked(e) && early_pause::ready(e) {
+        } else if early_pause::may_save(e) {
             let manager = Ptr::new(e.global::<u32>(MANAGER_INSTANCE));
             typed_call!(FAMILY, 0x0085_0a90, fn_00850a90(e, manager));
             early_pause::done(e);

@@ -348,8 +348,7 @@ static MODE: AtomicU8 = AtomicU8::new(0);
 /// recorded run and the tests step their threads, and keep the serial walk).
 static AUTO: AtomicBool = AtomicBool::new(false);
 static HELPERS: AtomicUsize = AtomicUsize::new(3);
-static MIN_CHILDREN: AtomicU32 =
-    AtomicU32::new(if cfg!(target_os = "horizon") { 32 } else { 16 });
+static MIN_CHILDREN: AtomicU32 = AtomicU32::new(if cfg!(target_os = "horizon") { 32 } else { 16 });
 /// `NV_PAR_RENDER=recheck`: the check mode's control. Its first walk is one walker's walk of all
 /// the children too (one task, the nodes below not made tasks), so it compares the serial walk
 /// with the check's serial re-walk at the same two moments: what the scene changing between the

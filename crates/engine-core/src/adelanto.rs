@@ -92,7 +92,8 @@ pub fn pedir(e: &crate::Engine, lotes: &[u32], desde: u32, hasta: u32) {
     let mut hay = false;
     for (sitio, &lote) in p.lotes.iter_mut().zip(lotes) {
         *sitio = lote;
-        hay |= lote != 0 && (memoria.word(lote + 0x2c) & 0xffff != 0 || memoria.word(lote + 0x30) != 0);
+        hay |= lote != 0
+            && (memoria.word(lote + 0x2c) & 0xffff != 0 || memoria.word(lote + 0x30) != 0);
     }
     if !hay {
         return;
@@ -237,7 +238,13 @@ fn grupo_de(m: Peek, lote: u32, tipo: u32) -> Option<u32> {
 
 /// Lee lo que `try_extract_or_capture` (`engine-typed/src/draw/extract.rs`) mira de una pasada.
 fn leer_pasada(m: Peek, pasada: u32) -> u32 {
-    let w = |a: u32, mas: u32| if a == 0 { 0 } else { m.word(a.wrapping_add(mas)) };
+    let w = |a: u32, mas: u32| {
+        if a == 0 {
+            0
+        } else {
+            m.word(a.wrapping_add(mas))
+        }
+    };
     let geometria = w(pasada, 0);
     if geometria == 0 {
         return 0;
@@ -272,7 +279,8 @@ mod tests {
     /// Una memoria con un lote de dos tipos de pasada (5: tres pasadas en la lista 1; 9: una en la 0).
     fn escena() -> Vec<u8> {
         let mut m = vec![0u8; 0x6_0000];
-        let mut pon = |a: u32, v: u32| m[a as usize..a as usize + 4].copy_from_slice(&v.to_le_bytes());
+        let mut pon =
+            |a: u32, v: u32| m[a as usize..a as usize + 4].copy_from_slice(&v.to_le_bytes());
         pon(LOTE + 8, 0x3_0000);
         pon(LOTE + 0x10, 7);
         pon(LOTE + 0x14, 0x2_1000);
@@ -299,7 +307,14 @@ mod tests {
     fn pedido(m: &[u8], desde: u32, hasta: u32) -> Pedido {
         let mut lotes = [0; LOTES];
         lotes[1] = LOTE;
-        Pedido { memoria: Peek::of(m), lotes, desde, hasta, vuelta: 0, hechas: 0 }
+        Pedido {
+            memoria: Peek::of(m),
+            lotes,
+            desde,
+            hasta,
+            vuelta: 0,
+            hechas: 0,
+        }
     }
 
     /// Recorre las pasadas de los tipos pedidos y nada más, y para cuando se le dice.
@@ -312,7 +327,11 @@ mod tests {
             let mut veces = 0;
             recorrer(&pedido(&m, desde, hasta), &mut items, |_| {
                 veces += 1;
-                if veces > tope { Paso::Basta } else { Paso::Lee }
+                if veces > tope {
+                    Paso::Basta
+                } else {
+                    Paso::Lee
+                }
             });
             LEIDAS.load(Relaxed) - antes
         };
@@ -333,7 +352,11 @@ mod tests {
         let mut veces = 0;
         recorrer(&pedido(&m, 1, 0x2f1), &mut items, |_| {
             veces += 1;
-            if veces > 2000 { Paso::Basta } else { Paso::Tarde }
+            if veces > 2000 {
+                Paso::Basta
+            } else {
+                Paso::Tarde
+            }
         });
         assert_eq!(leer_pasada(Peek::of(&m), 0x7fff_0000), 0);
     }

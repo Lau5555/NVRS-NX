@@ -21,13 +21,10 @@ de la versión de PC** (perfil `medium.ini`). No se ganan cuadros bajando gráfi
 | b254, b255 | Cierres por un error del compilador, ya esquivado | No |
 | **b256** | Terminada. Más rápida que la b253 en casi todo y sin cierres con la configuración normal | Base de comparación |
 | **b257** | La b256 más memoria contigua, `NV_PAR_RENDER` y lectura adelantada. **Pelea: +22 a +66 % en casi todos los tramos** contra la b256 (2 pasadas ABBA); celdas +3,2 y +0,8 %; Wrangler +14 a +22 %, los demás interiores iguales o hasta +3 %. Sin cierres en las rutas ni en 25 minutos jugados por el usuario, que la sintió mejor | **En la ruta B.** Falta una sesión larga |
-| **b258** | Escrita, **sin compilar para la consola ni medir** | — |
+| **b258** | Trae la b257 (memoria contigua) más lo de la lista de abajo. Código revisado tres veces; **en el CI, sin medir** | Todavía no |
 
-- El código de la b258 está en `local/switch-phase-b222`; la b257, en `local/switch-phase-b255-cinco`. **Son ramas separadas: la b258 no trae los cambios de la b257.** La b257
-  midió bien: hay que unirlas antes de compilar.
+- El código de la b258 está en `local/switch-phase-b222`, ya unido con la b257 (`local/switch-phase-b255-cinco`).
 - **Qué parte de la b257 ayuda: la memoria contigua** (tabla en PROBLEMAS.md). `NV_PAR_RENDER` y `NVSW_ADELANTO` no suman nada visible en pelea.
-- **En GitHub la rama llega a `112ea6e71`. Lo que sigue puede estar sólo en la PC:** comprobar con `git status -sb`. Subirlo necesita permiso.
-- `const PARCHE` (`crates/nvswitch/src/bin/nvhost.rs`) sigue en 256: pasarlo a 258 antes de compilar.
 - De la b258 sólo se probó en la PC lo de los módulos chicos. `engine-typed` no se compiló: puede haber errores de compilación.
 
 ## Próximo paso, en orden
@@ -35,8 +32,8 @@ de la versión de PC** (perfil `medium.ini`). No se ganan cuadros bajando gráfi
 1. **La b256 está terminada** (25/12). `NVSW_BARRERA_LIGERA=1` no cambia nada; `NVSW_COMPRESION=1` da +2 a +4 % con la misma imagen y queda encendida en la b258. `NVSW_FISICA_HILOS=1` se cierra al
    cargar: el arreglo está en la b258.
 2. El perfil de guardar ya está leído (en el plan y en PROBLEMAS.md).
-3. Las pruebas de la b257 terminaron. Propuesto al usuario para la b258: la memoria contigua, `NV_PAR_RENDER` y `NVSW_ADELANTO` apagados (no ayudan), y la caché de sonido en 16384 / 2048. Falta su respuesta.
-4. Unir la b257: chocan `PARCHE`, `controller_sequence.rs` (queda la versión de esta rama, que es la más nueva) y `PLAN-HILO-PRINCIPAL.md`. **Con el visto bueno del usuario**, subir y compilar la b258 en el CI. **Regla del usuario: una build nueva sólo cuando la anterior está probada entera y revisada.**
+3. Las pruebas de la b257 terminaron. En la b258 queda la memoria contigua; `NV_PAR_RENDER` y `NVSW_ADELANTO`, apagados (se encienden con `=1` y `=192`).
+4. Compilar la b258 en el CI. Si `engine-typed` no compila, arreglar y repetir. **Regla del usuario: una build nueva sólo cuando la anterior está probada entera y revisada.**
 5. Medir la b258 con la lista de abajo.
 6. **PGO sólo después de que una build pase todas las pruebas.** Mostrar antes el cambio del CI y esperar respuesta.
 
@@ -51,12 +48,14 @@ Mientras la consola mide, se puede leer código y escribir para la b258. No para
 | Contador de física | `NVSW_FISICA_CUENTA=1` (apagado) | `contarlo tomó N us`; sólo mide |
 | Mapa vacío, sin revisar casilla por casilla | `NVSW_MAPA_VACIO=0` lo apaga | FPS quieto al aire libre |
 | Inversa de la raíz del esqueleto guardada | `NVSW_INVERSA=0` lo apaga | Personajes bien dibujados |
-| Autoguardado que pide la pausa antes | `NVSW_GUARDAR_PAUSA=0` lo apaga | `save: the paths paused N frames ahead`; que los personajes caminen después de guardar |
+| Autoguardado que pide la pausa antes | `NVSW_GUARDAR_PAUSA=0` lo apaga | `save: the paths paused N frames ahead`; que los personajes caminen después de guardar; cargar una partida con un autoguardado en cola (antes de la revisión podía quedar colgado) |
+| Caché de sonido de 16 MB y 2 MB por sonido, en la copia de `Fallout.ini` que lee el juego | `NVSW_SONIDO_CACHE=0` deja la original | Disparos seguidos sin silencios; `b258: caché de sonidos, 2 de 2 claves` en `log.txt` |
 | Compresión del color, encendida | `NVSW_COMPRESION=0` la apaga | Pip-Boy, V.A.T.S. y exterior de día |
 | Los toques cortos del gatillo no se pierden (`peek_state`) | — | Rifle semiautomático en pelea: cada toque de ZR, un tiro |
 | El registro guarda lo que no pudo escribir (`log_file`) | — | Leer `log.txt` durante una pasada: que no falten líneas |
 | Funciones más usadas, juntas (la lista no se aplicaba desde la b256) | Al compilar: `NVSW_SIN_ORDEN` | `orden_cubre.py` con el ELF; después, FPS |
 | Medidor de trabas del dibujo | — | `[traba258]` en `deko3d-stderr.txt`: con poco tiempo en el procesador, el hilo esperaba o no tenía núcleo; con casi todo, trabajaba |
+| Una prueba con `NVSW_INI` ya no deja las claves de la caché de sonido en `FalloutPrefs-switch.ini` | — | Comparar el archivo antes y después |
 | La espera de los guardados cede el procesador | — | `save: waited N ms` |
 | La foto de la partida se lee al final del guardado | `NV_SAVE_PICTURE_LATER=1` (apagado) | Con una partida de prueba: que cargue, que la foto se vea y que el resto del archivo no cambie |
 | Cambio de arma: contadores y huesos | — | Dos cuadros de ~117 ms por cambio en la b256; mejor caso calculado, ~80 |
