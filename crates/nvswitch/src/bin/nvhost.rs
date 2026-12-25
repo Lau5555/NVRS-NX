@@ -654,6 +654,8 @@ fn sha_del_nro() -> String {
 
 /// b250: quién tiene la memoria. La partida del 24/12 con la b248 bajó de 1225 a 384 MiB libres en cinco minutos y
 /// los números que había (texturas, búferes y espejos de lectura, en `NV_D3D9 wgpu: memoria`) explican la mitad.
+/// Sin [`heap_libre`]: `mallinfo` recorre lo libre con el candado de malloc tomado, y esta línea sale del hilo
+/// principal. Ese número lo da el latido.
 #[cfg(target_os = "horizon")]
 fn memoria_por_duenio(e: &engine_core::Engine, frame: u64) -> String {
     unsafe extern "C" {
@@ -664,8 +666,7 @@ fn memoria_por_duenio(e: &engine_core::Engine, frame: u64) -> String {
     unsafe { dkp_live(placa.as_mut_ptr()) };
     let (sonidos, bytes) = host::sound_kept_bytes(e);
     format!(
-        "[nvhost] b250: memoria{}; placa {} MiB en {} bloques; sonidos {} MiB en {sonidos}; ventana del juego: tope {} MiB, por dar {} MiB (frame {frame})",
-        heap_libre(),
+        "[nvhost] b250: memoria; placa {} MiB en {} bloques; sonidos {} MiB en {sonidos}; ventana del juego: tope {} MiB, por dar {} MiB (frame {frame})",
         placa[1] >> 20,
         placa[0],
         bytes >> 20,
@@ -699,11 +700,19 @@ fn heap_libre() -> String {
         static fake_heap_start: *const u8;
         static fake_heap_end: *const u8;
     }
+    let antes = std::time::Instant::now();
     // SAFETY: `mallinfo` toma el candado de malloc y sólo lee; los símbolos los deja libnx.
     let (m, ini, fin) = unsafe { (mallinfo(), fake_heap_start as usize, fake_heap_end as usize) };
+    // Mientras dura, los demás hilos que piden memoria esperan: que el registro diga cuánto es.
+    let us = antes.elapsed().as_micros();
     let total = fin.saturating_sub(ini);
     let libre = total.saturating_sub(m.arena) + m.fordblks;
-    format!(", heap libre {} MiB (en uso {} de {} MiB)", libre >> 20, m.uordblks >> 20, total >> 20)
+    format!(
+        ", heap libre {} MiB (en uso {} de {} MiB; contarlo tomó {us} us)",
+        libre >> 20,
+        m.uordblks >> 20,
+        total >> 20
+    )
 }
 
 /// El techo de la memoria del proceso en una línea del arranque: el bloque que libnx le dio al

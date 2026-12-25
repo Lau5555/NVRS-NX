@@ -1653,7 +1653,9 @@ impl crate::Host {
             static FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
             static MARKS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
             let frame = FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-            if frame == 1 || frame % 600 == 0 {
+            // Sólo en el arranque: esto abre `start.txt` y sincroniza `stderr` desde el hilo principal. Cada 600 cuadros
+            // de toda la partida, como iba, era un tirón de 40 a 120 ms (b252 a b256, en todas las corridas).
+            if frame == 1 || frame == 600 {
                 if MARKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 40 {
                     let presents = engine_platform::d3d9real::present_count(&mut self.engine);
                     crate::start_mark(&format!(

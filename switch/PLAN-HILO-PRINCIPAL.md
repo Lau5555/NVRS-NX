@@ -3351,3 +3351,13 @@ Dos pasadas de cada build, partida 17, reloj de fábrica. Memoria libre mínima 
   no en `deko3d-stderr.txt`. Regla: nada de `eprintln!` en el juego en marcha.
 - Comprobar en la próxima build: el perfil sin `_eprint` en el hilo 6, y los tirones al cruzar celdas contra la b256.
 - Sin explicar todavía: 5,3 % del principal en `mutexLock` durante la pelea.
+
+## Un tirón cada 600 cuadros, nuestro (24/12)
+
+- En todas las corridas miradas de la b251 a la b256, y en la partida del 24/12, hay tirones en los cuadros 600·k−1 y 600·k: en la partida, 61 de 443, cuando por azar serían 1 o 2.
+  Exceso sobre el cuadro típico (b253 y b256; sólo los que el registro anota): mediana 60 ms el primero (hasta 121) y 48 ms el segundo. A 30 FPS, unos 110 ms cada 20 s.
+- Dos trabajos del hilo principal caen ahí: `player_move.rs` abría `start.txt` y hacía `fsync` de `stderr` (marca «8r frame»), y `nvhost.rs` contaba el heap con `mallinfo` (línea «b250: memoria»).
+  Que sean esos dos sale de leer el código y de la coincidencia exacta de cuadros; cuánto pone cada uno no está cronometrado.
+- **Arreglo, sin compilar para la consola ni medir:** la marca sale sólo en los cuadros 1 y 600, y el heap libre lo cuenta sólo el latido (línea «bloque 115», cada 30 s), que ahora dice cuánto tardó.
+- `mallinfo` toma el candado de malloc también desde el latido: si la cifra nueva es alta, puede frenar a los otros hilos cada 30 s y hay que espaciarla o sacarla.
+- Comprobar en la b258: ningún tirón repetido en múltiplos de 600.
