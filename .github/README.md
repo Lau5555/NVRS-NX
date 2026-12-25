@@ -16,6 +16,8 @@ are included: you need your own copy of the game.
 
 - Main menu, saves, sound, radio and the controller.
 - The open world, combat, V.A.T.S., dialogue and the Pip-Boy.
+- The game's own code runs as native Rust: 47,513 of its 47,770 functions (99%) in the test builds, nearly all of them from
+  [phase-1ne's fork](https://github.com/phase-1ne/nv-rs).
 - `.esp` / `.esm` mods should work. `.dll` plugins don't load.
 
 ## How fast it is
@@ -25,11 +27,9 @@ Measured on one console at stock clocks. The places differ, so the rows don't co
 | Where | Build | FPS |
 |---|---|---|
 | Walking around Goodsprings | b170, public | 16–17 |
-| Flying fast over open terrain (test route) | b229, in testing | 20–24 |
-| Walking through the casino | b230, in testing | about 16 |
-| Walking through the casino | b235–b237, in testing | about 20 * |
-
-\* Provisional: these builds light some moving objects wrongly. The fix (b239) hasn't been measured yet.
+| Flying fast over open terrain (test route) | b256, in testing | 23.5–28.5 |
+| Casino, walking through / standing still | b241, in testing | 20 / 23.9 |
+| Combat, from a few enemies to 16 | b256, in testing | 5–10 |
 
 ## Recent progress (December 2026)
 
@@ -44,7 +44,7 @@ Everything here is in the test builds, not in the public download yet.
 
 ## Known problems
 
-- Below 30 FPS almost everywhere, and slower with many characters around.
+- Below 30 FPS almost everywhere. Combat is the slowest part.
 - Hitches when entering new areas, and occasional crashes.
 - The sky is brighter than it should be.
 
@@ -71,9 +71,9 @@ what happened, and a screenshot if you can.
 ## En español
 
 Es Fallout: New Vegas en la Switch, para consolas con Atmosphère. **Se puede jugar, pero todavía va lento:** la versión
-pública (b170) da 16–17 FPS caminando por Goodsprings. Las versiones de prueba dan 20–24 FPS en terreno abierto y
-unos 20 en el casino de Primm (dato provisorio). La meta es 30 FPS estables sin overclock. No incluye archivos del juego: hace falta tu
-propia copia. Si encontrás una falla, [avisá acá](https://github.com/Lau5555/NVRS-NX/issues).
+pública (b170) da 16–17 FPS caminando por Goodsprings. Las versiones de prueba dan 23,5–28,5 FPS en terreno abierto,
+20 cruzando el casino de Primm y de 5 a 10 en combate, lo más lento hoy. El 99 % de las funciones del juego ya es código nativo.
+La meta es 30 FPS estables sin overclock. No incluye archivos del juego: hace falta tu propia copia. Si encontrás una falla, [avisá acá](https://github.com/Lau5555/NVRS-NX/issues).
 
 ## Credits and license
 
