@@ -3396,3 +3396,12 @@ Dos pasadas de cada build, partida 17, reloj de fábrica. Memoria libre mínima 
 - **La parada de 2.046 ms** (cuadro 24557): casi ningún hilo trabajó en ese cuadro (118 pedidos de memoria fuera del principal, ningún envío). Sin explicar. Las capturas de video no calzan con esa hora, aunque sin reloj
   en el registro no se puede asegurar. Desde la b258 el perfilador junta también el hilo de dibujo en los cuadros largos («hilo 903», con `NVSW_PERFIL_HILO2`).
 - **Celdas, b256 contra b253** (dos pasadas nuevas de la b256, una de la b253): norte 28,5 contra 25,5 FPS; oeste 23,5 contra 22,7. Igual que en la primera pasada.
+
+## Por qué el overclock casi no ayudó (partida del 24/12, b253)
+
+- Se aplicó: `clkrst` leyó CPU 1428 y 1683, GPU 614,4 y memoria 1600 MHz. El port no fija la CPU: pide el perfil oficial (GPU a 460,8) al salir de cada carga, y sys-clk manda por encima.
+- Lo más parecido a la misma escena: a 1020 MHz, 52 ms con unos 1.020 dibujos; enseguida, a 1683 MHz, 45 ms con unos 900. Un 65 % más de CPU, un 13 % menos de cuadro, y con menos dibujos.
+  Al aire libre con 500 a 700 dibujos, a 1428 MHz: mediana de 44 ms. Las b239/b241 daban 40 a 41,6 ms a relojes de fábrica en otros lugares. No es un ABBA: indica, no prueba.
+- Al aire libre el dibujo (unos 20 ms) y la cola (unos 10) terminan antes que el principal: subir la GPU ahí no puede ayudar.
+- Lectura: el cuadro del principal no escala con el reloj de la CPU. Candidatos: esperas entre hilos y accesos a memoria que fallan la caché. La memoria contigua de la b257 prueba lo segundo sin overclock.
+- La espera de 38 % en la pelea es toda `NV_SCRIPTS_AFTER_AI_TASKS` (`esperas.py`). Sigue la decisión anterior: no se quita. Se acorta haciendo más rápida la física (`NVSW_FISICA_HILOS=1`, en prueba).
