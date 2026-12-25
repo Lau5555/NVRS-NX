@@ -98,15 +98,7 @@ pub fn skin_bound(e: &mut Engine, this: Ptr, bound: Ptr) {
         let inverse = transforms.addr();
         let product = transforms.addr() + 0x34;
         let root = e.mem.u32(base + ROOT_PARENT);
-        typed_call!(
-            FAMILY,
-            0x008b_42e0,
-            transform_inverse(
-                e,
-                Ptr::new(root.wrapping_add(WORLD_TRANSFORM)),
-                Ptr::new(inverse)
-            )
-        );
+        root_inverse(e, root.wrapping_add(WORLD_TRANSFORM), inverse);
         let data = e.mem.u32(base + SKIN_DATA);
         let result = typed_call!(
             dispatch::FAMILY,
@@ -129,6 +121,68 @@ pub fn skin_bound(e: &mut Engine, this: Ptr, bound: Ptr) {
             culling::update::bound_transform(e, bound.cast::<NiBound>(), Ptr::new(inverse))
         );
     });
+}
+
+/// A transform's words: the rotation, the translation and the scale.
+type Transform = [u32; 13];
+
+/// The last transform [`root_inverse`] inverted on a thread, the x87 control word it did it under, and the inverse.
+struct Inverted {
+    from: Transform,
+    control: u16,
+    inverse: Transform,
+}
+
+/// [`transform_inverse`] of the root parent's world transform. Switch (b258): a character's skinned meshes (head,
+/// hair, arms, clothes) hang from one root and are updated one after the other, each inverting the same transform (1 %
+/// of the main thread outdoors): the last one is kept, by its value. `NVSW_INVERSA=0` turns it off.
+fn root_inverse(e: &mut Engine, from: u32, to: u32) {
+    thread_local! {
+        static LAST: std::cell::RefCell<Option<Inverted>> = const { std::cell::RefCell::new(None) };
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let on = cfg!(target_os = "horizon")
+        && *ON.get_or_init(|| !std::env::var("NVSW_INVERSA").is_ok_and(|v| v.trim() == "0"));
+    let mut source: Transform = [0; 13];
+    let control = engine_core::x87::control_word();
+    if on {
+        source = transform_words(e, from);
+        let known = LAST.with_borrow(|last| {
+            last.as_ref()
+                .filter(|last| last.from == source && last.control == control)
+                .map(|last| last.inverse)
+        });
+        if let Some(inverse) = known {
+            for (at, word) in (to..).step_by(4).zip(inverse) {
+                e.mem.set_u32(at, word);
+            }
+            return;
+        }
+    }
+    typed_call!(
+        FAMILY,
+        0x008b_42e0,
+        transform_inverse(e, Ptr::new(from), Ptr::new(to))
+    );
+    if on {
+        let inverse = transform_words(e, to);
+        // (Not kept with an infinity or a NaN in it: the determinant's `fabs` sets `errno` for them, every time.)
+        if inverse.iter().all(|word| f32::from_bits(*word).is_finite()) {
+            LAST.set(Some(Inverted {
+                from: source,
+                control,
+                inverse,
+            }));
+        }
+    }
+}
+
+fn transform_words(e: &Engine, at: u32) -> Transform {
+    let mut words = [0; 13];
+    for (from, word) in (at..).step_by(4).zip(words.iter_mut()) {
+        *word = e.mem.u32(from);
+    }
+    words
 }
 
 /// The reciprocal of `scale`: one division of floats stored at once, plain `f32` on every thread

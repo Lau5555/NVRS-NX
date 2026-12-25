@@ -3482,6 +3482,14 @@ matrices de 3 y 4 columnas 1,86, cuantizar cajas 0,38, `lanes_op` 0,27, puntas d
 `load_matrix` y `world_ends`, `calc_aabb`, `hkp_gsk_get_closest_feature`, `quantise` y `lanes_op`. Las lecturas siguen costando: se gana la llamada y la vuelta, no los 2,8 enteros. En el hilo principal casi no aparece.
 Con `quien_paga.py` (fuera del repositorio) se ve qué sitio paga cada función: lee la instrucción de llamada de cada dirección del perfil.
 
+**Más del hilo principal, para la b258** (25/12, perfiles de la b253; sin medir):
+- La escena extraída entraba al paquete de dibujo con un `memmove` por palabra: 0,68 % quieto. Ahora de a palabras enteras. 83 pruebas de `d3d9-stream` bien.
+- La inversa de la raíz del esqueleto se calculaba por cada malla con piel: 1,06 % quieto, 0,54 en pelea. Se guarda la última y se reutiliza si el origen es igual bit a bit (`NVSW_INVERSA=0` lo apaga). Sin compilar.
+  Cuánto acierta no está medido: supone que las mallas de un personaje comparten raíz y se actualizan seguidas.
+- La raíz cuadrada de la unión de esferas, directa en vez de por el despacho genérico: 0,2 como mucho. Sin compilar; la prueba de la familia ahora la nombra por dirección, sin correr.
+- **Descartado:** el candado de las voces (2,24 en pelea) ya se suelta entre voz y voz desde la b250; los avisos `a section of…` salen una vez por lugar y casi todos cargando; leer la palabra de control x87
+  es una instrucción; `x87_dot3_store32` (2,4 quieto) ya tiene un camino normal de 47 instrucciones y reescribirlo lo deja en 41.
+
 **Mover trabajo del hilo 32 al 31: no hay nada que ganar** (25/12, perfil de la b253, pelea grande). Antes del paso de Havok el 32 hace detección (2,2), movimiento (3,8)
 y menores; el 31 trabaja en paralelo unos 9 puntos (animación, combate, magia, actores altos). Los dos llegan ocupados al paso; el 31 queda libre recién cuando Havok
 empieza (espera la etapa 7 del 32: 52,8). Lo que baja el cuadro es el paso mismo: dos hilos, terreno guardado o menos pares.

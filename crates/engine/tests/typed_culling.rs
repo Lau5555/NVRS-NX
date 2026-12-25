@@ -485,7 +485,8 @@ impl Common for Diff {
             .family(&leaf::LEAVES)
             // The transform product and the box's corners are the dispatch family's, the skinned
             // bound the scene family's (their own tests).
-            .goes_by_address(&[0x0062_c250, 0x00c3_9270, 0x00a8_6530])
+            // (And the CRT's square root, which the merge calls directly since b258.)
+            .goes_by_address(&[0x0062_c250, 0x00c3_9270, 0x00a8_6530, 0x00ec_6040])
             .max_calls(MAX_CALLS)
             .float_sweep(FLOAT_SWEEP)
     }

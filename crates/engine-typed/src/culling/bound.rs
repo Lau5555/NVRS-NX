@@ -7,12 +7,9 @@ use crate::anim_keys::narrow;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::x87::x87_step;
-use engine_core::{args, typed_call, Engine};
+use engine_core::{typed_call, Engine};
 use std::cmp::Ordering;
 
-/// `_CIsqrt` (`00ec6040`): the value in `ST0`, its root in `ST0`; called with the value as a leading
-/// `f64` word pair.
-const SQUARE_ROOT: u32 = 0x00ec_6040;
 /// The float `Merge` compares the distance of the two centres with (`011ab3c0`, 1e-6).
 const MERGE_THRESHOLD: u32 = 0x011a_b3c0;
 /// The `double` 0.5 at `01011588`, which the radius is multiplied by.
@@ -84,7 +81,11 @@ pub fn merge(e: &mut Engine, this: Ptr<NiBound>, other: Ptr<NiBound>) {
         // TEST AH,0x41; JNZ: less, equal or unordered.
         return;
     }
-    let root = e.call(SQUARE_ROOT, &args![f64::from(dist2)]).f64();
+    let root = typed_call!(
+        crate::crt::FAMILY,
+        0x00ec_6040,
+        crate::crt::math::ci_sqrt(e, f64::from(dist2))
+    );
     let dist = narrow(root);
     // FLD threshold; FCOMP (against dist); TEST AH,5; JP: the centre moves when threshold < dist.
     if e.global::<f32>(MERGE_THRESHOLD) < dist {
