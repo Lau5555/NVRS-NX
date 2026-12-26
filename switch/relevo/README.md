@@ -17,12 +17,12 @@ de la versión de PC** (perfil `medium.ini`). No se ganan cuadros bajando gráfi
 | Build | Estado | Usar |
 |---|---|---|
 | b176 | Referencia vieja y estable, en la ruta principal de la SD | De respaldo |
-| **b253** | Medida. Un cierre en una pelea larga | **La recomendada para jugar, por ahora** |
+| **b253** | Medida. Un cierre en una pelea larga | Reemplazada por la b257 |
 | b254, b255 | Cierres por un error del compilador, ya esquivado | No |
 | **b256** | Terminada. Más rápida que la b253 en casi todo y sin cierres con la configuración normal | Base de comparación |
-| **b257** | La b256 más memoria contigua, `NV_PAR_RENDER` y lectura adelantada. **Pelea: +22 a +66 % en casi todos los tramos** contra la b256 (2 pasadas ABBA); celdas +3,2 y +0,8 %; Wrangler +14 a +22 %, los demás interiores iguales o hasta +3 %. Sin cierres en las rutas ni en 25 minutos jugados por el usuario, que la sintió mejor | **Publicada para testers** (`switch-b257`). Falta una sesión larga |
+| **b257** | La b256 más memoria contigua, `NV_PAR_RENDER` y lectura adelantada. **Pelea: +22 a +66 % en casi todos los tramos** contra la b256 (2 pasadas ABBA); celdas +3,2 y +0,8 %; Wrangler +14 a +22 %, los demás interiores iguales o hasta +3 %. Sin cierres en las rutas ni en 25 minutos jugados por el usuario, que la sintió mejor | **La recomendada para jugar** (decisión del usuario, 25/12). Publicada para testers (`switch-b257`). Falta una sesión larga |
 | **b258** | La b257 (memoria contigua) más lo de la lista de abajo. Jugada 22 minutos sin cierres. **No aprobada:** un toque corto de ZR a veces no dispara (visto jugando; el 3 de 20 de las pruebas era un error de medición) y hay disparos que suenan tarde o faltan | No |
-| **b259** | La b258 más guardado seguro, menos cola de sonido y el rastro de ZR (lista de abajo). ZR 60 de 60 en prueba, sonido sin cortes de cola y guardado bien (PROBLEMAS.md). **En la ruta B.** El usuario jugó una partida con el rastro (144 toques) y ZR todavía pierde algunos: el arreglo va para la b260 | Falta que el usuario la apruebe |
+| **b259** | La b258 más guardado seguro, menos cola de sonido y el rastro de ZR (lista de abajo). ZR 60 de 60 en prueba, sonido sin cortes de cola y guardado bien (PROBLEMAS.md). **En la ruta B.** El usuario jugó una partida con el rastro (144 toques) y ZR todavía pierde algunos: el arreglo va para la b260 | Todavía no: el usuario no la aprobó (25/12) |
 
 - El código de la b258 está en `local/switch-phase-b222`, ya unido con la b257 (`local/switch-phase-b255-cinco`).
 - **Qué parte de la b257 ayuda: la memoria contigua** (tabla en PROBLEMAS.md). `NV_PAR_RENDER` y `NVSW_ADELANTO` no suman nada visible en pelea.
