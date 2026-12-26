@@ -60,6 +60,22 @@ Everything here is in the test builds, not in the public download yet.
 **Found a problem?** [Report it here](https://github.com/Lau5555/NewVegas-nx/issues), in English or Spanish: the build, the place,
 what happened, and a screenshot if you can.
 
+## Debug menu
+
+In build 176 and later, including the [b257 test build](https://github.com/Lau5555/NewVegas-nx/releases/tag/switch-b257).
+
+1. Load a **test save** first, and keep a separate copy of your real ones.
+2. Hold **L + R + −** to open the settings panel.
+3. Press **R** until you reach the last tab, **4/4 Debug** (L goes back).
+4. **Up / Down** choose, **ZL / ZR** jump a page, **A** runs the action. **B** or **L + R + −** closes the panel.
+
+It has fast travel, god mode, walking through walls, free camera, time of day, caps and XP. The list is in
+`sdmc:/switch/nv-rs-switch/debug.txt`, created the first time you open the tab. Add your own lines as
+`Label | console command`, with `;` between several commands, and restart the game.
+
+**Careful:** these are the game's own console commands. Travelling to the DLC areas can break quests, and
+"Matar enemigos cercanos" (`killall`) can also kill friendly characters.
+
 ## For developers
 
 - [Current code](https://github.com/Lau5555/NewVegas-nx/tree/local/switch-phase-b222), and its
@@ -74,6 +90,22 @@ Es Fallout: New Vegas en la Switch, para consolas con Atmosphère. **Se puede ju
 pública (b170) da 16–17 FPS caminando por Goodsprings. Las versiones de prueba dan 23,5–28,5 FPS en terreno abierto,
 20 cruzando el casino de Primm y de 5 a 10 en combate, lo más lento hoy. El 99 % de las funciones del juego ya es código nativo.
 La meta es 30 FPS estables sin overclock. No incluye archivos del juego: hace falta tu propia copia. Si encontrás una falla, [avisá acá](https://github.com/Lau5555/NewVegas-nx/issues).
+
+### Menú debug
+
+En la build 176 y las siguientes, incluida la [b257 de prueba](https://github.com/Lau5555/NewVegas-nx/releases/tag/switch-b257).
+
+1. Cargá primero una **partida de prueba** y guardá aparte una copia de las tuyas.
+2. Mantené **L + R + −** para abrir el panel de ajustes.
+3. Apretá **R** hasta la última pestaña, **4/4 Debug** (con L volvés).
+4. **Arriba / Abajo** eligen, **ZL / ZR** saltan una página y **A** ejecuta. **B** o **L + R + −** cierran el panel.
+
+Trae viajes, modo dios, atravesar paredes, cámara libre, hora del día, chapas y experiencia. La lista está en
+`sdmc:/switch/nv-rs-switch/debug.txt`, que se crea al abrir la pestaña por primera vez. Podés agregar líneas con la forma
+`Etiqueta | comando de consola`, con `;` entre varios comandos; después, reiniciá el juego.
+
+**Cuidado:** son comandos de la consola del juego. Viajar a las zonas de los DLC puede romper misiones, y «Matar enemigos
+cercanos» (`killall`) también puede matar personajes amigos.
 
 ## Credits and license
 
