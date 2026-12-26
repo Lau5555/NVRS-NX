@@ -56,6 +56,14 @@ Mientras el 32 trabaja, el principal dibuja, actualiza el sonido y **espera el 3
 | Fichas de triángulo y transformaciones copiadas de a 16 bytes | — | Chico |
 | Contador de islas, cuerpos despiertos y pares que no mueven nada | `NVSW_FISICA_CUENTA=1` (apagado) | Sólo mide |
 
+**Medido en la b259 (25/12), `NVSW_FISICA_HILOS=1`, pelea sin / con / con / sin:** ya no se cierra al cargar; tres pasadas con la opción completas (una de carga, dos de pelea)
+y una cortada porque la PC perdió la conexión con la consola, sin cierre registrado y sin causa conocida. Pelea grande: tiroteo 8,9 → 9,2 FPS (ruido), giro 13,7 → 16,0,
+granadas 2 y 3 8,9 → 11,1 y 9,8 → 11,5. Giro chico 17,2 → 19,0. Granada 1 10,8 → 9,8, hormigas giro 12,9 → 12,1, quieto igual. La pelea no se repite igual, así que casi todo
+puede ser ruido: mejora chica como mucho en el tiroteo. Sigue apagada.
+
+**Medido en la b259, `NV_SAVE_PICTURE_LATER=1`, sin / con / con / sin:** guardar traba ~395 → ~278 ms (el primero, 1023 y 1050 → 919 y 986). Las dos partidas pasan la revisión
+del archivo y la foto es casi igual. Falta cargar en el juego una partida guardada así antes de encenderla.
+
 `NVSW_FISICA_PASOS=2` (b252): giro en la pelea grande 5,1 → 7,1 FPS, granadas 4,3–4,8 → 5,6–6,9, tiroteo 4,3 → 4,7. **Costo:** por debajo de 30 FPS cuerpos y objetos avanzan hasta
 un tercio menos por cuadro. Apagado; lo decide el usuario.
 
