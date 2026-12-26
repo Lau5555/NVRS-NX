@@ -912,7 +912,7 @@ impl Gen<'_> {
                 crate::sun_shadow::lookup_wgsl(self.skinned)
             });
         }
-        if !self.sig.samplers.is_empty() {
+        if !self.sig.samplers.is_empty() && !crate::format::fix::in_view() {
             self.out.push_str(FIX);
         }
         for &(n, dim) in &self.sig.samplers.clone() {
@@ -1517,11 +1517,11 @@ impl Gen<'_> {
                 _ => format!("textureSampleBias(t{n}, s{n}, ({coords}).{c}, {bias})"),
             },
         };
-        let mut fixed = format!(
-            "fixup({call}, {}[{}])",
-            regs_read(self.link, "fix", n / 4),
-            n % 4
-        );
+        let mut fixed = if crate::format::fix::in_view() {
+            call
+        } else {
+            format!("fixup({call}, {}[{}])", regs_read(self.link, "fix", n / 4), n % 4)
+        };
         // The game's actor shadows in the sun shadows' variant with the characters cast: lit where
         // the characters cast this frame (`sun_chars`, [`crate::sun_shadow::LOOKUP`]).
         if self.blank == Some(n) {

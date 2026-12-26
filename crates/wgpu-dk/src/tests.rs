@@ -330,3 +330,15 @@ fn la_traduccion_no_cambio_sin_subir_la_version() {
         "cambió el GLSL de referencia: si es a propósito, subí shaders::TRADUCCION y poné acá la huella nueva"
     );
 }
+
+/// El orden de canales pedido vale sólo mientras se crea la vista, y vuelve al anterior.
+#[test]
+fn los_canales_valen_solo_adentro() {
+    assert_eq!(crate::canales(), [2, 3, 4, 5]);
+    crate::con_canales([2, 1, 1, 1], || {
+        assert_eq!(crate::canales(), [2, 1, 1, 1]);
+        crate::con_canales([0, 0, 0, 2], || assert_eq!(crate::canales(), [0, 0, 0, 2]));
+        assert_eq!(crate::canales(), [2, 1, 1, 1]);
+    });
+    assert_eq!(crate::canales(), [2, 3, 4, 5]);
+}

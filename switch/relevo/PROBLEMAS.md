@@ -115,6 +115,7 @@ Quieto al aire libre (perfil de la b253, 56 ms por cuadro) espera cerca del 2 %.
   Ejecutadas, estimado con 20 a 28 por textura: 22 a 28 % menos en el sombreador mediano, de 6 a 50 % según cuál. No es el ahorro en ms: la GPU también gasta en texturas y mezcla.
 - **Arreglo propuesto:** los 7 casos son un cambio de canales que la GPU hace sola en la vista de la textura (`DkImageView.swizzle`; hoy `objetos.rs` pone siempre R, G, B, A). Sin pipelines nuevas.
   Cuidados: sólo en la vista que se lee, nunca en la de destino; revisar profundidad (`INTZ`), A8, L8, X8R8G8B8. Obliga a recompilar los sombreadores una vez.
+- **Escrito (26/12), sin compilar para la consola ni medir:** `NVSW_CANALES_VISTA=1` (apagado) pone el orden de canales en la vista y saca `fixup` del sombreador. Apagado, el texto de los sombreadores no cambia.
 - **Prueba de alfa:** cada sombreador lleva la comparación y un `discard`, aun con la prueba apagada (~58 instrucciones escritas; otro 11 %). `NVSW_OPACOS=1` lo sacaba con 200 pipelines más (−1,3 ms). deko3d
   tiene la prueba por hardware (`alphaCompareOp`, `dkCmdBufSetAlphaRef`), sin variantes. Cuidado: los bordes de `alpha_bounds` (pasos de 1/4096) y las salidas en flotante.
 - **`NVSW_PREVIA_Z=2` sola no hace nada:** sólo adelanta sombreadores sin `discard`, y desde la b228 `NVSW_OPACOS` está apagada. Por eso dio 0 dibujos en la b229. Los −3,6 ms de la b222 eran con las dos: probar

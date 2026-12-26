@@ -100,11 +100,13 @@ fn make(
                     | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             });
-            let view = texture.create_view(&wgpu::TextureViewDescriptor {
+            let desc = wgpu::TextureViewDescriptor {
                 dimension: Some(wgpu::TextureViewDimension::D2),
                 aspect: wgpu::TextureAspect::DepthOnly,
                 ..Default::default()
-            });
+            };
+            // Every depth format fills as `fix::R` ([`crate::format::format`]).
+            let view = crate::format::fix::sampled_view(&texture, &desc, crate::format::fix::R);
             Made::Depth(texture, view)
         }
     };

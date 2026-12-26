@@ -64,6 +64,43 @@ pub mod fix {
     pub const LUMINANCE: u32 = 5;
     /// (r, r, r, g): A8L8.
     pub const LUMINANCE_ALPHA: u32 = 6;
+
+    /// The same filling as the channels of a texture's view (`DkImageSwizzle`: 0 zero, 1 one, 2 to 5
+    /// red, green, blue and alpha), which the GPU does by itself while it samples.
+    pub fn channels(fix: u32) -> [u32; 4] {
+        match fix {
+            R => [2, 1, 1, 1],
+            RG => [2, 3, 1, 1],
+            OPAQUE => [2, 3, 4, 1],
+            ALPHA => [0, 0, 0, 2],
+            LUMINANCE => [2, 2, 2, 1],
+            LUMINANCE_ALPHA => [2, 2, 2, 3],
+            _ => [2, 3, 4, 5],
+        }
+    }
+
+    /// Switch, `NVSW_CANALES_VISTA=1` (off by default): the views the game's shaders sample carry
+    /// [`channels`] and the shaders are written without `fixup`, a seven-way switch run for every
+    /// texture read of every pixel. The WGSL changes, so the shader cache keys change with it.
+    pub fn in_view() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        cfg!(target_os = "horizon")
+            && *ON.get_or_init(|| std::env::var("NVSW_CANALES_VISTA").is_ok_and(|v| v.trim() == "1"))
+    }
+
+    /// A view the game's shaders sample, with the channels of `fix` when [`in_view`].
+    pub fn sampled_view(
+        texture: &wgpu::Texture,
+        desc: &wgpu::TextureViewDescriptor<'_>,
+        fix: u32,
+    ) -> wgpu::TextureView {
+        #[cfg(target_os = "horizon")]
+        if in_view() {
+            return wgpu_deko3d::con_canales(channels(fix), || texture.create_view(desc));
+        }
+        let _ = fix;
+        texture.create_view(desc)
+    }
 }
 
 /// How the bytes the game uploads become the texture's.
@@ -559,6 +596,29 @@ mod tests {
             };
             assert_eq!(p, expected, "texel {i}");
         }
+    }
+
+    /// Every fill mode as the channels of a view gives what the shaders' `fixup` gives
+    /// (`sm/wgsl.rs`), for every format the layer provides.
+    #[test]
+    fn the_channels_of_a_view_fill_as_the_shaders_do() {
+        let t = [0.25f32, 0.5, 0.75, 0.125];
+        let [x, y, z, w] = t;
+        let filled = |fix| {
+            fix::channels(fix).map(|c| match c {
+                0 => 0.0,
+                1 => 1.0,
+                c => t[c as usize - 2],
+            })
+        };
+        assert_eq!(filled(fix::NONE), [x, y, z, w]);
+        assert_eq!(filled(fix::R), [x, 1.0, 1.0, 1.0]);
+        assert_eq!(filled(fix::RG), [x, y, 1.0, 1.0]);
+        assert_eq!(filled(fix::OPAQUE), [x, y, z, 1.0]);
+        assert_eq!(filled(fix::ALPHA), [0.0, 0.0, 0.0, x]);
+        assert_eq!(filled(fix::LUMINANCE), [x, x, x, 1.0]);
+        assert_eq!(filled(fix::LUMINANCE_ALPHA), [x, x, x, y]);
+        assert!(!fix::in_view(), "only on the Switch");
     }
 
     #[test]

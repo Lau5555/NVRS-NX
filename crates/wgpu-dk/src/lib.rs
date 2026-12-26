@@ -69,6 +69,30 @@ pub(crate) fn marca(line: &str) {
     log_sink::write(line);
 }
 
+thread_local! {
+    static CANALES: std::cell::Cell<Option<[u32; 4]>> = const { std::cell::Cell::new(None) };
+}
+
+/// Corre `crear` con `canales` como orden de canales (`DkImageSwizzle`: 0 cero, 1 uno, 2 a 5 R, G, B
+/// y A) de las vistas de textura que cree en este hilo: wgpu no tiene dónde pedirlo. Sólo para
+/// vistas que se leen con un muestreador, nunca para destinos.
+pub fn con_canales<R>(canales: [u32; 4], crear: impl FnOnce() -> R) -> R {
+    debug_assert!(canales.iter().all(|&c| c <= dk::DkImageSwizzle_Alpha));
+    let antes = CANALES.replace(Some(canales));
+    let r = crear();
+    CANALES.set(antes);
+    r
+}
+
+pub(crate) fn canales() -> [u32; 4] {
+    CANALES.get().unwrap_or([
+        dk::DkImageSwizzle_Red,
+        dk::DkImageSwizzle_Green,
+        dk::DkImageSwizzle_Blue,
+        dk::DkImageSwizzle_Alpha,
+    ])
+}
+
 static INTERVALO: AtomicU32 = AtomicU32::new(1);
 
 /// Cada cuántos vblanks presenta la cadena (1 = 60 Hz, 2 = 30 Hz). Lo cambia el límite de FPS del juego.

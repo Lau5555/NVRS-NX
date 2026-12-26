@@ -2931,7 +2931,7 @@ impl Device {
         });
         drop(made);
         let _made = hitch::Timed::new(hitch::Call::CreateView);
-        let view = texture.create_view(&wgpu::TextureViewDescriptor {
+        let desc = wgpu::TextureViewDescriptor {
             dimension: Some(if cube {
                 wgpu::TextureViewDimension::Cube
             } else {
@@ -2943,7 +2943,10 @@ impl Device {
                 wgpu::TextureAspect::All
             },
             ..Default::default()
-        });
+        };
+        // The view the game's shaders sample ([`format::fix::in_view`]); targets are drawn through
+        // their surfaces' own views ([`Device::level_surface`]).
+        let view = format::fix::sampled_view(&texture, &desc, format.fix);
         let id = self.id();
         Some(Arc::new(Tex {
             texture,

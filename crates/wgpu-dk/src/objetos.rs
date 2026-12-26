@@ -859,7 +859,7 @@ fn vista_nativa(textura: &TextureDk, desc: &wgpu::TextureViewDescriptor<'_>) -> 
         layer_count: if tres_d { 0 } else { capas },
         mip_offset: desc.base_mip_level,
         mip_count: mips,
-        swizzle: [dk::DkImageSwizzle_Red, dk::DkImageSwizzle_Green, dk::DkImageSwizzle_Blue, dk::DkImageSwizzle_Alpha],
+        swizzle: crate::canales(),
         descriptor: u32::from(uso.contains(wgpu::TextureUsages::TEXTURE_BINDING))
             | if uso.contains(wgpu::TextureUsages::STORAGE_BINDING) { 2 } else { 0 },
     };
