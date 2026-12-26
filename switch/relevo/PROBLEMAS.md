@@ -108,6 +108,19 @@ Quieto al aire libre (perfil de la b253, 56 ms por cuadro) espera cerca del 2 %.
 - **Falta confirmarlo** con `NV_B_GPU_TIEMPOS=1` en la b259 (tiempo por pasada). Después: `NVSW_PREVIA_Z=2` (−3,6 ms en el salón, faltan fotos) y comprimir la profundidad (falta descomprimirla antes de leerla).
 - Para 30 FPS hacen falta las dos cosas: el principal y la GPU por debajo de 33,3 ms.
 
+### Trabajo de más en cada píxel (26/12, contado en la PC; nada cambiado ni medido en la consola)
+
+- **Corrección de formato por textura.** `sm/wgsl.rs::sample` envuelve cada lectura en `fixup(…, fix[n])`: un `switch` de 7 casos que se decide en cada píxel. Las texturas comunes (DXT1/3/5) caen en el
+  caso «nada», el último. En 15 sombreadores `SLS2xxx` de `shaderpackage019`, traducidos con naga y compilados con el uam de la PC, sacarlo quita el 37 % de las instrucciones escritas (~55 por textura).
+  Ejecutadas, estimado con 20 a 28 por textura: 22 a 28 % menos en el sombreador mediano, de 6 a 50 % según cuál. No es el ahorro en ms: la GPU también gasta en texturas y mezcla.
+- **Arreglo propuesto:** los 7 casos son un cambio de canales que la GPU hace sola en la vista de la textura (`DkImageView.swizzle`; hoy `objetos.rs` pone siempre R, G, B, A). Sin pipelines nuevas.
+  Cuidados: sólo en la vista que se lee, nunca en la de destino; revisar profundidad (`INTZ`), A8, L8, X8R8G8B8. Obliga a recompilar los sombreadores una vez.
+- **Prueba de alfa:** cada sombreador lleva la comparación y un `discard`, aun con la prueba apagada (~58 instrucciones escritas; otro 11 %). `NVSW_OPACOS=1` lo sacaba con 200 pipelines más (−1,3 ms). deko3d
+  tiene la prueba por hardware (`alphaCompareOp`, `dkCmdBufSetAlphaRef`), sin variantes. Cuidado: los bordes de `alpha_bounds` (pasos de 1/4096) y las salidas en flotante.
+- **`NVSW_PREVIA_Z=2` sola no hace nada:** sólo adelanta sombreadores sin `discard`, y desde la b228 `NVSW_OPACOS` está apagada. Por eso dio 0 dibujos en la b229. Los −3,6 ms de la b222 eran con las dos: probar
+  `NVSW_OPACOS=1` y `NVSW_PREVIA_Z=2` juntas.
+- Para repetir la cuenta: `~/fnv/herramientas/costo-sombreadores` (`var.py`, `tam.txt`) y `sdp-convert`.
+
 ### Pruebas anotadas para más adelante (pedido del usuario, 25/12)
 
 1. Cerrar y abrir el juego y cargar una partida guardada con `NV_SAVE_PICTURE_LATER=1`. Riesgo bajo.
