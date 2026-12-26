@@ -284,6 +284,22 @@ fn mover_lleva_el_nombre_el_color_y_el_resaltado() {
     assert_eq!((p.fila("FalloutNV"), p.fila("Aaa")), (0, i));
 }
 
+/// El juego se puede cerrar desde HOME sin volver atrás: el cambio ya tiene que estar escrito.
+#[test]
+fn cada_cambio_queda_guardado_sin_salir_de_la_pagina() {
+    let mut p = mundo("en-el-momento");
+    p.abrir();
+    p.resaltar("Aaa");
+    let aaa = p.tile("Aaa");
+    assert!(p.clic(-1, aaa));
+    let estado = |p: &Prueba| -> Vec<(String, bool)> { foto(&p.leer()) };
+    assert!(estado(&p).contains(&("Aaa".to_string(), true)));
+    let i = p.fila("Aaa");
+    p.clic(CLIC_BAJAR, 0x12);
+    assert_eq!(estado(&p)[i + 1], ("Aaa".to_string(), true));
+    assert!(p.s.abierta.is_some());
+}
+
 #[test]
 fn volver_guarda_avisa_y_repone_los_botones() {
     let mut p = mundo("volver");
@@ -308,7 +324,7 @@ fn volver_guarda_avisa_y_repone_los_botones() {
 }
 
 #[test]
-fn sin_cambios_no_escribe_ni_avisa_y_se_puede_volver_a_abrir() {
+fn sin_cambios_no_avisa_y_se_puede_volver_a_abrir() {
     let mut p = mundo("igual");
     p.abrir();
     p.resaltar("Aaa");

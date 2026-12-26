@@ -112,6 +112,8 @@ struct Pagina {
     menu: u32,
     lista: Lista,
     antes: Vec<(String, bool)>,
+    /// Si lo último que cambió quedó escrito.
+    guardado: bool,
     filas: Vec<u32>,
     /// El `user0` que tenían los botones de subir y bajar.
     previos: [f32; 2],
@@ -233,7 +235,7 @@ impl Estado {
             }
         }
         let antes = foto(&lista);
-        self.abierta = Some(Pagina { menu, lista, antes, filas, previos });
+        self.abierta = Some(Pagina { menu, lista, antes, guardado: true, filas, previos });
     }
 
     fn poner_botones(&mut self, e: &mut Engine, menu: u32) -> [f32; 2] {
@@ -311,6 +313,7 @@ impl Estado {
             if let Some(i) = i {
                 if pagina.lista.alternar(i) {
                     pagina.pintar(e, i);
+                    pagina.guardar();
                 }
             }
             return true;
@@ -325,6 +328,7 @@ impl Estado {
                 if let Some(&nueva) = pagina.filas.get(j) {
                     resaltar(e, menu, nueva);
                 }
+                pagina.guardar();
             }
         }
         true
@@ -370,10 +374,11 @@ impl Estado {
         if alternar != 0 {
             set_int(e, alternar, VISIBLE, 0);
         }
-        if foto(&pagina.lista) == pagina.antes {
+        if pagina.guardado && foto(&pagina.lista) == pagina.antes {
             return None;
         }
-        Some(if pagina.lista.guardar().is_ok() { AVISO } else { AVISO_ERROR })
+        // Ya se guardó con cada cambio; si falló, se prueba otra vez.
+        Some(if pagina.guardado || pagina.lista.guardar().is_ok() { AVISO } else { AVISO_ERROR })
     }
 
     /// Un texto fijo en memoria del juego; se pide una sola vez.
@@ -397,6 +402,15 @@ impl Estado {
 }
 
 impl Pagina {
+    /// Con cada cambio, como el menú rápido: el juego se puede cerrar desde HOME sin volver atrás.
+    fn guardar(&mut self) {
+        let hecho = self.lista.guardar();
+        if let Err(error) = &hecho {
+            eprintln!("mods: no se pudo guardar el orden: {error}");
+        }
+        self.guardado = hecho.is_ok();
+    }
+
     /// Pone en la fila `i` el nombre y el color de la entrada `i`.
     fn pintar(&self, e: &mut Engine, i: usize) {
         if let (Some(entrada), Some(&fila)) = (self.lista.entradas.get(i), self.filas.get(i)) {

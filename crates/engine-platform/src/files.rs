@@ -3100,6 +3100,21 @@ fn listing(directory: &std::path::Path, pattern: &[u8], shown: &str) -> Result<V
     listing_of(&[directory.to_path_buf()], pattern, shown)
 }
 
+/// Si la carpeta de identidad (`dev`, `ino`) ya se listó; si no, la anota. En la consola todas las
+/// carpetas de la SD dicen `ino` 0: ahí el número no las distingue y ninguna es repetida (con un
+/// mod activo, `Data` se tomaba por la carpeta del mod y el juego no veía sus maestros).
+#[cfg(unix)]
+fn carpeta_repetida(vistas: &mut Vec<(u64, u64)>, dev: u64, ino: u64) -> bool {
+    if ino == 0 {
+        return false;
+    }
+    if vistas.contains(&(dev, ino)) {
+        return true;
+    }
+    vistas.push((dev, ino));
+    false
+}
+
 /// [`listing`] of one folder of the game's that is the folders `folders` here (their names
 /// differ only in case: `host_paths::host_folders`, the first the one an open tries first), as
 /// Windows lists one folder: their entries together, `.` and `..` the first's, and a name in
@@ -3126,10 +3141,9 @@ fn listing_of(
         #[cfg(unix)]
         if let Ok(meta) = std::fs::metadata(folder) {
             use std::os::unix::fs::MetadataExt;
-            if seen_folders.contains(&(meta.dev(), meta.ino())) {
+            if carpeta_repetida(&mut seen_folders, meta.dev(), meta.ino()) {
                 continue;
             }
-            seen_folders.push((meta.dev(), meta.ino()));
         }
         if listed.is_empty() {
             for special in [".", ".."] {
@@ -8296,6 +8310,18 @@ mod tests_carpeta_mods {
         todo
     }
 
+    /// En la SD todas las carpetas tienen `ino` 0: no son la misma.
+    #[cfg(unix)]
+    #[test]
+    fn las_carpetas_sin_numero_no_son_repetidas() {
+        let mut vistas = Vec::new();
+        assert!(!carpeta_repetida(&mut vistas, 0, 0));
+        assert!(!carpeta_repetida(&mut vistas, 0, 0));
+        assert!(!carpeta_repetida(&mut vistas, 1, 7));
+        assert!(carpeta_repetida(&mut vistas, 1, 7));
+        assert!(!carpeta_repetida(&mut vistas, 2, 7));
+    }
+
     #[test]
     fn el_juego_ve_los_mods_encima_de_data() {
         let dir = std::env::temp_dir().join(format!("nv-mods-{}", std::process::id()));
@@ -8313,6 +8339,7 @@ mod tests_carpeta_mods {
         poner("Data/Textures/a.dds", b"data");
         poner("Data/Textures/b.dds", b"solo data");
         poner("mods/Uno/uno.esp", &plugin);
+        poner("mods/Uno/Uno.esm", &plugin);
         poner("mods/Uno/textures/A.dds", b"del mod");
         poner("mods/Uno/meshes/nuevo/c.nif", b"nif");
         poner("mods/Apagado/textures/b.dds", b"no");
@@ -8336,6 +8363,10 @@ mod tests_carpeta_mods {
         let nombres: Vec<&str> = esp.iter().map(|x| x.0.as_str()).collect();
         assert_eq!(nombres, ["uno.esp", "Viejo.esp"]);
         assert!(esp[0].2 < esp[1].2, "uno.esp va antes: el orden de la lista es la fecha");
+        let esm = buscar(&mut e, &ruta("*.esm"));
+        let maestros: Vec<&str> = esm.iter().map(|x| x.0.as_str()).collect();
+        assert_eq!(maestros, ["FalloutNV.esm", "Uno.esm"]);
+        assert!(esm[0].2 < esm[1].2, "FalloutNV.esm va primero");
         assert_eq!(buscar(&mut e, &ruta("UNO.esp"))[0], esp[0]);
         assert_eq!(
             player_entry(ruta("uno.esp").as_bytes()).unwrap().written,

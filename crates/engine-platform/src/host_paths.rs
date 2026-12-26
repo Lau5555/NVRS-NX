@@ -471,7 +471,10 @@ fn folder_key(folder: &str, meta: &std::fs::Metadata) -> String {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        let _ = folder;
+        // La SD de la consola da 0 para todas: ahí vale la ruta.
+        if meta.ino() == 0 {
+            return folder.to_string();
+        }
         format!("#{}:{}", meta.dev(), meta.ino())
     }
     #[cfg(not(unix))]
