@@ -12165,6 +12165,84 @@ fn trace_layer_states(e: &mut Engine, anim0: u32) -> [u32; 3] {
 }
 
 // Typed from 00948310
+/// b260: the weapon as [`engine_core::toque_guardado`] looks at it. Reads only. At rest: a firearm that is out, in an aim
+/// animation, outside VATS, not reloading or jammed, with nothing stopping the attack. Automatic weapons are left out:
+/// holding the button already retries, and a press that comes back after the release would have nothing to end it.
+#[cold]
+fn weapon_at_rest(
+    e: &mut Engine,
+    this: Ptr<PlayerCharacter>,
+    anim0: u32,
+    weapon: u32,
+    vats: bool,
+) -> engine_core::toque_guardado::Arma {
+    let capas = trace_layer_states(e, anim0);
+    let en_reposo = weapon != 0
+        && !vats
+        && process_flag(e, this, 0x454)
+        && !process_flag(e, this, 0x3f0)
+        && e.mem.u8(ATTACK_BUTTON_LATCH) == 0
+        && typed_call!(
+            crate::forms::FAMILY,
+            0x0052_4b40,
+            crate::forms::operations::tesobjectweap_address_of_data(e, crate::word_as(weapon))
+        )
+        .into_ret()
+        .u8()
+            == 0
+        && typed_call!(
+            crate::game_update::FAMILY,
+            0x0064_50c0,
+            crate::game_update::readers::is_melee(e, crate::word_as(weapon))
+        )
+        .into_ret()
+        .u8()
+            == 0
+        && {
+            let kind = typed_call!(
+                crate::forms::FAMILY,
+                0x0051_f5f0,
+                crate::forms::unplaced_a_005::weapons::byte_at_11d(e, crate::word_as(weapon))
+            )
+            .into_ret()
+            .u32();
+            typed_call!(
+                crate::animation::FAMILY,
+                0x005f_25d0,
+                crate::animation::anim_group::category_9(e, crate::word_as(kind))
+            )
+            .into_ret()
+            .u8()
+                == 0
+        }
+        && matches!(
+            typed_call!(
+                crate::ai::FAMILY,
+                0x008a_7570,
+                crate::ai::actor_steps::anim_action(e, crate::word_as(this))
+            )
+            .into_ret()
+            .u32(),
+            4 | 0xffff_ffff
+        )
+        && {
+            let current = animation_group(e, anim0, 4);
+            typed_call!(
+                crate::animation::FAMILY,
+                0x005f_2630,
+                crate::animation::anim_group::is_aim(e, crate::word_as(current))
+            )
+            .into_ret()
+            .u8()
+                != 0
+        };
+    engine_core::toque_guardado::Arma {
+        arma: weapon,
+        en_reposo,
+        capas,
+    }
+}
+
 /// The player's attack button handling.
 pub fn fn_00948310(e: &mut Engine, this: Ptr<PlayerCharacter>) -> bool {
     let mut group = 0xffu32;
@@ -12236,6 +12314,12 @@ pub fn fn_00948310(e: &mut Engine, this: Ptr<PlayerCharacter>) -> bool {
             )
         );
     }
+    // b260: a press the game refused because the weapon was still easing into its rest animation comes
+    // back once, through the same checks, when the animation is ready.
+    let again = engine_core::toque_guardado::hay() && {
+        let now = weapon_at_rest(e, this, anim0, weapon, vats);
+        engine_core::toque_guardado::repetir(now)
+    };
     let mut ready = false;
     'select: {
         if e.global::<u32>(ATTACK_QUEUED) != 0 {
@@ -12253,7 +12337,7 @@ pub fn fn_00948310(e: &mut Engine, this: Ptr<PlayerCharacter>) -> bool {
             released_attack(e, this, input, anim0, weapon, &mut ready);
             break 'select;
         }
-        if button_state(e, input, 4, 1) && e.mem.u8(ATTACK_BUTTON_LATCH) == 0 {
+        if (button_state(e, input, 4, 1) || again) && e.mem.u8(ATTACK_BUTTON_LATCH) == 0 {
             if !process_flag(e, this, 0x454) {
                 let bits = typed_call!(
                     crate::ai::FAMILY,
@@ -12587,6 +12671,10 @@ pub fn fn_00948310(e: &mut Engine, this: Ptr<PlayerCharacter>) -> bool {
         // xNVSE's `PreventFiring` (the call at 00949cf1): with the mods' attacking disabled the
         // attack does not start.
         let layers = engine_core::rastro_tiro::encendido().then(|| trace_layer_states(e, anim0));
+        // b260: only a fresh press can be kept, and what came back is never kept again.
+        let at_rest =
+            (engine_core::toque_guardado::encendido() && !again && button_state(e, input, 4, 1))
+                .then(|| weapon_at_rest(e, this, anim0, weapon, vats));
         let alt = e.controls_alt();
         let started = if alt != 0 && alt & engine_core::extend::controls_alt::ATTACKING != 0 {
             false
@@ -12610,6 +12698,11 @@ pub fn fn_00948310(e: &mut Engine, this: Ptr<PlayerCharacter>) -> bool {
                 empezo: started,
                 capas,
             });
+        }
+        if started {
+            engine_core::toque_guardado::olvidar();
+        } else if let Some(at_rest) = at_rest {
+            engine_core::toque_guardado::rechazado(at_rest);
         }
         if started
             && weapon != 0

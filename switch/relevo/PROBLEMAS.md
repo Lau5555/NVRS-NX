@@ -211,6 +211,16 @@ Falta saber si `fn_00948310` rechaza la pulsación y dispara después por el bot
   En las tres últimas no hay lecturas de SD, sombreadores ni llamadas lentas a deko3d que las expliquen. `Scene` son los dibujos por plantilla. No se sabe si el hilo trabaja o espera: lo dirá el medidor `[traba258]` de la b258.
   `NVSW_PIPELINE_FONDO=1` prepara los sombreadores en otro hilo, pero lo que los usa puede no dibujarse mientras tanto; medido una vez (b229), sin ganancia. Volver a probarlo con la SD sin esos sombreadores y mirando la imagen.
 
+## ZR que no dispara: causa encontrada en la partida real con la b259 (25/12)
+
+- **Partida del usuario, 144 toques.** Siete se perdieron así: el arma ya volvió a reposo, pero la animación todavía se está mezclando (capas 4, 5 y 6 en estado 2). `actor_start_attack` (`00893a40`) rechaza el tiro y el juego
+  olvida el toque. En un clip de 30 toques pasó 3 veces, a 0,9-1 s del tiro anterior (Service Rifle). Los demás sin bala: 36 durante la animación del tiro anterior (el juego sólo encola cerca del final), 11 con el control sin correr,
+  5 con el arma guardada y 7 sin explicar (nunca llegaron como toque nuevo).
+- **El juego de PC hace lo mismo.** En su ejecutable (1.4.0.525), `0089438d`, `008943b8` y `008943e3` comparan el estado de esas capas con 1 y devuelven falso. La mezcla se mide en segundos (`00a34ba0`), no en cuadros: la ventana dura
+  casi igual a 60 que a 22 FPS, más hasta un cuadro. No es un error de la traducción. Leído en el código; no se midió jugando en PC.
+- **Arreglo para la b260:** `toque_guardado` (engine-core) guarda ese toque y `fn_00948310` lo vuelve a pasar por las mismas comprobaciones cuando las capas quedan en 1. La regla del juego no se toca. Es una mejora sobre el original,
+  no una corrección del port. Riesgo: un tiro hasta 0,4 s después del toque. Las automáticas quedan afuera: con el botón ya suelto, nada las pararía.
+
 ## Revisiones externas de la b258 (Amp, 25/12), comprobadas contra el código
 
 - **Sonido, confirmado en el código:** `sound_out.rs` da 8 búferes de 21,3 ms al dispositivo (hasta 170,7 ms por delante) y el gestor de audio vacía una lista por cuadro mientras los pedidos nuevos entran en la otra (de uno a dos cuadros

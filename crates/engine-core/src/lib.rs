@@ -84,6 +84,7 @@ pub mod adelanto;
 pub(crate) mod alloc_count;
 pub mod avisos;
 pub mod rastro_tiro;
+pub mod toque_guardado;
 pub mod call_count;
 pub mod call_trace;
 pub mod census;

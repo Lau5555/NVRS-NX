@@ -39,6 +39,12 @@ de la versión de PC** (perfil `medium.ini`). No se ganan cuadros bajando gráfi
 
 Mientras la consola mide, se puede leer código y escribir para la build siguiente. No para agregarle cosas grandes: cuanto más junte, más cuesta saber qué rompió algo.
 
+## Para la b260 (escrito, sin compilar entero ni probar en la consola; la build no está pedida)
+
+| Cambio | Interruptor | Qué mirar |
+|---|---|---|
+| Un toque de ZR que cae mientras el arma vuelve a reposo se guarda hasta 400 ms y se presenta una vez más. Sólo armas de fuego no automáticas, fuera de VATS y sin recargar | `NVSW_TOQUE_GUARDADO=0` lo apaga | Con `NVSW_RASTRO_TIRO=1`: ningún `SIN BALA` con capas `[2, 2, 2]`; nunca dos balas por un toque |
+
 ## Qué trae la b259 y cómo comprobarlo
 
 | Cambio | Interruptor | Qué mirar |
