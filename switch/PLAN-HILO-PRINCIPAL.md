@@ -25,21 +25,21 @@ y ~24 quieto. Meta: 30 estables.
 
 **Medido y apagado:** reparto entre núcleos de la b242 (esqueletos sin ganancia; visibilidad, 2 a 3 FPS).
 
-**Escrito y sin medir:** la b258 (sin compilar para la consola). Qué trae y qué mirar: [relevo](relevo/README.md).
+**Builds:** la b257 es la recomendada para jugar. La b258 y la b259 ya se compilaron y probaron; la b259 está medida pero el usuario todavía no la aprobó. El arreglo de ZR está escrito para la b260, sin
+compilar entero ni probar. Qué trae cada una: [relevo](relevo/README.md).
 
 **Pendiente, en orden**
 
-1. La b257 ya está probada: unirla a la b258 y, con permiso, compilar.
-2. Peleas: física en dos hilos, y estudiar cómo aplazar las escrituras a la física (lo hace Fallout 4).
-3. Tirones: guardar, cambio de arma, cruce de celdas, personaje que aparece (~250 ms), pipelines nuevas.
+1. GPU: en cerca de la mitad de los tramos de la b259 es el límite muy probable. Confirmar con `NV_B_GPU_TIEMPOS=1`; después `NVSW_PREVIA_Z=2` (faltan fotos), comprimir la profundidad y contar los dibujos
+   que quedan tapados del todo (idea de NoXblivion, última sección).
+2. Peleas grandes: manda la física. En dos hilos ya no se cierra (b259), pero la mejora es chica o ruido. Sigue: `NVSW_FISICA_CUENTA=1`, `NVSW_CAJA_TERRENO=1` y estudiar cómo aplazar las escrituras a la física (lo hace Fallout 4).
+3. Tirones: guardar (la foto al final baja de ~395 a ~278 ms; falta cargar esa partida tras reiniciar), cambio de arma, cruce de celdas, personaje que aparece (~250 ms), pipelines nuevas.
 4. Preparar un cuadro mientras se dibuja el anterior: lo que más podría dar y lo más riesgoso.
 5. Sesión de una hora cambiando de zona, por la memoria (cierre de la b241).
 6. Cielo y bloom contra el original; comprobar que el menú rápido guarde.
-7. **PGO: después de que una versión pase todas las pruebas** (decisión del usuario). Hace falta que el CI acepte las dos compilaciones, una ruta variada, ~20 minutos de partida
-   suya, otra ruta para medir y el código congelado entre ambas. El componente viejo está recuperado en `~/fnv/pgo-notas/pgo/rt`.
 
 **Descartado con medición** (la lista completa está en PROBLEMAS.md): `NV_CULL_COMPACT=on` (−18 a −27 %; ojo, `=1` equivale a apagado),
-`NV_PAR_BONES`, `iNumHavokThreads=2`, `NVSW_OPACOS`, `NVSW_COLA_KB`, `fSplitDistanceMult=0.5`.
+PGO (b257, sin mejora fuera de pelea; en pelea no hay dato), `NV_PAR_BONES`, `iNumHavokThreads=2`, `NVSW_OPACOS`, `NVSW_COLA_KB`, `fSplitDistanceMult=0.5`.
 `NVSW_CAMINO_FONDO=1` no cambia los FPS y queda apagado.
 
 ## Prioridad tras b197 · GPT Astra (histórico)
