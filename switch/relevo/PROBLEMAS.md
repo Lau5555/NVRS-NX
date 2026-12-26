@@ -216,6 +216,8 @@ Falta saber si `fn_00948310` rechaza la pulsación y dispara después por el bot
 - **Partida del usuario, 144 toques.** Siete se perdieron así: el arma ya volvió a reposo, pero la animación todavía se está mezclando (capas 4, 5 y 6 en estado 2). `actor_start_attack` (`00893a40`) rechaza el tiro y el juego
   olvida el toque. En un clip de 30 toques pasó 3 veces, a 0,9-1 s del tiro anterior (Service Rifle). Los demás sin bala: 36 durante la animación del tiro anterior (el juego sólo encola cerca del final), 11 con el control sin correr,
   5 con el arma guardada y 7 sin explicar (nunca llegaron como toque nuevo).
+- **Reproducido en la consola con la b259**, pares de toques de 200 ms, cinco por pausa. Segundos toques perdidos según el tiempo entre los dos: 700 ms, 0 de 5; 800, 5 de 5; 900, 5 de 5; 1000, 4 de 5; 1100, 0 de 5; 1200, 0 de 5.
+  Los 14 tienen `capas [2, 2, 2] empezo 0`. Los 30 primeros toques dispararon. La b260 tiene que dar 0 perdidos en la misma prueba.
 - **El juego de PC hace lo mismo.** En su ejecutable (1.4.0.525), `0089438d`, `008943b8` y `008943e3` comparan el estado de esas capas con 1 y devuelven falso. La mezcla se mide en segundos (`00a34ba0`), no en cuadros: la ventana dura
   casi igual a 60 que a 22 FPS, más hasta un cuadro. No es un error de la traducción. Leído en el código; no se midió jugando en PC.
 - **Arreglo para la b260:** `toque_guardado` (engine-core) guarda ese toque y `fn_00948310` lo vuelve a pasar por las mismas comprobaciones cuando las capas quedan en 1. La regla del juego no se toca. Es una mejora sobre el original,
