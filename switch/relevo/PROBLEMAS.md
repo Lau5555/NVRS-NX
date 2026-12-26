@@ -100,6 +100,21 @@ Quieto al aire libre (perfil de la b253, 56 ms por cuadro) espera cerca del 2 %.
 - **Sin intentar:** preparar un cuadro mientras se dibuja el anterior. Es lo que más podría dar y lo más riesgoso.
 - El cuarto núcleo necesita un NPDM propio: consultar antes. PGO queda para cuando una build pase todas las pruebas, con permiso del usuario.
 
+### La GPU también frena (b259, 25/12)
+
+- En las rutas largas de la b259, cerca de la mitad de los tramos de `perf.txt` pasan más del 30 % del cuadro en `swap`, con cuadros de 47 a 60 ms de media. `NVSW_RITMO_GPU=1` hace que
+  `swap` espere a que la GPU termine el cuadro anterior: ahí el límite es, muy probablemente, la GPU. En la pelea más pesada (111–118 ms) `swap` da ~1 ms: manda el principal.
+- Encaja con lo medido en la b207 a 720p y 460,8 MHz: 48,6 ms en la escena de siempre, 41,8 en el salón y ~38 en Goodsprings, contra los 33,3 que hacen falta. El principal bajó desde entonces y la GPU quedó a la vista.
+- **Falta confirmarlo** con `NV_B_GPU_TIEMPOS=1` en la b259 (tiempo por pasada). Después: `NVSW_PREVIA_Z=2` (−3,6 ms en el salón, faltan fotos) y comprimir la profundidad (falta descomprimirla antes de leerla).
+- Para 30 FPS hacen falta las dos cosas: el principal y la GPU por debajo de 33,3 ms.
+
+### Pruebas anotadas para más adelante (pedido del usuario, 25/12)
+
+1. Cerrar y abrir el juego y cargar una partida guardada con `NV_SAVE_PICTURE_LATER=1`. Riesgo bajo.
+2. `NVSW_FISICA_CUENTA=1` en la pelea grande: sólo cuenta. Riesgo bajo.
+3. `NVSW_CAJA_TERRENO=1` en la pelea grande: mirar que nadie atraviese el piso. Riesgo medio.
+4. `NV_B_GPU_TIEMPOS=1` en la ruta de zonas: sólo mide. Riesgo bajo.
+
 ## 3. Tirones
 
 | Tirón | Qué se sabe | Estado |
