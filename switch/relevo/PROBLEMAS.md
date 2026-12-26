@@ -183,7 +183,9 @@ Quieto al aire libre (perfil de la b253, 56 ms por cuadro) espera cerca del 2 %.
 - Paredes de roca estiradas en la presa: el usuario no las volvió a ver en su última prueba (25/12); sin causa hallada, seguir mirando. `NVSW_REPETICION` no era la causa.
 - Una roca junto a un auto, de noche cerca de la correccional, con la textura borrosa y estirada (clip del 25/12, 15:50, b258). El usuario dice que no es el mismo error que el de la presa. Sin comparar con PC.
 - Cielo demasiado brillante: no pasa con el HDR encendido (usuario, 25/12). Con el HDR apagado, sin arreglar.
-- Mancha gris en el terreno lejano: sin cerrar.
+- Mancha gris en el terreno: sin cerrar. Vista en la b261 (clips del 26/12, 06:41, llegando al Puesto del Mojave, de noche). El suelo cercano se ve gris y borroso, con borde recto, y con pastos y autos ya puestos encima; dura unos 13 s y el suelo detallado vuelve de un cuadro al otro. Parece el terreno lejano sin ocultar sobre una celda ya cargada.
+  - Sospecha, sin comprobar: `update_segments` (`engine-typed/src/distant_terrain/terrain_node.rs`) oculta cada trozo sólo si la celda está cargada **y** pasa `CELL_ALL_3D_FADING_IN`. Si un objeto tarda, o si nadie vuelve a llamar a `update_block_visibility`, el trozo lejano queda dibujado. No se sabe si el mod que agrega personajes lo alarga (el defecto es anterior al mod).
+  - Falta: anotar por celda cuándo está cargada, cuándo pasa esa condición y cuándo se oculta el trozo; comparar con PC en el mismo lugar.
 
 ### Física: en qué se va el tiempo (26/12, revisión en la PC, sin medir nada nuevo)
 Perfil de la b253 en la pelea grande, hilo de física. Es **anterior** a los arreglos de la b258. Puntos del hilo; 39 son esperas y 61, trabajo:
