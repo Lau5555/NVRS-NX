@@ -362,6 +362,7 @@ impl DeviceInterface for Dispositivo {
             primitiva: desc.primitive,
             profundidad: desc.depth_stencil.clone(),
             multimuestreo: desc.multisample,
+            alfa: crate::alfa(),
             computo: None,
             previa: Default::default(),
             nativo: Default::default(),
@@ -1041,6 +1042,8 @@ pub(crate) struct PipelineDk {
     pub primitiva: wgpu::PrimitiveState,
     pub profundidad: Option<wgpu::DepthStencilState>,
     pub multimuestreo: wgpu::MultisampleState,
+    /// La prueba de alfa de la GPU ([`crate::con_alfa`]): comparación y referencia.
+    pub alfa: Option<(u32, f32)>,
     pub computo: Option<Etapa>,
     /// b222: qué puede hacer con él la pasada previa de profundidad.
     pub previa: crate::previa::Clase,
@@ -1111,6 +1114,7 @@ impl PipelineDk {
             primitiva: wgpu::PrimitiveState::default(),
             profundidad: None,
             multimuestreo: wgpu::MultisampleState::default(),
+            alfa: None,
             computo: None,
             previa: Default::default(),
             nativo: Default::default(),

@@ -178,6 +178,8 @@ fn render(p: &PipelineDk, disp: &crate::objetos::DisposicionPipelineDk, des: &De
         alpha_to_coverage: u32::from(p.multimuestreo.alpha_to_coverage_enabled),
         samples: p.multimuestreo.count,
         sample_mask: p.multimuestreo.mask as u32,
+        alpha_compare: p.alfa.map_or(dk::DkCompareOp_Always, |a| a.0),
+        alpha_ref: p.alfa.map_or(0.0, |a| a.1),
         attrib_count: 0,
         attribs: [ffi::Attrib::default(); 32],
         buffer_count: p.buffers.len().min(16) as u32,

@@ -118,6 +118,10 @@ Quieto al aire libre (perfil de la b253, 56 ms por cuadro) espera cerca del 2 %.
 - **Escrito (26/12), sin compilar para la consola ni medir:** `NVSW_CANALES_VISTA=1` (apagado) pone el orden de canales en la vista y saca `fixup` del sombreador. Apagado, el texto de los sombreadores no cambia.
 - **Prueba de alfa:** cada sombreador lleva la comparación y un `discard`, aun con la prueba apagada (~58 instrucciones escritas; otro 11 %). `NVSW_OPACOS=1` lo sacaba con 200 pipelines más (−1,3 ms). deko3d
   tiene la prueba por hardware (`alphaCompareOp`, `dkCmdBufSetAlphaRef`), sin variantes. Cuidado: los bordes de `alpha_bounds` (pasos de 1/4096) y las salidas en flotante.
+- **Escrito (26/12), sin compilar entero para la consola ni medir:** `NVSW_ALFA_GPU=1` (apagado). La GPU hace la prueba y el sombreador va sin comparación ni `discard`. Función y referencia son parte del pipeline:
+  una pipeline más por referencia distinta, con el mismo sombreador. Siguen en el sombreador: alfa a cobertura, igual y distinto, y las variantes de sol. La referencia va entre dos valores de 8 bits; una prueba de
+  PC la compara con `alpha_bounds` en todas las funciones y referencias. Los opacos entran a `NVSW_PREVIA_Z=2`; los recortes no (la previa dibuja sin fragmento). **A mirar al medirlo:** rejas, pelo y plantas iguales;
+  tirones y objetos que tardan en aparecer la primera vez (hay que rehacer los sombreadores, y las pipelines con recorte no se guardan en la lista de arranque); destinos en flotante.
 - **`NVSW_PREVIA_Z=2` sola no hace nada:** sólo adelanta sombreadores sin `discard`, y desde la b228 `NVSW_OPACOS` está apagada. Por eso dio 0 dibujos en la b229. Los −3,6 ms de la b222 eran con las dos: probar
   `NVSW_OPACOS=1` y `NVSW_PREVIA_Z=2` juntas.
 - Para repetir la cuenta: `~/fnv/herramientas/costo-sombreadores` (`var.py`, `tam.txt`) y `sdp-convert`.

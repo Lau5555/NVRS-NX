@@ -331,6 +331,18 @@ fn la_traduccion_no_cambio_sin_subir_la_version() {
     );
 }
 
+/// La prueba de alfa pedida vale sólo mientras se crea el pipeline.
+#[test]
+fn el_alfa_vale_solo_adentro() {
+    assert_eq!(crate::alfa(), None);
+    crate::con_alfa(crate::dk::DkCompareOp_Gequal, 0.5, || {
+        assert_eq!(crate::alfa(), Some((crate::dk::DkCompareOp_Gequal, 0.5)));
+        crate::con_alfa(crate::dk::DkCompareOp_Never, 0.0, || assert_eq!(crate::alfa(), Some((1, 0.0))));
+        assert_eq!(crate::alfa(), Some((7, 0.5)));
+    });
+    assert_eq!(crate::alfa(), None);
+}
+
 /// El orden de canales pedido vale sólo mientras se crea la vista, y vuelve al anterior.
 #[test]
 fn los_canales_valen_solo_adentro() {

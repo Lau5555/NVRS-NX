@@ -93,6 +93,25 @@ pub(crate) fn canales() -> [u32; 4] {
     ])
 }
 
+thread_local! {
+    static ALFA: std::cell::Cell<Option<(u32, f32)>> = const { std::cell::Cell::new(None) };
+}
+
+/// Corre `crear` con la prueba de alfa de la GPU puesta en los pipelines de dibujo que cree en este
+/// hilo: pasa el píxel cuyo alfa (el del primer destino) cumple `compara` (`DkCompareOp`) contra
+/// `referencia`. wgpu no tiene dónde pedirla. El sombreador no tiene que hacer la suya.
+pub fn con_alfa<R>(compara: u32, referencia: f32, crear: impl FnOnce() -> R) -> R {
+    debug_assert!((dk::DkCompareOp_Never..=dk::DkCompareOp_Always).contains(&compara));
+    let antes = ALFA.replace(Some((compara, referencia)));
+    let r = crear();
+    ALFA.set(antes);
+    r
+}
+
+pub(crate) fn alfa() -> Option<(u32, f32)> {
+    ALFA.get()
+}
+
 static INTERVALO: AtomicU32 = AtomicU32::new(1);
 
 /// Cada cuántos vblanks presenta la cadena (1 = 60 Hz, 2 = 30 Hz). Lo cambia el límite de FPS del juego.

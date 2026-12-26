@@ -471,6 +471,8 @@ struct PipeKey {
     count: bool,
     /// The pixel shader without the alpha test ([`wgsl::Link::opaque`]): the draw has it off.
     opaque: bool,
+    /// The alpha test the GPU does in the shader's place ([`gpu_alpha`]; `opaque` is set then).
+    alpha: Option<GpuAlpha>,
     /// The user clip planes' code ([`Device::clip_link`]).
     clip: wgsl::Clip,
     /// The sun shadows' variant of the pixel shader ([`wgsl::convert_with_sun`]; never listed).
@@ -6201,6 +6203,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             atoc,
             count: false,
             opaque: false,
+            alpha: None,
             clip: self.clip_link(samples),
             sun: false,
         };
@@ -6549,7 +6552,12 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         key.count = self.counting.is_some();
         key.sun = use_sun;
         // The sun's variant keeps the test (it is made apart, [`Device::sun_variant_ready`]).
-        key.opaque = !use_sun && !p.header.alpha_test && opaque_variants();
+        let tested = key.colours[0].is_some() && ps.sig.colours & 1 != 0;
+        (key.opaque, key.alpha) = if use_sun {
+            (false, None)
+        } else {
+            pixel_alpha(&p.header, atoc, tested, alpha_on_gpu())
+        };
         // A variant is made on a thread of its own the first time (its shaders take the driver a
         // while): until it is there, the draw takes the plain pipeline (no hitch, no shadow).
         if key.sun && !self.pipelines.contains_key(&key) {
@@ -6565,7 +6573,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             ) {
                 key.sun = false;
                 use_sun = false;
-                key.opaque = !p.header.alpha_test && opaque_variants();
+                (key.opaque, key.alpha) = pixel_alpha(&p.header, atoc, tested, alpha_on_gpu());
             }
         }
         // The dump tool (`NV_SUN_SHADOWS_DUMP`): every draw of that present that could take the
@@ -6603,7 +6611,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         {
             match self.pipeline_de_fondo(&key, p) {
                 fondo::Que::Esperar => {}
-                fondo::Que::Comun => key.opaque = false,
+                fondo::Que::Comun => (key.opaque, key.alpha) = (false, None),
                 fondo::Que::Saltear => {
                     self.take_packet_header(p);
                     return;
@@ -7260,7 +7268,9 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             filterable: e.filterable,
             atoc: e.atoc,
             count: e.count,
-            opaque: e.opaque && opaque_variants(),
+            opaque: e.opaque && (opaque_variants() || alpha_on_gpu()),
+            // Not listed: the entry makes the shader ahead, the dearest part.
+            alpha: None,
             sun: false,
             // How the planes are cut is this adapter's ([`Device::clip_link`]: with clip distances
             // every draw takes them, planes on or off); without them, planes on or off is the
@@ -8259,6 +8269,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             mask: !0,
             alpha_to_coverage_enabled: key.atoc,
         };
+        let alpha = key.alpha;
         move |vm, pm| PipelineJob {
             layout,
             group_layouts,
@@ -8269,6 +8280,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             depth_stencil,
             multisample,
             targets,
+            alpha,
         }
     }
 
@@ -14068,6 +14080,90 @@ fn opaque_variants() -> bool {
     *ON.get_or_init(|| std::env::var("NVSW_OPACOS").is_ok_and(|v| v.trim() == "1"))
 }
 
+/// Switch, `NVSW_ALFA_GPU=1` (off by default): the alpha test is the GPU's own (`dkCmdBufSetAlphaRef`)
+/// and the pixel shaders go without it, and so without `discard`. What the shader still tests: alpha
+/// to coverage, EQUAL and NOTEQUAL, and the sun's variants. A reference is part of the pipeline.
+fn alpha_on_gpu() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    cfg!(target_os = "horizon")
+        && *ON.get_or_init(|| std::env::var("NVSW_ALFA_GPU").is_ok_and(|v| v.trim() == "1"))
+}
+
+/// An alpha test for the GPU, its reference in steps of 1/4096.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum GpuAlpha {
+    Never,
+    Below(u16),
+    From(u16),
+}
+
+#[cfg_attr(not(target_os = "horizon"), allow(dead_code))]
+impl GpuAlpha {
+    /// The comparison as deko3d numbers it (`DkCompareOp`).
+    fn compare(self) -> u32 {
+        match self {
+            GpuAlpha::Never => 1,
+            GpuAlpha::Below(_) => 2,
+            GpuAlpha::From(_) => 7,
+        }
+    }
+
+    fn reference(self) -> f32 {
+        match self {
+            GpuAlpha::Never => 0.0,
+            GpuAlpha::Below(n) | GpuAlpha::From(n) => f32::from(n) / 4096.0,
+        }
+    }
+}
+
+/// The game's alpha test (`D3DCMP_*`, reference 0 to 255) as the GPU's: `Some(None)` when every pixel
+/// passes, `None` when it stays in the shader. The reference is the first step of [`alpha_bounds`] on
+/// the far side, halfway between two 8-bit values: `floor(a * 4096) > above` is `a >= (above + 1) /
+/// 4096`, and a GPU that rounded both to 8 bits first would answer the same.
+fn gpu_alpha(func: u32, aref: u32) -> Option<Option<GpuAlpha>> {
+    let (above, from) = alpha_bounds(aref & 0xFF);
+    let at_least = |b: f32| match b as i32 + 1 {
+        ..=0 => None,
+        4097.. => Some(GpuAlpha::Never),
+        n => Some(GpuAlpha::From(n as u16)),
+    };
+    let below = |b: f32| match b as i32 + 1 {
+        ..=0 => Some(GpuAlpha::Never),
+        4097.. => None,
+        n => Some(GpuAlpha::Below(n as u16)),
+    };
+    match func {
+        1 => Some(Some(GpuAlpha::Never)),
+        2 => Some(below(from)),
+        3 | 6 => None,
+        4 => Some(below(above)),
+        5 => Some(at_least(above)),
+        7 => Some(at_least(from)),
+        _ => Some(None),
+    }
+}
+
+/// [`PipeKey::opaque`] and [`PipeKey::alpha`] of a draw without the sun's variant. `tested`: the
+/// shader writes the first target and there is one, whose alpha the GPU tests; `gpu`:
+/// [`alpha_on_gpu`].
+fn pixel_alpha(
+    h: &store::HeaderInputs,
+    atoc: bool,
+    tested: bool,
+    gpu: bool,
+) -> (bool, Option<GpuAlpha>) {
+    if !h.alpha_test {
+        return (gpu || opaque_variants(), None);
+    }
+    if !gpu || atoc || !tested {
+        return (false, None);
+    }
+    match gpu_alpha(h.alpha_func, h.alpha_ref) {
+        Some(alpha) => (true, alpha),
+        None => (false, None),
+    }
+}
+
 /// The varyings a vertex shader writes for a pixel shader with fixed varying locations
 /// ([`Shader::fixed`]), in location order: every one it writes that has a fixed location (the
 /// same for every pixel shader that reads only those), and any the pixel shader reads that it
@@ -14212,6 +14308,7 @@ fn module_job(
                     depth_stencil: l.depth_stencil,
                     multisample: wgpu::MultisampleState::default(),
                     targets: l.targets,
+                    alpha: None,
                 };
                 let made = build_pipeline(&device, l.cache.as_ref(), &job).map(drop);
                 if made.is_err() {
@@ -14259,6 +14356,8 @@ struct PipelineJob {
     depth_stencil: Option<wgpu::DepthStencilState>,
     multisample: wgpu::MultisampleState,
     targets: Vec<Option<wgpu::ColorTargetState>>,
+    /// The GPU's alpha test ([`PipeKey::alpha`]).
+    alpha: Option<GpuAlpha>,
 }
 
 /// The game's start on a device in the game's window: from the device's creation until the game's
@@ -14696,7 +14795,19 @@ fn build_pipeline_here(
         cache,
     };
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let pipeline = device.create_render_pipeline(&desc);
+    #[cfg(target_os = "horizon")]
+    let pipeline = match job.alpha {
+        Some(a) => wgpu_deko3d::con_alfa(a.compare(), a.reference(), || {
+            device.create_render_pipeline(&desc)
+        }),
+        None => device.create_render_pipeline(&desc),
+    };
+    // Only the Switch's keys ask for it ([`alpha_on_gpu`]).
+    #[cfg(not(target_os = "horizon"))]
+    let pipeline = {
+        debug_assert!(job.alpha.is_none());
+        device.create_render_pipeline(&desc)
+    };
     match block_on(scope.pop()) {
         None => Ok(pipeline),
         Some(e) => Err(e.to_string()),
@@ -15544,6 +15655,72 @@ mod tests {
         assert_eq!(kept_sample_counts(F::Bgra8Unorm, r16_2x), [1, 2]);
         let all = |_: F, c: u32| [1, 2, 4, 8].contains(&c);
         assert_eq!(kept_sample_counts(F::Bgra8Unorm, all), [1, 2, 4, 8]);
+    }
+
+    /// The GPU's alpha test answers as the shader's for every comparison, reference and step of the
+    /// alpha, and as a GPU that rounds the alpha and the reference to 8 bits first.
+    #[test]
+    fn gpu_alpha_answers_as_the_shader() {
+        let gpu = |t: Option<GpuAlpha>, a: f32, round: bool| {
+            let q = |v: f32| if round { (v * 255.0).round() } else { v };
+            let Some(t) = t else { return true };
+            match t.compare() {
+                1 => false,
+                2 => q(a) < q(t.reference()),
+                7 => q(a) >= q(t.reference()),
+                c => panic!("comparison {c}"),
+            }
+        };
+        for func in 0..=9 {
+            for aref in 0..=255u32 {
+                let (above, from) = alpha_bounds(aref);
+                let Some(t) = gpu_alpha(func, aref) else {
+                    assert!(matches!(func, 3 | 6));
+                    continue;
+                };
+                let shader = |a: f32| {
+                    let x = (a.clamp(0.0, 1.0) * 4096.0).floor();
+                    match func {
+                        1 => false,
+                        2 => x <= from,
+                        4 => x <= above,
+                        5 => x > above,
+                        7 => x > from,
+                        _ => true,
+                    }
+                };
+                for k in -8..=2 * 4096 + 8 {
+                    let a = k as f32 / 8192.0;
+                    assert_eq!(gpu(t, a, false), shader(a), "func {func} ref {aref} alpha {a}");
+                }
+                for k in 0..=255 {
+                    let a = k as f32 / 255.0;
+                    assert_eq!(gpu(t, a, true), shader(a), "func {func} ref {aref} of 8 bits {k}");
+                }
+            }
+        }
+    }
+
+    /// What stays in the shader, and nothing changes with the variable off.
+    #[test]
+    fn pixel_alpha_leaves_the_unsafe_ones() {
+        let h = |on, func| store::HeaderInputs {
+            alpha_test: on,
+            alpha_func: func,
+            alpha_ref: 128,
+            ..Default::default()
+        };
+        let off = opaque_variants();
+        assert_eq!(pixel_alpha(&h(true, 5), false, true, false), (false, None));
+        assert_eq!(pixel_alpha(&h(false, 5), false, true, false), (off, None));
+        assert_eq!(pixel_alpha(&h(false, 5), false, true, true), (true, None));
+        assert!(matches!(
+            pixel_alpha(&h(true, 5), false, true, true),
+            (true, Some(GpuAlpha::From(_)))
+        ));
+        for (func, atoc, tested) in [(5, true, true), (5, false, false), (3, false, true)] {
+            assert_eq!(pixel_alpha(&h(true, func), atoc, tested, true), (false, None));
+        }
     }
 
     /// The alpha test's bounds give the alphas at which the real Direct3D 9 here changes its

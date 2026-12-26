@@ -99,6 +99,9 @@ pub struct PipelineDesc {
     pub alpha_to_coverage: u32,
     pub samples: u32,
     pub sample_mask: u32,
+    /// `DkCompareOp`; `Always` sin prueba de alfa.
+    pub alpha_compare: u32,
+    pub alpha_ref: f32,
     pub attrib_count: u32,
     pub attribs: [Attrib; 32],
     pub buffer_count: u32,

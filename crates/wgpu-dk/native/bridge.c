@@ -340,6 +340,8 @@ typedef struct {
     uint32_t color_count, blend_enable_mask, write_masks;
     DkpBlend blend[DK_MAX_RENDER_TARGETS];
     uint32_t alpha_to_coverage, samples, sample_mask;
+    uint32_t alpha_compare; // DkCompareOp; Always: no alpha test
+    float alpha_ref;
     uint32_t attrib_count;
     DkpAttrib attribs[DK_MAX_VERTEX_ATTRIBS];
     uint32_t buffer_count;
@@ -358,6 +360,7 @@ typedef struct {
     float bias_constant, bias_slope, bias_clamp;
     DkMultisampleState multisample;
     uint32_t sample_mask;
+    float alpha_ref; // read only with color.alphaCompareOp other than Always
     DkColorState color;
     DkColorWriteState writes;
     uint32_t color_count;
@@ -1128,6 +1131,8 @@ void *dkp_pipeline(void *ptr, const DkpPipelineDesc *desc) {
 
     dkColorStateDefaults(&p->color);
     p->color.blendEnableMask = desc->blend_enable_mask;
+    p->color.alphaCompareOp = desc->alpha_compare;
+    p->alpha_ref = desc->alpha_ref;
     p->writes.masks = desc->write_masks;
     p->color_count = desc->color_count;
     for (uint32_t i = 0; i < desc->color_count; ++i) {
@@ -1916,6 +1921,9 @@ void dkp_bind(void *command, void *pipeline_ptr) {
         dkCmdBufSetSampleMask(cmd->buffer, p->sample_mask);
     if (!SAME(color))
         dkCmdBufBindColorState(cmd->buffer, &p->color);
+    if (p->color.alphaCompareOp != DkCompareOp_Always &&
+        !(q && q->color.alphaCompareOp != DkCompareOp_Always && SAME(alpha_ref)))
+        dkCmdBufSetAlphaRef(cmd->buffer, p->alpha_ref);
     if (!SAME(writes))
         dkCmdBufBindColorWriteState(cmd->buffer, &p->writes);
     if (p->color_count &&

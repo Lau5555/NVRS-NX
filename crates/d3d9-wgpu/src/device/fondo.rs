@@ -80,6 +80,7 @@ impl Device {
         if key.opaque {
             let comun = PipeKey {
                 opaque: false,
+                alpha: None,
                 ..key.clone()
             };
             if matches!(self.pipelines.get(&comun), Some((Some(_), _))) {

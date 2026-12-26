@@ -61,6 +61,8 @@ pub(crate) fn clase(p: &PipelineDk) -> Clase {
         && destino.write_mask.contains(canales)
         && p.disposicion.as_ref().is_none_or(|d| d.inmediatos == 0)
         && !f.modulo.wgsl.contains("discard")
+        // Con la prueba de alfa de la GPU recorta igual que con `discard`, y el fragmento vacío no.
+        && p.alfa.is_none()
         && !f.modulo.wgsl.contains("frag_depth");
     if va { Clase::Va } else { Clase::Nada }
 }
