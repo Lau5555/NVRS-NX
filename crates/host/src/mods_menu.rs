@@ -8,7 +8,8 @@
 use crate::fixes::Fix;
 use engine::prelude::*;
 use engine::units::fallout_interface::startmenu::{
-    start_menu_choose_settings, start_menu_create_menu_elements, start_menu_do_click, StartMenu,
+    start_menu_choose_settings, start_menu_create_menu_elements, start_menu_do_click,
+    start_menu_do_idle, StartMenu,
 };
 
 /// The row in [`crate::fixes::FIXES`]. `install` also registers [`menu_mods::ABRIR`], the new
@@ -16,7 +17,7 @@ use engine::units::fallout_interface::startmenu::{
 pub const FIX: Fix = Fix {
     name: "Mods in the main menu",
     env: "NV_MODS_MENU",
-    addresses: &[0x007c_c6e0, 0x007c_e9b0, 0x007d_0700],
+    addresses: &[0x007c_c6e0, 0x007c_e9b0, 0x007c_f9a0, 0x007d_0700],
     summary: "the main menu gets a Mods page, below Settings, where the mods and plugins are \
               turned on and off and put in order, from the next start on",
     install,
@@ -26,6 +27,8 @@ fn install(e: &mut Engine) {
     let (at, f) = engine::entry!(0x007c_c6e0, create_menu_elements());
     e.register(at, f);
     let (at, f) = engine::entry!(0x007c_e9b0, do_click(Ptr<StartMenu>, i32, Ptr));
+    e.register(at, f);
+    let (at, f) = engine::entry!(0x007c_f9a0, do_idle(Ptr<StartMenu>));
     e.register(at, f);
     let (at, f) = engine::entry!(0x007d_0700, choose_settings());
     e.register(at, f);
@@ -44,6 +47,11 @@ fn do_click(e: &mut Engine, this: Ptr<StartMenu>, code: i32, tile: Ptr) {
     if !menu_mods::clic(e, this.addr(), code, tile.addr()) {
         start_menu_do_click(e, this, code, tile);
     }
+}
+
+fn do_idle(e: &mut Engine, this: Ptr<StartMenu>) {
+    start_menu_do_idle(e, this);
+    menu_mods::cuadro(e);
 }
 
 fn choose_settings(e: &mut Engine) {

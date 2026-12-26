@@ -4,15 +4,17 @@
 //! principal, la lista de opciones de Settings, sus filas (`lb_item_template`, con su letra) y
 //! sus botones. Los sonidos los pone el juego al manejar el mando.
 //!
-//! Tres funciones del menú se envuelven (lo hace el crate `host`): [`agregar_opcion`] va después
-//! de `CreateMenuElements`, [`clic`] antes de `DoClick` y [`volver`] antes de `ChooseSettings`,
-//! que es también adonde «Back» lleva desde una página de opciones.
+//! Cuatro funciones del menú se envuelven (lo hace el crate `host`): [`agregar_opcion`] va después
+//! de `CreateMenuElements`, [`clic`] antes de `DoClick`, [`cuadro`] después de `DoIdle` y
+//! [`volver`] antes de `ChooseSettings`, que es también adonde «Back» lleva desde una página de
+//! opciones.
 //!
-//! Los cambios se guardan al salir de la página y valen desde el próximo arranque.
+//! Cada cambio se guarda en el momento, con un aviso corto, y vale desde el próximo arranque.
 
 use engine_core::{args, Engine};
 use mods_carpeta::Lista;
 use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 /// La función de la opción «Mods». No es del juego: queda fuera de su imagen.
 pub const ABRIR: u32 = 0x7ff0_0d50;
@@ -53,6 +55,8 @@ const FADE_ALPHA: u32 = 0x8000_0000;
 const PLANTILLA_FILA: u32 = 0x0107_6e94;
 /// «ListItemText»: el texto de la fila.
 const TEXTO_FILA: u32 = 0x0107_5760;
+/// El texto de `main_version`, que el juego sólo muestra con la ayuda.
+const TEXTO_VERSION: u32 = 0x0107_6e68;
 
 const AJUSTE_DEVICE: u32 = 0x011d_2070;
 const AJUSTE_DEFAULTS: u32 = 0x011d_42f4;
@@ -65,6 +69,8 @@ const BOTON_SUBIR: u32 = 0x38; // «Defaults», X
 const BOTON_VOLVER: u32 = 0x3c;
 const BOTON_BAJAR: u32 = 0x64; // «Device», Y
 const BOTON_ALTERNAR: u32 = 0x7c; // «Redeem code», sin uso en el juego
+/// «main_version»: abajo a la izquierda. Lo usa el aviso mientras la página está abierta.
+const VERSION: u32 = 0x50;
 const TILES: u32 = 0x28;
 /// El menú está ocupado y `DoClick` no atiende.
 const OCUPADO: u32 = 0x400;
@@ -74,6 +80,7 @@ const SIN_CERRAR: u32 = 0x10_0000;
 const VISIBLE: u32 = 0xfa3;
 const ALPHA: u32 = 0xfa9;
 const TARGET: u32 = 0xfaf;
+const FONT: u32 = 0xfb9;
 const STRING: u32 = 0xfc4;
 const USER_0: u32 = 0x1004;
 const USER_1: u32 = 0x1005;
@@ -99,6 +106,18 @@ const LARGO: usize = 38;
 const AVISO: &str = "Changes to your mods will take effect the next time you start the game.";
 const AVISO_ERROR: &str = "Your changes to the mods could not be saved.";
 
+/// El aviso corto que sale con cada cambio y el ícono que lo acompaña en la fila.
+const GUARDADO: &str = "Mods saved";
+const NO_GUARDADO: &str = "Mods could not be saved";
+const ICONO_BIEN: &str = r"Interface\Icons\Message Icons\glow_message_vaultboy_very_happy.dds";
+const ICONO_MAL: &str = r"Interface\Icons\Message Icons\glow_message_vaultboy_sad.dds";
+const DURACION: Duration = Duration::from_millis(2500);
+/// La letra de la lista y la que `main_version` trae.
+const LETRA_LISTA: i32 = 7;
+const LETRA_VERSION: i32 = 3;
+/// `user0` de la fila: 0 nada, 2 el ícono de `user1`.
+const CON_ICONO: i32 = 2;
+
 static ESTADO: Mutex<Estado> = Mutex::new(Estado::nuevo());
 
 /// La página abierta. `opciones` y `textos` son memoria del juego que se vuelve a usar.
@@ -114,6 +133,8 @@ struct Pagina {
     antes: Vec<(String, bool)>,
     /// Si lo último que cambió quedó escrito.
     guardado: bool,
+    /// El aviso que se ve: hasta cuándo y en qué fila está el ícono.
+    aviso: Option<(Instant, u32)>,
     filas: Vec<u32>,
     /// El `user0` que tenían los botones de subir y bajar.
     previos: [f32; 2],
@@ -152,6 +173,11 @@ pub fn abrir(e: &mut Engine) {
 /// Antes de `DoClick`: `true` si el clic era de la página y ya se atendió.
 pub fn clic(e: &mut Engine, menu: u32, codigo: i32, tile: u32) -> bool {
     con_estado(|s| s.clic(e, menu, codigo, tile))
+}
+
+/// Después de `DoIdle`, en cada cuadro del menú: saca el aviso cuando pasó su tiempo.
+pub fn cuadro(e: &mut Engine) {
+    con_estado(|s| s.cuadro(e, Instant::now()));
 }
 
 /// Antes de `ChooseSettings`: `true` si se salía de la página, ya cerrada.
@@ -219,12 +245,12 @@ impl Estado {
                 break;
             }
             set_int(e, fila, USER_0, 0);
-            set_int(e, fila, USER_1, brillo(entrada.activo));
-            // El gris: el texto no pasa del `user1` de su fila. `_enabled` no sirve, porque una
+            set_int(e, fila, USER_2, brillo(entrada.activo));
+            // El gris: el texto no pasa del `user2` de su fila. `_enabled` no sirve, porque una
             // fila deshabilitada no se puede resaltar.
             let hijo = e.call(TILE_HIJO, &args![fila, TEXTO_FILA]).u32();
             if hijo != 0 {
-                limitar(e, hijo, ALPHA, MINIMO, (fila, USER_1));
+                limitar(e, hijo, ALPHA, MINIMO, (fila, USER_2));
             }
             filas.push(fila);
         }
@@ -235,7 +261,7 @@ impl Estado {
             }
         }
         let antes = foto(&lista);
-        self.abierta = Some(Pagina { menu, lista, antes, guardado: true, filas, previos });
+        self.abierta = Some(Pagina { menu, lista, antes, guardado: true, aviso: None, filas, previos });
     }
 
     fn poner_botones(&mut self, e: &mut Engine, menu: u32) -> [f32; 2] {
@@ -314,6 +340,7 @@ impl Estado {
                 if pagina.lista.alternar(i) {
                     pagina.pintar(e, i);
                     pagina.guardar();
+                    self.avisar(e, i);
                 }
             }
             return true;
@@ -329,9 +356,41 @@ impl Estado {
                     resaltar(e, menu, nueva);
                 }
                 pagina.guardar();
+                self.avisar(e, j);
             }
         }
         true
+    }
+
+    /// Muestra que lo último quedó guardado (o que no), con el ícono en la fila `i`.
+    fn avisar(&mut self, e: &mut Engine, i: usize) {
+        let Some(mut pagina) = self.abierta.take() else { return };
+        pagina.sacar_aviso(e);
+        let (texto, icono) =
+            if pagina.guardado { (GUARDADO, ICONO_BIEN) } else { (NO_GUARDADO, ICONO_MAL) };
+        let (texto, icono) = (self.texto(e, texto), self.texto(e, icono));
+        let version = e.mem.u32(pagina.menu + VERSION);
+        if version != 0 && texto != 0 {
+            set_int(e, version, FONT, LETRA_LISTA);
+            set_string(e, version, texto);
+            set_int(e, version, VISIBLE, 1);
+        }
+        let fila = pagina.filas.get(i).copied().unwrap_or(0);
+        if fila != 0 && icono != 0 {
+            e.call(TILE_SET_STRING, &args![fila, USER_1, icono, 1u32]);
+            set_int(e, fila, USER_0, CON_ICONO);
+        }
+        pagina.aviso = Some((Instant::now() + DURACION, fila));
+        self.abierta = Some(pagina);
+    }
+
+    fn cuadro(&mut self, e: &mut Engine, ahora: Instant) {
+        let Some(pagina) = &mut self.abierta else { return };
+        if pagina.aviso.is_some_and(|(hasta, _)| ahora >= hasta)
+            && e.global::<u32>(START_MENU) == pagina.menu
+        {
+            pagina.sacar_aviso(e);
+        }
     }
 
     fn volver(&mut self, e: &mut Engine) -> bool {
@@ -356,7 +415,8 @@ impl Estado {
 
     /// Guarda si algo cambió y deja los botones como estaban. Devuelve el aviso que corresponde.
     fn cerrar(&mut self, e: &mut Engine) -> Option<&'static str> {
-        let pagina = self.abierta.take()?;
+        let mut pagina = self.abierta.take()?;
+        pagina.sacar_aviso(e);
         let botones = [(BOTON_SUBIR, AJUSTE_DEFAULTS), (BOTON_BAJAR, AJUSTE_DEVICE)];
         for ((boton, ajuste), previo) in botones.into_iter().zip(pagina.previos) {
             let tile = e.mem.u32(pagina.menu + boton);
@@ -411,11 +471,25 @@ impl Pagina {
         self.guardado = hecho.is_ok();
     }
 
+    /// Deja la fila y `main_version` como estaban.
+    fn sacar_aviso(&mut self, e: &mut Engine) {
+        let Some((_, fila)) = self.aviso.take() else { return };
+        if fila != 0 {
+            set_int(e, fila, USER_0, 0);
+        }
+        let version = e.mem.u32(self.menu + VERSION);
+        if version != 0 {
+            set_int(e, version, VISIBLE, 0);
+            set_int(e, version, FONT, LETRA_VERSION);
+            set_string(e, version, TEXTO_VERSION);
+        }
+    }
+
     /// Pone en la fila `i` el nombre y el color de la entrada `i`.
     fn pintar(&self, e: &mut Engine, i: usize) {
         if let (Some(entrada), Some(&fila)) = (self.lista.entradas.get(i), self.filas.get(i)) {
             con_texto(e, &visible(&entrada.nombre), |e, texto| set_string(e, fila, texto));
-            set_int(e, fila, USER_1, brillo(entrada.activo));
+            set_int(e, fila, USER_2, brillo(entrada.activo));
         }
     }
 }

@@ -66,9 +66,10 @@ fn mundo(nombre: &str) -> Prueba {
     let mut e = Engine::new_untyped_for_test();
     let m: M = Rc::default();
     m.borrow_mut().siguiente = 0x100;
-    for a in [START_MENU, OPCIONES, FADE_VALOR] {
+    for a in [START_MENU, OPCIONES, FADE_VALOR, TEXTO_VERSION] {
         e.map(a & !0xfff, 0x1000);
     }
+    e.mem.set_cstr(TEXTO_VERSION, b"1.4");
     e.put_vtable(TABLA, &[RESALTAR, 0, 0, 0, DESPLAZAR]);
     let menu = e.mem.alloc(0x400);
     e.mem.set_u32(START_MENU, menu);
@@ -76,6 +77,7 @@ fn mundo(nombre: &str) -> Prueba {
     for (i, b) in [BOTON_SUBIR, BOTON_VOLVER, BOTON_BAJAR, BOTON_ALTERNAR].into_iter().enumerate() {
         e.mem.set_u32(menu + b, 0x10 + i as u32);
     }
+    e.mem.set_u32(menu + VERSION, 0x20);
     e.register_double(OPERATOR_NEW, |e, a| {
         let n = a[0];
         RetVal::into_ret(e.mem.alloc(n))
@@ -232,8 +234,8 @@ fn abre_con_los_nombres_el_gris_y_los_botones() {
     let mut p = mundo("abrir");
     p.abrir();
     assert_eq!(p.fila("FalloutNV"), 0);
-    assert_eq!(p.numero(p.tile("FalloutNV"), USER_1), ACTIVO);
-    assert_eq!(p.numero(p.tile("Aaa"), USER_1), APAGADO, "un mod nuevo empieza apagado");
+    assert_eq!(p.numero(p.tile("FalloutNV"), USER_2), ACTIVO);
+    assert_eq!(p.numero(p.tile("Aaa"), USER_2), APAGADO, "un mod nuevo empieza apagado");
     assert_eq!(p.m.borrow().resaltada, p.tile("FalloutNV"));
     let minimos = p.m.borrow().acciones.iter().filter(|a| a.0 == MINIMO).count();
     assert_eq!(minimos, 4);
@@ -252,16 +254,16 @@ fn a_alterna_la_resaltada_y_falloutnv_no_se_apaga() {
     p.resaltar("Bbb");
     // Con el mando cuenta la resaltada aunque el juego mande otra fila.
     assert!(p.clic(-1, base));
-    assert_eq!((p.numero(bbb, USER_1), p.numero(base, USER_1)), (ACTIVO, ACTIVO));
+    assert_eq!((p.numero(bbb, USER_2), p.numero(base, USER_2)), (ACTIVO, ACTIVO));
     assert!(p.clic(CLIC_ALTERNAR, 0x13));
-    assert_eq!(p.numero(bbb, USER_1), APAGADO);
+    assert_eq!(p.numero(bbb, USER_2), APAGADO);
     p.resaltar("FalloutNV");
     assert!(p.clic(-1, base));
-    assert_eq!(p.numero(base, USER_1), ACTIVO);
+    assert_eq!(p.numero(base, USER_2), ACTIVO);
     // Con el ratón, la que se toca.
     p.m.borrow_mut().raton = true;
     assert!(p.clic(-1, bbb));
-    assert_eq!(p.numero(bbb, USER_1), ACTIVO);
+    assert_eq!(p.numero(bbb, USER_2), ACTIVO);
 }
 
 #[test]
@@ -273,8 +275,8 @@ fn mover_lleva_el_nombre_el_color_y_el_resaltado() {
     let i = p.fila("Aaa");
     assert!(p.clic(CLIC_BAJAR, 0x12));
     assert_eq!((p.fila("Aaa"), p.fila("Bbb")), (i + 1, i));
-    assert_eq!(p.numero(p.tile("Aaa"), USER_1), ACTIVO);
-    assert_eq!(p.numero(p.tile("Bbb"), USER_1), APAGADO);
+    assert_eq!(p.numero(p.tile("Aaa"), USER_2), ACTIVO);
+    assert_eq!(p.numero(p.tile("Bbb"), USER_2), APAGADO);
     assert_eq!(p.m.borrow().resaltada, p.tile("Aaa"));
     assert_eq!(p.m.borrow().desplazada, p.tile("Aaa"));
     assert!(p.clic(CLIC_SUBIR, 0x10));
@@ -298,6 +300,52 @@ fn cada_cambio_queda_guardado_sin_salir_de_la_pagina() {
     p.clic(CLIC_BAJAR, 0x12);
     assert_eq!(estado(&p)[i + 1], ("Aaa".to_string(), true));
     assert!(p.s.abierta.is_some());
+}
+
+#[test]
+fn el_aviso_de_guardado_sale_y_se_va_solo() {
+    let mut p = mundo("aviso");
+    p.abrir();
+    let ve = |p: &Prueba| (p.numero(0x20, VISIBLE), p.numero(0x20, FONT));
+    p.resaltar("FalloutNV");
+    p.clic(CLIC_ALTERNAR, 0);
+    assert_eq!(ve(&p), (0, 0), "nada cambió: sin aviso");
+    p.resaltar("Aaa");
+    p.clic(CLIC_ALTERNAR, 0);
+    let vieja = p.tile("Aaa");
+    assert_eq!((ve(&p), p.texto(0x20)), ((1, LETRA_LISTA), GUARDADO.as_bytes().to_vec()));
+    assert_eq!(p.numero(vieja, USER_0), CON_ICONO);
+    assert_eq!(p.m.borrow().textos[&(vieja, USER_1)], ICONO_BIEN.as_bytes());
+    // El ícono sigue al mod, y el tiempo empieza de nuevo.
+    p.clic(CLIC_BAJAR, 0x12);
+    let nueva = p.tile("Aaa");
+    assert_eq!((p.numero(vieja, USER_0), p.numero(nueva, USER_0)), (0, CON_ICONO));
+    let ahora = Instant::now();
+    p.s.cuadro(&mut p.e, ahora);
+    assert_eq!(ve(&p).0, 1);
+    p.s.cuadro(&mut p.e, ahora + DURACION);
+    assert_eq!((ve(&p), p.texto(0x20)), ((0, LETRA_VERSION), b"1.4".to_vec()));
+    assert_eq!((p.numero(nueva, USER_0), p.numero(nueva, USER_2)), (0, ACTIVO));
+    // Volver antes de tiempo también lo saca.
+    p.clic(CLIC_ALTERNAR, 0);
+    p.s.volver(&mut p.e);
+    assert_eq!((ve(&p).0, p.numero(nueva, USER_0)), (0, 0));
+}
+
+#[test]
+fn si_no_se_puede_guardar_el_aviso_lo_dice() {
+    let mut p = mundo("aviso-mal");
+    p.abrir();
+    std::fs::remove_dir_all(&p.dir).unwrap();
+    std::fs::write(&p.dir, b"").unwrap();
+    p.resaltar("Aaa");
+    p.clic(CLIC_ALTERNAR, 0);
+    assert_eq!(p.texto(0x20), NO_GUARDADO.as_bytes());
+    let aaa = p.tile("Aaa");
+    assert_eq!(p.m.borrow().textos[&(aaa, USER_1)], ICONO_MAL.as_bytes());
+    p.s.volver(&mut p.e);
+    assert_eq!(p.m.borrow().mensajes, [AVISO_ERROR.as_bytes()]);
+    std::fs::remove_file(&p.dir).unwrap();
 }
 
 #[test]
