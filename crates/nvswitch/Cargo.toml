@@ -19,6 +19,10 @@ host = { path = "../host" }
 engine-core = { path = "../engine-core" }
 # Bloque 78: las prioridades por nombre de hilo (`NVSW_PRIORIDADES`) que el latido lleva a `log.txt`.
 qos = { path = "../qos" }
+# La carpeta `mods`, al lado de `Data`: se prepara antes de que el juego abra su primer archivo.
+mods-carpeta = { path = "../mods-carpeta" }
+# `plugins_txt`: dónde está la lista de plugins del juego.
+engine-platform = { path = "../engine-platform" }
 
 [[bin]]
 name = "nvswitch"

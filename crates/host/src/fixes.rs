@@ -35,6 +35,7 @@ pub static FIXES: &[Fix] = &[
     crate::uncap::SLOW_MOTION_FIX,
     crate::uncap::MENU_FIX,
     crate::pause_backdrop_covers::FIX,
+    crate::mods_menu::FIX,
     crate::uncap::GRAB_FIX,
     crate::phys_blend::FIX,
     crate::mod_fit_worn::FIX,

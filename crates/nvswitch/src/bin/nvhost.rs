@@ -15,7 +15,7 @@
 //! hace falta para ver si arranca y dibuja. Los logs van a `sdmc:/switch/nv-rs-switch/log.txt`,
 //! porque un NRO lanzado desde el hbmenu no tiene stdout.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// El heap del proceso, contado: los bytes vivos y su pico. Las corridas 49 y 50 murieron
 /// cargando un exterior con una asignación de 512 KiB y otra de 200 KiB que el heap no dio, y el
@@ -1791,6 +1791,27 @@ fn data_folder() -> PathBuf {
     }
 }
 
+/// La carpeta `mods`, al lado de `Data`: la crea vacía si falta y prepara los mods activos antes de
+/// que el juego abra su primer archivo. `NVSW_MODS=0` en `entorno.txt` arranca sin nada de esto.
+fn preparar_mods(data: &Path) {
+    if std::env::var("NVSW_MODS").is_ok_and(|v| v.trim() == "0") {
+        log("[mods] apagado (NVSW_MODS=0)");
+        return;
+    }
+    let own = match host::own_folder() {
+        Ok(own) => own,
+        Err(e) => return log(&format!("[mods] sin la carpeta propia, no se usan: {e}")),
+    };
+    let carpeta = mods_carpeta::carpeta_mods(data);
+    if let Err(e) = std::fs::create_dir_all(&carpeta) {
+        log(&format!("[mods] no se pudo crear {}: {e}", carpeta.display()));
+    }
+    let plugins = engine_platform::machine_table::plugins_txt(&own, "game");
+    for linea in mods_carpeta::instalar(data, &plugins) {
+        log(&format!("[mods] {linea}"));
+    }
+}
+
 /// Bloque 111: el modo rápido de CPU de libnx mientras el juego carga (como `boost.rs` de
 /// horizon-nx, que midió 174 s → 88 s). `appletSetCpuBoostMode(FastLoad)` sube la CPU de 1020 a
 /// 1785 MHz y baja la GPU al mínimo, así que sólo se usa en el arranque, el menú principal y las
@@ -2024,6 +2045,8 @@ fn main() {
         // compararse con el 96 (escena fija 5,8 FPS / 172 ms). `NV_NATIVE_DRAW=0` en el entorno lo
         // vuelve a apagar.
         log("[nvhost] bloque 100: base nueva nv-rs main@a3ec639; bloque 101: dibujo nativo encendido (valor por defecto de main)");
+        // La página «Mods» del menú principal: va encendida; `NV_MODS_MENU=0` en `entorno.txt` la apaga.
+        std::env::set_var("NV_MODS_MENU", "1");
         // Bloque 113: `entorno.txt` de la SD, líneas `CLAVE=valor` (`#` comenta), puestas en el
         // entorno después de las de arriba (pueden pisarlas): para probar las opciones de nv-rs
         // (`NV_PAR_TASKS`, `NV_PAR_BONES`…) sin compilar otra vez.
@@ -2108,6 +2131,7 @@ fn main() {
 
     let data = data_folder();
     log(&format!("[nvhost] Data: {}", data.display()));
+    preparar_mods(&data);
     // Bloque 80: los íconos de los botones con las letras de la Switch (A↔B, X↔Y), antes de que el
     // juego cree la primera textura.
     match host::cambiar_iconos_del_mando(&data, log) {

@@ -196,6 +196,11 @@ fn escribir(ruta: &Path, texto: &[u8]) -> Result<(), String> {
 }
 
 impl Lista {
+    /// La lista de esta corrida, leída otra vez del disco.
+    pub fn actual() -> Option<Lista> {
+        RUTAS.get().map(|(data, plugins_txt)| Lista::leer(data, plugins_txt))
+    }
+
     /// Lo que hay ahora: el orden y los activos de `orden.txt`; lo que no figura ahí va al final,
     /// un plugin de `Data` como lo tiene el juego (`plugins_txt`, o su `.nam`) y un mod, apagado.
     pub fn leer(data: &Path, plugins_txt: &Path) -> Lista {
@@ -597,14 +602,22 @@ fn escribir_plugins(ruta: &Path, activos: &[(String, PathBuf)]) -> Result<(), St
 }
 
 static CAPA: OnceLock<Capa> = OnceLock::new();
+/// `Data` y el `plugins.txt` de esta corrida, para los menús.
+static RUTAS: OnceLock<(PathBuf, PathBuf)> = OnceLock::new();
 
 /// Prepara la capa de esta corrida; va antes de que el juego abra su primer archivo.
 pub fn instalar(data: &Path, plugins_txt: &Path) -> Vec<String> {
+    let _ = RUTAS.set((data.to_path_buf(), plugins_txt.to_path_buf()));
     let (capa, dicho) = Capa::preparar(data, plugins_txt);
     if let Some(capa) = capa {
         let _ = CAPA.set(capa);
     }
     dicho
+}
+
+/// Si esta corrida pasó por [`instalar`]: sin eso no hay menús de mods.
+pub fn instalada() -> bool {
+    RUTAS.get().is_some()
 }
 
 /// La capa de esta corrida, si hay.

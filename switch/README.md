@@ -92,3 +92,17 @@ Then `nacptool` + `elf2nro` to make the NRO. With ~7 GB of RAM use `-j 1`; the f
 4. Launch it **as an application** (a forwarder, or hold R on a game), not from the album.
 
 License: as nv-rs. The port's own code follows the same terms.
+
+## Mods (built, not yet tested on the console)
+
+Put each mod in its own folder next to `Data`: `mods/<Name>/` holds what would go inside `Data`
+(`textures`, `meshes`, `.esp`, `.bsa`…). Nothing is copied into `Data`. The main menu's **Mods** page,
+below Settings, lists them with the plugins of `Data`. The buttons go by position, as in the rest of the
+game: B (bottom, select) turns the highlighted one on or off (grey is off), Y (left) and X (top) move it
+up and down, A (right) goes back. Lower in the list wins. The choice is saved in
+`mods/orden.txt` and takes effect the next time the game starts.
+
+- A new mod starts off. `FalloutNV.esm` always stays on and first.
+- Mods that need a `.dll` (NVSE plugins) do not work.
+- Turning off a mod a save was made with can break that save: keep a copy.
+- In `entorno.txt`, `NVSW_MODS=0` starts without any of this and `NV_MODS_MENU=0` hides only the page.

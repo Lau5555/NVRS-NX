@@ -436,6 +436,7 @@ version = "0.1.0"
 dependencies = [
  "d3d9-stream",
  "esm",
+ "mods-carpeta",
  "naga",
  "objc2-quartz-core 0.3.2",
  "qos",
@@ -1128,6 +1129,7 @@ dependencies = [
  "game-profile",
  "jip",
  "johnnyguitar",
+ "menu-mods",
  "nvse",
  "play-patch",
  "qos",
@@ -1331,6 +1333,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6b0ca1155a9ecc25aa12e8313a119f32edf0255fea2f44839c4ac0a12b2ac157"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "menu-mods"
+version = "0.1.0"
+dependencies = [
+ "engine-core",
+ "mods-carpeta",
 ]
 
 [[package]]
@@ -1544,7 +1554,9 @@ dependencies = [
  "d3d9-stream",
  "d3d9-wgpu",
  "engine-core",
+ "engine-platform",
  "host",
+ "mods-carpeta",
  "qos",
  "raw-window-handle",
 ]

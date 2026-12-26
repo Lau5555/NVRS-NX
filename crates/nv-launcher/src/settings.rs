@@ -196,6 +196,7 @@ const PLAIN: &[(&str, &str, &str)] = &[
     ("bHighFrameRateSlowMotion", "Slow motion at high frame rates", "Slow motion, as in V.A.T.S., comes on and goes off in the same time at any frame rate."),
     ("bMenuCap", "Menus use their own limit", "Menus run at most at Frame rate limit in menus; loading screens are not limited."),
     ("bPauseBackdropCovers", "Full-screen pause backdrop", "The pause menu's dark backdrop covers the whole screen on screens wider than 16:9, instead of stopping short of both edges."),
+    ("bModsMenu", "Mods in the main menu", "On the Switch, the main menu has a Mods page that turns mods and plugins on and off and puts them in order. It does nothing elsewhere."),
     ("bQuitAudioStop", "Quitting with threaded audio", "Quitting no longer hangs when the game's sound runs on its own thread, as Tale of Two Wastelands sets it up."),
     ("bGrabPush", "Dragging at high frame rates", "Something you hold and drag is pulled as it is at 60 frames a second, whatever the frame rate."),
     ("bPhysicsBlend", "Smooth moving objects", "Dropped and thrown items, falling bodies and debris move smoothly instead of freezing on some frames."),

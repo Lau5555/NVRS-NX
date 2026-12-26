@@ -1,0 +1,14 @@
+[package]
+name = "menu-mods"
+version = "0.1.0"
+description = "La página «Mods» del menú principal: la lista de `mods-carpeta` dibujada con las listas, los botones y la letra del propio juego"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+engine-core = { path = "../engine-core" }
+mods-carpeta = { path = "../mods-carpeta" }
+
+[dev-dependencies]
+engine-core = { path = "../engine-core", features = ["test-support"] }

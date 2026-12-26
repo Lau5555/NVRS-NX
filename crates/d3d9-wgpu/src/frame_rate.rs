@@ -1533,10 +1533,6 @@ Matar enemigos cercanos | killall
         root().join("settings.ini")
     }
 
-    fn profile_dir() -> PathBuf {
-        root().join("own/game/Documents/My Games/FalloutNV")
-    }
-
     /// Bloque 27: el panel escribe en las copias de la Switch que nvhost pone como `Fallout.ini` y
     /// `FalloutPrefs.ini` del juego en cada arranque (bloques 104 y 148). Hasta el 26 escribía en
     /// los del juego, y el arranque siguiente los pisaba: nada de lo guardado llegaba.
@@ -1548,33 +1544,11 @@ Matar enemigos cercanos | killall
         root().join("FalloutPrefs-switch.ini")
     }
 
-    /// El directorio de plugins del juego: de aquí salen los `.esm` y los `.esp`.
-    fn data_dir() -> PathBuf {
-        root().join("own/game/Data")
-    }
-
-    /// Lo que el juego lee para saber qué plugins carga y en qué orden.
-    fn plugins_path() -> PathBuf {
-        profile_dir().join("Plugins.txt")
-    }
-
-    /// El orden de carga, si el jugador ya lo tenía (el juego lo reescribe él; se mantiene al día
-    /// mientras exista).
-    fn loadorder_path() -> PathBuf {
-        profile_dir().join("loadorder.txt")
-    }
-
-    /// Un plugin del directorio `Data`, en el orden en que `Plugins.txt` lo pone.
-    struct Mod {
-        name: String,
-        esm: bool,
-        active: bool,
-    }
-
-    /// La lista de plugins y en qué fila está el cursor (`top` es la primera que se ve: la lista no
-    /// cabe en el panel y se corre con el cursor).
+    /// Los mods y plugins ([`mods_carpeta::Lista`], la misma de la página «Mods» del menú principal)
+    /// y en qué fila está el cursor (`top` es la primera que se ve: la lista no cabe en el panel y
+    /// se corre con el cursor).
     struct Mods {
-        list: Vec<Mod>,
+        lista: mods_carpeta::Lista,
         cursor: usize,
         top: usize,
     }
@@ -1582,103 +1556,19 @@ Matar enemigos cercanos | killall
     static MODS: Mutex<Option<Mods>> = Mutex::new(None);
     /// Cuántos plugins caben a la vez en el panel.
     const MOD_ROWS: usize = 15;
-    /// El maestro sin el que el juego no arranca: no se puede apagar.
-    const MASTER: &str = "FalloutNV.esm";
 
-    /// Si `name` es un plugin, y si es un maestro (`.esm`) o no (`.esp`).
-    fn plugin(name: &str) -> Option<bool> {
-        let lower = name.to_ascii_lowercase();
-        if lower.ends_with(".esm") {
-            Some(true)
-        } else if lower.ends_with(".esp") {
-            Some(false)
-        } else {
-            None
-        }
+    /// La lista leída del disco; `None` si esta corrida no usa la carpeta `mods` (`NVSW_MODS=0`).
+    fn load_mods() -> Option<Mods> {
+        mods_carpeta::Lista::actual().map(|lista| Mods { lista, cursor: 0, top: 0 })
     }
 
-    /// Los plugins del directorio `Data`, con los activos que dice `Plugins.txt` y en su orden. No
-    /// crea nada: si `Data` no se puede leer la lista sale vacía y el panel lo dice.
-    fn load_mods() -> Mods {
-        let mut found: Vec<(String, bool)> = Vec::new();
-        if let Ok(entries) = std::fs::read_dir(data_dir()) {
-            for entry in entries.flatten() {
-                let name = entry.file_name().to_string_lossy().into_owned();
-                if let Some(esm) = plugin(&name) {
-                    found.push((name, esm));
-                }
-            }
-        }
-        found.sort_by_key(|(name, _)| name.to_ascii_lowercase());
-        // El orden de `Plugins.txt` manda (con `*` delante del activo); lo que no está ahí va
-        // después, los `.esm` antes que los `.esp`, que es como el juego los necesita.
-        let text = read(&plugins_path());
-        let mut active: Vec<String> = Vec::new();
-        let mut list: Vec<Mod> = Vec::new();
-        for line in text.lines() {
-            let line = line.trim();
-            if line.is_empty() {
-                continue;
-            }
-            let (on, name) = match line.strip_prefix('*') {
-                Some(rest) => (true, rest.trim()),
-                None => (false, line),
-            };
-            if on {
-                active.push(name.to_ascii_lowercase());
-            }
-            if let Some((found_name, esm)) = found.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)) {
-                list.push(Mod { name: found_name.clone(), esm: *esm, active: false });
-            }
-        }
-        for m in &mut list {
-            m.active = m.name.eq_ignore_ascii_case(MASTER)
-                || active.iter().any(|on| on == &m.name.to_ascii_lowercase());
-        }
-        for (name, esm) in found {
-            if !list.iter().any(|m| m.name.eq_ignore_ascii_case(&name)) {
-                list.push(Mod { name, esm, active: false });
-            }
-        }
-        // Los maestros primero: un `.esp` delante de un `.esm` no lo carga el juego. El orden se
-        // conserva dentro de cada grupo (la ordenacion es estable).
-        list.sort_by_key(|m| !m.esm);
-        Mods { list, cursor: 0, top: 0 }
-    }
-
-    /// Escribe el orden y los activos en `Plugins.txt` (`*` delante del activo) y, si existe, el
-    /// orden en `loadorder.txt` (sin `*`): es lo que el juego lee al arrancar.
-    fn save_mods(mods: &Mods) -> Result<(), String> {
-        let mut plugins = String::new();
-        let mut order = String::new();
-        for m in &mods.list {
-            if m.active {
-                plugins.push('*');
-            }
-            plugins.push_str(&m.name);
-            plugins.push_str("\r\n");
-            order.push_str(&m.name);
-            order.push_str("\r\n");
-        }
-        let mut first: Option<String> = None;
-        if let Err(e) = write(&plugins_path(), &plugins) {
-            first.get_or_insert(e);
-        }
-        let order_path = loadorder_path();
-        if order_path.exists() {
-            if let Err(e) = write(&order_path, &order) {
-                first.get_or_insert(e);
-            }
-        }
-        let said = match &first {
-            Some(e) => format!("no guardo los mods: {e}"),
-            None => "mods guardados: Plugins.txt (aplica al reiniciar)".to_string(),
+    /// Guarda el orden y los activos en `mods/orden.txt`.
+    fn save_mods(mods: &Mods) {
+        let said = match mods.lista.guardar() {
+            Ok(()) => "mods guardados (aplica al reiniciar)".to_string(),
+            Err(e) => format!("no guardo los mods: {e}"),
         };
         *SAID.lock().unwrap_or_else(|e| e.into_inner()) = Some(said);
-        match first {
-            Some(e) => Err(e),
-            None => Ok(()),
-        }
     }
 
     /// La pestaña que se ve (0 gráficos, 1 nv-rs, 2 mods, 3 depuración).
@@ -2216,6 +2106,8 @@ Matar enemigos cercanos | killall
             save_pending();
         }
         OPEN.store(now, Ordering::Relaxed);
+        // La página «Mods» del menú principal pudo cambiar la lista: se vuelve a leer.
+        *MODS.lock().unwrap_or_else(|e| e.into_inner()) = None;
         true
     }
 
@@ -2312,48 +2204,37 @@ Matar enemigos cercanos | killall
     }
 
     /// Un paso del mando en la pestaña de mods: Arriba/Abajo eligen, A activa o desactiva, ZL/ZR
-    /// suben y bajan la prioridad en el orden de carga. Cada cambio se guarda en `Plugins.txt` al
-    /// momento (y en `loadorder.txt` si existe): el juego los lee al arrancar.
+    /// suben y bajan la prioridad. Cada cambio se guarda al momento y vale desde el arranque que viene.
     fn pad_mods(pressed: &[bool; 11]) -> bool {
         let mut guard = MODS.lock().unwrap_or_else(|e| e.into_inner());
         if guard.is_none() {
-            *guard = Some(load_mods());
+            *guard = load_mods();
         }
         let Some(mods) = guard.as_mut() else {
             return false;
         };
-        if mods.list.is_empty() {
+        if mods.lista.entradas.is_empty() {
             return false;
         }
-        let last = mods.list.len() - 1;
+        let last = mods.lista.entradas.len() - 1;
         if pressed[0] {
             mods.cursor = if mods.cursor == 0 { last } else { mods.cursor - 1 };
         }
         if pressed[1] {
             mods.cursor = if mods.cursor == last { 0 } else { mods.cursor + 1 };
         }
-        // ZL/ZR: el plugin cambia de sitio en el orden de carga, sin cruzar la frontera de los
-        // maestros (el juego lee un `.esp` por delante de un `.esm` como si no estuviera).
         if pressed[8] || pressed[9] {
-            let at = mods.cursor;
-            let to = if pressed[8] {
-                at.checked_sub(1)
-            } else {
-                (at + 1 <= last).then_some(at + 1)
-            };
-            if let Some(to) = to.filter(|&to| mods.list[at].esm == mods.list[to].esm) {
-                mods.list.swap(at, to);
+            if let Some(to) = mods.lista.mover(mods.cursor, !pressed[8]) {
                 mods.cursor = to;
-                let _ = save_mods(mods);
+                save_mods(mods);
             }
         }
         if pressed[4] {
-            if mods.list[mods.cursor].name.eq_ignore_ascii_case(MASTER) {
+            if mods.lista.alternar(mods.cursor) {
+                save_mods(mods);
+            } else {
                 *SAID.lock().unwrap_or_else(|e| e.into_inner()) =
                     Some("FalloutNV.esm se queda activo: el juego no arranca sin el".into());
-            } else {
-                mods.list[mods.cursor].active = !mods.list[mods.cursor].active;
-                let _ = save_mods(mods);
             }
         }
         // El cursor se queda a la vista.
@@ -2445,39 +2326,37 @@ Matar enemigos cercanos | killall
     fn mods_text() -> String {
         let mut guard = MODS.lock().unwrap_or_else(|e| e.into_inner());
         if guard.is_none() {
-            *guard = Some(load_mods());
+            *guard = load_mods();
         }
         let Some(mods) = guard.as_ref() else {
-            return String::new();
+            return " Los mods estan apagados (NVSW_MODS=0)\n".into();
         };
         let mut out = String::new();
         out.push_str(" AJUSTES DE NV-RS - FALLOUT: NEW VEGAS - 3/4 Mods\n");
         out.push_str(TAB_LINE);
         out.push_str(" Arriba/Abajo elegir   A activar/desactivar   ZL/ZR prioridad   B cerrar\n");
-        let masters = mods.list.iter().filter(|m| m.esm).count();
-        let plugins = mods.list.len() - masters;
-        let active = mods.list.iter().filter(|m| m.active).count();
+        let entradas = &mods.lista.entradas;
+        let plugins = entradas.iter().filter(|m| m.clase == mods_carpeta::Clase::Plugin).count();
+        let active = entradas.iter().filter(|m| m.activo).count();
         out.push_str(&format!(
-            " MODS: {masters} .esm, {plugins} .esp, {active} activos\n"
+            " {} de la carpeta mods, {plugins} plugins de Data, {active} activos\n",
+            entradas.len() - plugins
         ));
-        if mods.list.is_empty() {
-            out.push_str(" No hay .esm ni .esp en own/game/Data\n");
-        }
-        let end = (mods.top + MOD_ROWS).min(mods.list.len());
+        let end = (mods.top + MOD_ROWS).min(entradas.len());
         for i in mods.top..end {
-            let m = &mods.list[i];
+            let m = &entradas[i];
             let cursor = if i == mods.cursor { '>' } else { ' ' };
-            let check = if m.active { 'X' } else { ' ' };
+            let check = if m.activo { 'X' } else { ' ' };
             // La fuente del overlay es ASCII y el panel es ancho: lo que no entra se corta.
-            let name: String = m.name.chars().take(44).collect();
+            let name: String = m.nombre.chars().take(44).collect();
             out.push_str(&format!("{cursor} [{check}] {name}\n"));
         }
-        if mods.list.len() > MOD_ROWS {
+        if entradas.len() > MOD_ROWS {
             out.push_str(&format!(
                 " {}-{} de {}\n",
                 mods.top + 1,
                 end,
-                mods.list.len()
+                entradas.len()
             ));
         }
         out.push_str(" Los cambios se aplican al reiniciar el juego\n");

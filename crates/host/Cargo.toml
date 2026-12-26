@@ -33,6 +33,8 @@ jip = { path = "../jip" }
 # (crates/johnnyguitar).
 johnnyguitar = { path = "../johnnyguitar" }
 uio = { path = "../uio" }
+# The Mods page of the main menu (`mods_menu`).
+menu-mods = { path = "../menu-mods" }
 # The load order the game's forms are read from (`player_move`).
 esm = { path = "../esm" }
 # zlib's inflate on the host for the game's compressed archives and records (`native_inflate`).

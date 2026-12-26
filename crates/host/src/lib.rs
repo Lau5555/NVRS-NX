@@ -55,6 +55,7 @@ pub mod launcher;
 pub mod lod_fixes;
 pub mod mod_files;
 pub mod mod_fit_worn;
+pub mod mods_menu;
 pub mod native_inflate;
 pub mod patch_data;
 pub mod pause_backdrop_covers;
