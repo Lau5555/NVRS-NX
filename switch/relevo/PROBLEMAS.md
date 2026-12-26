@@ -122,6 +122,17 @@ Quieto al aire libre (perfil de la b253, 56 ms por cuadro) espera cerca del 2 %.
   `NVSW_OPACOS=1` y `NVSW_PREVIA_Z=2` juntas.
 - Para repetir la cuenta: `~/fnv/herramientas/costo-sombreadores` (`var.py`, `tam.txt`) y `sdp-convert`.
 
+### Revisión del port de Skate 3 en Rust (26/12; sólo lectura)
+[JohnUzoka/skate-3-rust-engine-nx](https://github.com/JohnUzoka/skate-3-rust-engine-nx), rama `horizon-port`: Bevy + NVK en Switch. **GPL-3.0: sólo ideas, no copiar código.** Los números son de ellos, en su juego.
+
+- **Pasada previa de profundidad:** la mayor ganancia que documentan, ~24 ms por cuadro y la mitad de los píxeles del mundo. Incluye los dibujos con recorte de alfa: el recorte se hace en la previa y la principal
+  dibuja con profundidad igual. La nuestra (`NVSW_PREVIA_Z=2`) sólo toma sombreadores sin `discard`. Con la prueba de alfa por hardware, los opacos quedarían sin `discard` y sin las 200 pipelines de
+  `NVSW_OPACOS`. Medir primero `NVSW_OPACOS=1` + `NVSW_PREVIA_Z=2`; sirve donde manda la GPU, no en la pelea grande.
+- **Física, `4c8ac8b`:** leen las filas de contactos una vez por resolución y no en cada vuelta; 0,043 → 0,037 ms en PC, mismo resultado. Nuestro `solver.rs` relee y guarda en cada fila de cada vuelta. Las funciones de
+  `solver::` suman ~5,7 de los 61 puntos de trabajo del hilo (b253). Si el ahorro fuera parecido (~14 %), menos de 1 punto: poca ganancia. Cuidado con el orden de redondeo x87.
+- **Objetos tapados:** pirámide de profundidad en la GPU, con dos pasadas. Es la misma meta que la de NoXblivion, sin que las cosas aparezcan de golpe, pero supone dibujo dirigido por la GPU: cambio grande. Antes, contar cuántos hay.
+- No sirve acá: escala de imagen y FSR (baja la calidad), un solo hilo para la lógica, menús y vértices de Bevy.
+
 ### Pruebas anotadas para más adelante (pedido del usuario, 25/12)
 
 1. Cerrar y abrir el juego y cargar una partida guardada con `NV_SAVE_PICTURE_LATER=1`. Riesgo bajo.
