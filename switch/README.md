@@ -93,7 +93,9 @@ Then `nacptool` + `elf2nro` to make the NRO. With ~7 GB of RAM use `-j 1`; the f
 
 License: as nv-rs. The port's own code follows the same terms.
 
-## Mods (built, not yet tested on the console)
+## Mods
+
+Works since b261. Install steps, mods tried so far and how heavy they are (in Spanish): [MODS.md](MODS.md).
 
 Put each mod in its own folder next to `Data`: `mods/<Name>/` holds what would go inside `Data`
 (`textures`, `meshes`, `.esp`, `.bsa`…). Nothing is copied into `Data`. The main menu's **Mods** page,
@@ -103,6 +105,6 @@ up and down, A (right) goes back. Lower in the list wins. The choice is saved in
 `mods/orden.txt` and takes effect the next time the game starts.
 
 - A new mod starts off. `FalloutNV.esm` always stays on and first.
-- xNVSE, JIP LN NVSE and UI Organizer are built in: mods that need only those can work (not tested on the Switch yet); do not install their `.dll`s. Any other `.dll` (NVSE plugins) does not load.
+- xNVSE, JIP LN NVSE and UI Organizer are built in: mods that need only those can work (The Living Desert loads); do not install their `.dll`s. Any other `.dll` (NVSE plugins) does not load.
 - Turning off a mod a save was made with can break that save: keep a copy.
 - In `entorno.txt`, `NVSW_MODS=0` starts without any of this and `NV_MODS_MENU=0` hides only the page.
