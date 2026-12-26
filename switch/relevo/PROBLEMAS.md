@@ -170,6 +170,30 @@ Quieto al aire libre (perfil de la b253, 56 ms por cuadro) espera cerca del 2 %.
 - Cielo demasiado brillante: no pasa con el HDR encendido (usuario, 25/12). Con el HDR apagado, sin arreglar.
 - Mancha gris en el terreno lejano: sin cerrar.
 
+### Física: en qué se va el tiempo (26/12, revisión en la PC, sin medir nada nuevo)
+Perfil de la b253 en la pelea grande, hilo de física. Es **anterior** a los arreglos de la b258. Puntos del hilo; 39 son esperas y 61, trabajo:
+
+| Etapa | Puntos |
+|---|---|
+| Probar triángulos y cápsulas | 14,0 |
+| Resolver contactos | 7,7 |
+| Armar las filas de los contactos y articulaciones | 7,7 |
+| Buscar triángulos | 6,5 |
+| Llamadas y pila de nuestra parte | 3,7 |
+| Mover los cuerpos | 3,6 |
+| Pares cercanos (3 ejes) | 2,7 |
+| Limpiar memoria | 1,5 |
+| Sin clasificar | 12,4 |
+
+La división sale del nombre de cada función: es aproximada.
+
+- **`Engine::with_stack` figura con 9,4 puntos, pero no es limpieza:** el compilador mete adentro el cálculo de cada rutina. La limpieza que se ve aparte (`memset`, `Mem::zero`) es
+  ~1,5. De los 9,4, unos 4,3 son de siete rutinas cuyo marco la b258 ya dejó de limpiar.
+- Marcos frecuentes que se siguen limpiando: `hk_solver_build_jacobian_from_atoms_not_contact` (0x880), `gsk::closest_point` (0x400), `capsule_capsule_agent` (0xa0).
+  Tope de todo lo que queda: ~1,5 puntos. Poca ganancia y riesgo de leer basura: no es prioridad.
+- **Conclusión:** no hay una función cara para arreglar; el costo es la cantidad de choques. Orden: `NVSW_FISICA_CUENTA=1` (pares que no mueven nada, cadáveres despiertos),
+  después `NVSW_CAJA_TERRENO=1`. Según la cuenta, saltar los pares inertes, viendo antes quién escucha esos contactos.
+
 ## Descartado con medidas: no repetir
 
 - **PGO (b257, 25/12):** misma versión con y sin perfil, ABBA, dos pasadas: celdas −0,1 % y +0,7 % a favor de la normal; casa, salón y Wrangler entre −1,2 % y +2,5 % para PGO, todo dentro del ruido. La ruta de peleas se
