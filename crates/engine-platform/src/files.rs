@@ -375,6 +375,15 @@ fn real_path(path: &[u8]) -> std::path::PathBuf {
 /// `CafÃ©.esp` is listed as `43 61 66 C3 A9 2E ...`, which as UTF-8 is `Café.esp`) opens.
 #[cfg(not(windows))]
 fn real_path(path: &[u8]) -> std::path::PathBuf {
+    if let Some(mods) = mods_carpeta::capa() {
+        let k = key(path);
+        if mods.oculto(&k) {
+            return std::path::PathBuf::from(OCULTO);
+        }
+        if let Some(real) = mods.real(&k) {
+            return real;
+        }
+    }
     super::host_paths::host_path(&chosen_text(path, &|text| {
         super::host_paths::there(super::host_paths::host_path(text))
     }))
@@ -454,9 +463,30 @@ fn game_text(path: &[u8]) -> String {
 /// ([`super::host_paths::host_folders`]: folders whose names differ only in case).
 #[cfg(not(windows))]
 fn real_folders(path: &[u8]) -> Vec<std::path::PathBuf> {
-    super::host_paths::host_folders(&chosen_text(path, &|text| {
+    let mut folders = mods_carpeta::capa().map_or(vec![], |mods| mods.carpetas(&key(path)));
+    folders.extend(super::host_paths::host_folders(&chosen_text(path, &|text| {
         super::host_paths::there(super::host_paths::host_path(text))
-    }))
+    })));
+    folders
+}
+
+/// El archivo que no existe, para lo que la carpeta `mods` le oculta al juego.
+#[cfg(not(windows))]
+const OCULTO: &str = "/nonexistent/nv-rs mods";
+
+/// Si la carpeta `mods` le oculta al juego la ruta de clave `k` ([`key`]).
+fn oculto_por_mods(k: &[u8]) -> bool {
+    mods_carpeta::capa().is_some_and(|mods| mods.oculto(k))
+}
+
+/// La fecha de escritura que se le dice al juego del archivo real `real`: la suya, o la que le toca
+/// por su lugar en la lista de mods (el juego ordena los plugins por fecha).
+#[cfg(not(windows))]
+fn escrito(real: &std::path::Path, meta: &std::fs::Metadata) -> std::io::Result<std::time::SystemTime> {
+    match mods_carpeta::capa().and_then(|mods| mods.fecha(real)) {
+        Some(fecha) => Ok(fecha),
+        None => meta.modified(),
+    }
 }
 
 /// The ANSI code page the game's `...A` calls turn names with: on Windows the system's
@@ -783,7 +813,10 @@ pub(crate) fn folder_entries(e: &Engine, path: &[u8]) -> Vec<(Vec<u8>, bool)> {
         let hosts = real_folders(path);
         for (name, is_folder) in host_entries(&hosts) {
             let k = key(&[folder.as_slice(), b"\\", &name].concat());
-            if disk.deleted.contains(&k) || !seen.insert(name_order(&name)) {
+            if disk.deleted.contains(&k)
+                || oculto_por_mods(&k)
+                || !seen.insert(name_order(&name))
+            {
                 continue;
             }
             out.push((name, is_folder));
@@ -1658,7 +1691,7 @@ fn find_first_file_a_sin_medir(e: &mut Engine, name: Ptr, data: Ptr) -> u32 {
                 .find(|n| n.eq_ignore_ascii_case(&wanted))
         })
         .unwrap_or(wanted);
-    if let Err(code) = write_find_data(e, data, &meta, &stored, &shown) {
+    if let Err(code) = write_find_data(e, data, &real, &meta, &stored, &shown) {
         return fail(e, code);
     }
     #[cfg(not(windows))]
@@ -1757,12 +1790,13 @@ fn host_name_text(name: &std::ffi::OsStr) -> String {
 fn write_find_data(
     e: &mut Engine,
     data: Ptr,
+    real: &std::path::Path,
     meta: &std::fs::Metadata,
     stored: &str,
     shown: &str,
 ) -> Result<(), u32> {
     #[cfg(windows)]
-    let _ = shown;
+    let _ = (shown, real);
     #[cfg(windows)]
     let (attributes, created, accessed, written) = {
         use std::os::windows::fs::MetadataExt;
@@ -1775,7 +1809,7 @@ fn write_find_data(
     };
     #[cfg(not(windows))]
     let (attributes, created, accessed, written): (u32, u64, u64, u64) = {
-        let l = listed_from(meta, false, shown);
+        let l = listed_from(real, meta, false, shown);
         (l.attributes, l.created, l.accessed, l.written)
     };
     let d = data.addr();
@@ -1798,7 +1832,12 @@ fn write_find_data(
 /// last-write times as `FILETIME`s ([`filetime`], [`creation_time`]), the size, no reparse tag.
 /// A time the file system does not keep is 0 ([`known_or_zero`]); nothing stops.
 #[cfg(not(windows))]
-fn listed_from(meta: &std::fs::Metadata, link_to_folder: bool, shown: &str) -> Listed {
+fn listed_from(
+    real: &std::path::Path,
+    meta: &std::fs::Metadata,
+    link_to_folder: bool,
+    shown: &str,
+) -> Listed {
     let _ = shown;
     let time = |_what: &str, t: std::io::Result<std::time::SystemTime>| known_or_zero(t);
     let mut attributes = if meta.is_dir() {
@@ -1814,7 +1853,7 @@ fn listed_from(meta: &std::fs::Metadata, link_to_folder: bool, shown: &str) -> L
         size: meta.len(),
         created: time("creation", creation_time(meta.created(), meta.modified())),
         accessed: time("last-access", meta.accessed()),
-        written: time("last-write", meta.modified()),
+        written: time("last-write", escrito(real, meta)),
         tag: 0,
     }
 }
@@ -2428,15 +2467,25 @@ fn indice_sd(path: &[u8]) -> Option<crate::indice::Hay> {
     let hay = INDICE.buscar(&key(path), &|carpeta| {
         let inicio = std::time::Instant::now();
         let mut nombres = Vec::new();
-        for real in real_folders(carpeta) {
-            for entrada in std::fs::read_dir(real).ok()? {
+        let reales = real_folders(carpeta);
+        for real in &reales {
+            let entradas = match std::fs::read_dir(real) {
+                Ok(entradas) => entradas,
+                // Una carpeta que sólo está en `mods`: en `Data` falta, y no es un error.
+                Err(e) if reales.len() > 1 && e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => return None,
+            };
+            for entrada in entradas {
                 let entrada = entrada.ok()?;
                 let tipo = entrada.file_type().ok()?;
                 // Un enlace (no hay en la SD): que lo mire el disco.
                 if tipo.is_symlink() {
                     return None;
                 }
-                nombres.push((host_name_bytes(&entrada.file_name()), tipo.is_dir()));
+                let nombre = host_name_bytes(&entrada.file_name());
+                if !oculto_por_mods(&key(&[carpeta, b"\\", &nombre].concat())) {
+                    nombres.push((nombre, tipo.is_dir()));
+                }
             }
         }
         sumar_disco(inicio);
@@ -2681,7 +2730,12 @@ fn find_first_wild(e: &mut Engine, text: &[u8], data: Ptr) -> u32 {
                     .to_string(),
             ),
             "." | ".." => None,
-            _ if disk.deleted.contains(&k) || disk.files.contains_key(&k) => continue,
+            _ if disk.deleted.contains(&k)
+                || disk.files.contains_key(&k)
+                || oculto_por_mods(&k) =>
+            {
+                continue
+            }
             _ if *directory && !changed_keys(disk, &k, true).is_empty() => Some(format!(
                 "the entry of \"{name}\", a directory whose contents the game changed in this run"
             )),
@@ -2895,7 +2949,7 @@ fn write_found(e: &mut Engine, data: Ptr, found: &Found, shown: &str) -> Result<
             // Off Windows a link by what it links to ([`followed`]).
             #[cfg(not(windows))]
             let (meta, link_to_folder) = followed(path).map_err(|_| ERROR_FILE_NOT_FOUND)?;
-            write_find_data(e, data, &meta, name, shown)?;
+            write_find_data(e, data, path, &meta, name, shown)?;
             #[cfg(not(windows))]
             if link_to_folder {
                 mark_link_to_folder(e, data);
@@ -3122,7 +3176,7 @@ fn listing_of(
                     directory: target.is_dir(),
                     name,
                     short: String::new(),
-                    listed: Some(listed_from(&target, link_to_folder, shown)),
+                    listed: Some(listed_from(&entry.path(), &target, link_to_folder, shown)),
                 });
             }
         }
@@ -3208,7 +3262,7 @@ fn player_entry(path: &[u8]) -> Option<Entry> {
             size: meta.len(),
             created: time(creation_time(meta.created(), meta.modified()))?,
             accessed: time(meta.accessed())?,
-            written: time(meta.modified())?,
+            written: time(escrito(&real, &meta))?,
         })
     }
 }
@@ -8209,6 +8263,90 @@ mod tests_open_outside_lock {
             b"the player's bytes",
             "the player's file as it was"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// La carpeta `mods` vista por las llamadas del juego. La capa es una por proceso y sólo mira su propio
+/// `Data`: las demás pruebas no se enteran.
+#[cfg(all(test, unix))]
+mod tests_carpeta_mods {
+    use super::*;
+
+    fn buscar(e: &mut Engine, ruta: &str) -> Vec<(String, u32, u64)> {
+        let nombre = e.mem.alloc(0x400);
+        e.mem.set_cstr(nombre, ruta.as_bytes());
+        let d = e.mem.alloc(0x140);
+        let h = find_first_file_a(e, Ptr::new(nombre), Ptr::new(d));
+        let mut todo = vec![];
+        if h == INVALID_HANDLE_VALUE {
+            return todo;
+        }
+        loop {
+            todo.push((
+                String::from_utf8(e.mem.cstr(d + 0x2c)).unwrap(),
+                e.mem.u32(d + 0x20),
+                u64::from(e.mem.u32(d + 0x14)) | (u64::from(e.mem.u32(d + 0x18)) << 32),
+            ));
+            if find_next_file_a(e, h, Ptr::new(d)) == 0 {
+                break;
+            }
+        }
+        find_close(e, h);
+        todo
+    }
+
+    #[test]
+    fn el_juego_ve_los_mods_encima_de_data() {
+        let dir = std::env::temp_dir().join(format!("nv-mods-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let poner = |ruta: &str, bytes: &[u8]| {
+            let ruta = dir.join(ruta);
+            std::fs::create_dir_all(ruta.parent().unwrap()).unwrap();
+            std::fs::write(ruta, bytes).unwrap();
+        };
+        let mut plugin = b"TES4".to_vec();
+        plugin.resize(24, 0);
+        poner("Data/FalloutNV.esm", &plugin);
+        poner("Data/Viejo.esp", &plugin);
+        poner("Data/Viejo.nam", b"");
+        poner("Data/Textures/a.dds", b"data");
+        poner("Data/Textures/b.dds", b"solo data");
+        poner("mods/Uno/uno.esp", &plugin);
+        poner("mods/Uno/textures/A.dds", b"del mod");
+        poner("mods/Uno/meshes/nuevo/c.nif", b"nif");
+        poner("mods/Apagado/textures/b.dds", b"no");
+        poner(
+            "mods/orden.txt",
+            b"[x] plugin: FalloutNV.esm\r\n[x] carpeta: Uno\r\n[ ] plugin: Viejo.esp\r\n",
+        );
+        mods_carpeta::instalar(&dir.join("Data"), &dir.join("plugins.txt"));
+        assert!(mods_carpeta::capa().is_some());
+
+        let game = engine_core::exe::game_view(&dir.to_string_lossy());
+        let ruta = |r: &str| format!(r"{game}\Data\{r}");
+        let mut e = Engine::new();
+        let leer = |e: &Engine, r: &str| read_whole_or_error(e, ruta(r).as_bytes()).ok();
+        assert_eq!(leer(&e, r"Textures\a.dds").as_deref(), Some(&b"del mod"[..]));
+        assert_eq!(leer(&e, r"textures\B.DDS").as_deref(), Some(&b"solo data"[..]));
+        assert_eq!(leer(&e, r"MESHES\nuevo\C.nif").as_deref(), Some(&b"nif"[..]));
+        assert_eq!(leer(&e, "viejo.nam"), None);
+
+        let esp = buscar(&mut e, &ruta("*.esp"));
+        let nombres: Vec<&str> = esp.iter().map(|x| x.0.as_str()).collect();
+        assert_eq!(nombres, ["uno.esp", "Viejo.esp"]);
+        assert!(esp[0].2 < esp[1].2, "uno.esp va antes: el orden de la lista es la fecha");
+        assert_eq!(buscar(&mut e, &ruta("UNO.esp"))[0], esp[0]);
+        assert_eq!(
+            player_entry(ruta("uno.esp").as_bytes()).unwrap().written,
+            esp[0].2
+        );
+        assert!(buscar(&mut e, &ruta("*.nam")).is_empty());
+        let texturas = buscar(&mut e, &ruta(r"textures\*.dds"));
+        let vistas: Vec<(&str, u32)> = texturas.iter().map(|x| (x.0.as_str(), x.1)).collect();
+        assert_eq!(vistas, [("A.dds", 7), ("b.dds", 9)]);
+        assert_eq!(host_attributes(ruta("meshes").as_bytes()), Some(FILE_ATTRIBUTE_DIRECTORY));
+        assert_eq!(host_attributes(ruta("viejo.nam").as_bytes()), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

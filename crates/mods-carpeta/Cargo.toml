@@ -1,0 +1,9 @@
+[package]
+name = "mods-carpeta"
+version = "0.1.0"
+description = "La carpeta `mods` al lado de `Data`: qué mods hay, cuáles están activos, en qué orden, y qué archivo le toca a cada ruta del juego"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]

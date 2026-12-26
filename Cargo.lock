@@ -865,6 +865,7 @@ dependencies = [
  "ds-mix",
  "engine-core",
  "libc",
+ "mods-carpeta",
  "mp3",
  "nvse",
  "qos",
@@ -1355,6 +1356,10 @@ dependencies = [
 
 [[package]]
 name = "mod-install"
+version = "0.1.0"
+
+[[package]]
+name = "mods-carpeta"
 version = "0.1.0"
 
 [[package]]
