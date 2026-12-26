@@ -274,6 +274,7 @@ Falta saber si `fn_00948310` rechaza la pulsación y dispara después por el bot
 - **Con qué:** HDR, profundidad de campo, desenfoque radial y agua completos (puestos con `NVSW_INI`), compresión del color encendida. La pasada 2, con lo mismo, terminó la ruta; no hay fotos de esa pasada, así que no se sabe si se vio bien.
 - **Primera sospechosa, sin probar:** la compresión del color (`NVSW_COMPRESION`), encendida por defecto desde la b258: el daño son bloques y sólo en la escena. La b257 no la trae encendida.
 - **Cómo comprobarlo sin build nueva:** `ruta-interiores.txt` (o sólo `Vault3b`) con fotos, varias veces con `NVSW_COMPRESION=0` y sin ella. Es intermitente: una pasada limpia no prueba nada. Frena la aprobación de la b259.
+- **Pausado por el usuario (25/12):** la prueba se canceló antes de la primera foto. Informe: `INFORME-B259-IMAGEN-ROTA.md`.
 
 ## Ajustes del usuario contra los anteriores (b259, 25/12)
 
