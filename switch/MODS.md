@@ -69,14 +69,6 @@ Si dos mods cambian lo mismo, gana el que está **más abajo**. La pestaña «Mo
 | Mod | Intensidad | Resultado |
 |---|---|---|
 | **The Living Desert 2.7.3** | **Fuerte** (estimado) | Abre, carga y aparecen sus personajes (b261). Agrega unos 1.167 personajes y criaturas. En esa sesión, el exterior marcó casi siempre entre 20 y 36 FPS, con bajones a 10–15 al llegar al Puesto del Mojave; no se sabe cuánto es por el mod. Pide los cuatro DLC de historia y Gun Runners' Arsenal. Falta una partida larga. |
-| **JWH Enhanced** | Sin clasificar | Estaba activo en esa misma sesión, instalado en `Data`, y el juego abrió. No se revisó qué cambia ni cuánto pesa. |
-
-### Revisados en la PC, sin probar en la consola
-
-| Mod | Intensidad | Qué se sabe |
-|---|---|---|
-| **Vanilla BSAs Patcher** | Bajo (estimado) | Descomprime archivos del juego. Descomprimir uno de ellos (`Textures2`) dio cerca de +1 % y los mismos tirones. |
-| **Ultimate Edition ESM Fixes Remastered** | Medio (estimado) | Podría bajar tirones al cambiar de zona, pero deja unos 2.450 personajes y criaturas más siempre cargados. Cambia miles de datos: sólo con una copia de la partida. |
 
 ### Para calcular otros mods
 
