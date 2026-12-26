@@ -268,6 +268,17 @@ Falta saber si `fn_00948310` rechaza la pulsación y dispara después por el bot
 - **Sonido con 4 búferes:** el margen real tras devolver uno es de 64 ms, no 85. Probar 6 y 4 por separado. No vaciar las dos listas de mensajes en el mismo cuadro: cambia el orden.
 - **Foto al final:** si el dibujo no responde, la espera no tiene plazo. Probar sólo en ranuras descartables.
 
+## Imagen rota en el refugio con la b259 (25/12): sin causa confirmada
+
+- **Qué se vio:** en `coc Vault3b`, tercera pasada de una serie de medición, la escena salió tapada por bloques blancos y de colores; el HUD se veía bien. En la captura siguiente, 13 s después, la imagen era normal. El usuario cerró el juego a mano. El juego seguía a 22 y 15 FPS, y en `log.txt` no hay error ni aviso de cuadros detenidos.
+- **Con qué:** HDR, profundidad de campo, desenfoque radial y agua completos (puestos con `NVSW_INI`), compresión del color encendida. La pasada 2, con lo mismo, terminó la ruta; no hay fotos de esa pasada, así que no se sabe si se vio bien.
+- **Primera sospechosa, sin probar:** la compresión del color (`NVSW_COMPRESION`), encendida por defecto desde la b258: el daño son bloques y sólo en la escena. La b257 no la trae encendida.
+- **Cómo comprobarlo sin build nueva:** `ruta-interiores.txt` (o sólo `Vault3b`) con fotos, varias veces con `NVSW_COMPRESION=0` y sin ella. Es intermitente: una pasada limpia no prueba nada. Frena la aprobación de la b259.
+
+## Ajustes del usuario contra los anteriores (b259, 25/12)
+
+HDR, profundidad de campo, desenfoque radial, refracciones y desplazamiento del agua apagados (elección del usuario), contra los cinco encendidos. Interiores, **una pasada de cada una** (la serie se cortó por lo de arriba), CPU 1020 y GPU 460,8 MHz: más FPS en los 18 tramos, de +4 a +37 %. Ejemplos: Gomorra quieto 24,8→28,3; Lucky 38 quieto 22,7→25,8; refugio quieto 15,8→21,7; Wrangler quieto 16,6→18,1. No se sabe cuánto aporta cada ajuste. Falta el aire libre. Sin HDR sigue el defecto del cielo demasiado brillante (§7).
+
 ## Medido en la b259 (25/12)
 
 - **ZR: 60 de 60.** Service Rifle, quieto, sin pelea, un toque cada 1,5 s: cadera 60 ms 20/20, apuntando 60 ms 20/20, cadera 30 ms 10/10, cadera 200 ms 10/10. Lo dicen el rastro y las balas en pantalla. Del toque a la bala: 76 ms de mediana, 109 el peor.
