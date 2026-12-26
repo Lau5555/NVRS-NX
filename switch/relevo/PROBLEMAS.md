@@ -1,10 +1,10 @@
-# Los problemas más grandes de NVRS-NX · 25/12/2026
+# Los problemas más grandes de NVRS-NX · 26/12/2026
 
 Para un agente que llega de cero. Port de nv-rs (Fallout: New Vegas en Rust) a una **Switch Lite** con deko3d. **Meta: 30 FPS estables con los
 relojes de fábrica y calidad de PC** (perfil `medium.ini`). No se ganan cuadros bajando gráficos. Reglas y mapa del proyecto: [README.md](README.md).
 
 **Builds:** la **b256** está terminada. La **b257** (memoria contigua, `NV_PAR_RENDER`, lectura adelantada) es la más rápida medida y no tuvo cierres; le falta una sesión larga.
-La **b258** se jugó 22 minutos sin cierres, pero no está aprobada (ZR y sonido). La **b259** está medida (última sección) y jugada con el rastro de ZR; falta que el usuario la apruebe. La b254 y la b255 no se usan (error del compilador, ya resuelto).
+La **b258** se jugó 22 minutos sin cierres, pero no está aprobada (ZR y sonido). La **b259** está medida (última sección) y jugada con el rastro de ZR; falta que el usuario la apruebe. La **b260** compiló y se instaló el 26/12; falta probarla. La b254 y la b255 no se usan (error del compilador, ya resuelto).
 Todos los ms son por cuadro y los porcentajes salen de perfiles, con el perfilador puesto. Los renglones inclusivos se solapan: no se suman.
 
 ## Dónde estamos
@@ -298,3 +298,13 @@ HDR, profundidad de campo, desenfoque radial, refracciones y desplazamiento del 
   El segundo repaso agregó la marca `0x3f0`, con la que el juego descarta el toque, y la secuencia de acción y grupo, que muestra qué cortó un tiro ya empezado.
 - **Ojo al leerlo:** «soltado» incluye los 80 ms que el port retiene cada botón (`HOLD_KEY_MS`): un toque de 60 ms se ve de unos 140.
 - **Física en dos hilos:** corregidos la reserva sin mirar, el hilo que no arranca, la señal común y el tamaño del router. Sigue apagada.
+
+## Mods revisados: ESM Fixes y BSA Patcher (26/12, en la PC; sin probar en la consola)
+
+- **Vanilla BSAs Patcher (Nexus 98738):** descomprime los BSA y repara sonidos (cuáles, sin revisar). De los del juego sólo están comprimidos Meshes, Textures, Textures2 y Misc. Textures2 sin comprimir ya se
+  midió en la b249: +1,0 y +1,2 % en celdas, tirones iguales. Meshes y Textures, sin medir. Prioridad baja.
+- **Ultimate Edition ESM Fixes Remastered (Nexus 92289):** los parches corresponden a los archivos usados (todas las sumas bien) y `esm` lee los corregidos (`cell_offsets_real` pasa). Total: 428 MB.
+  - A favor: ningún registro comprimido. En `FalloutNV.esm` eran 33.179, de ellos 29.363 de terreno: podría bajar tirones al cambiar de celda.
+  - En contra: unos 2.450 actores más siempre cargados sólo en `FalloutNV.esm` (2.109 criaturas y 330 personajes). Costo en memoria y CPU, sin medir.
+  - Partidas: cambia miles de registros y quita 106 objetos de Old World Blues. Probar con una copia, sin guardar encima.
+- **Prueba:** b260, mismo recorrido al aire libre con el mod apagado y encendido; FPS, tirones y memoria.

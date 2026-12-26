@@ -1,4 +1,4 @@
-# Relevo para otra sesión · NVRS-NX · 25/12/2026
+# Relevo para otra sesión · NVRS-NX · 26/12/2026
 
 Port de nv-rs (Fallout: New Vegas en Rust) a una **Nintendo Switch Lite** con deko3d. **Meta: 30 FPS estables con los relojes de fábrica y la calidad
 de la versión de PC** (perfil `medium.ini`). No se ganan cuadros bajando gráficos. **Esta página manda sobre las demás si se contradicen.**
@@ -23,6 +23,7 @@ de la versión de PC** (perfil `medium.ini`). No se ganan cuadros bajando gráfi
 | **b257** | La b256 más memoria contigua, `NV_PAR_RENDER` y lectura adelantada. **Pelea: +22 a +66 % en casi todos los tramos** contra la b256 (2 pasadas ABBA); celdas +3,2 y +0,8 %; Wrangler +14 a +22 %, los demás interiores iguales o hasta +3 %. Sin cierres en las rutas ni en 25 minutos jugados por el usuario, que la sintió mejor | **La recomendada para jugar** (decisión del usuario, 25/12). Publicada para testers (`switch-b257`). Falta una sesión larga |
 | **b258** | La b257 (memoria contigua) más lo de la lista de abajo. Jugada 22 minutos sin cierres. **No aprobada:** un toque corto de ZR a veces no dispara (visto jugando; el 3 de 20 de las pruebas era un error de medición) y hay disparos que suenan tarde o faltan | No |
 | **b259** | La b258 más guardado seguro, menos cola de sonido y el rastro de ZR (lista de abajo). ZR 60 de 60 en prueba, sonido sin cortes de cola y guardado bien (PROBLEMAS.md). **En la ruta B.** El usuario jugó una partida con el rastro (144 toques) y ZR todavía pierde algunos: el arreglo va para la b260 | Todavía no: el usuario no la aprobó (25/12) |
+| **b260** | Todo lo de la b259 más ZR, el menú «Mods», la carpeta `mods` y los ajustes del usuario del 25/12 (lista de abajo). Commit `f50e20b29`, CI `51895859841`: **compiló bien e instalada en la ruta B el 26/12. Sin probar.** Hereda `NVSW_COMPRESION=1`, sospechosa de la imagen rota de la b259 | No, hasta probarla |
 
 - El código de la b258 está en `local/switch-phase-b222`, ya unido con la b257 (`local/switch-phase-b255-cinco`).
 - **Qué parte de la b257 ayuda: la memoria contigua** (tabla en PROBLEMAS.md). `NV_PAR_RENDER` y `NVSW_ADELANTO` no suman nada visible en pelea.
@@ -34,16 +35,21 @@ de la versión de PC** (perfil `medium.ini`). No se ganan cuadros bajando gráfi
 2. El perfil de guardar ya está leído (en el plan y en PROBLEMAS.md).
 3. Las pruebas de la b257 terminaron. En la b258 queda la memoria contigua; `NV_PAR_RENDER` y `NVSW_ADELANTO`, apagados (se encienden con `=1` y `=192`).
 4. La b259 se pidió con la b258 sin aprobar, con permiso del usuario, porque trae el rastro de ZR. Si `engine-typed` no compila, arreglar y repetir. **Regla del usuario: una build nueva sólo cuando la anterior está probada entera y revisada.**
-5. La b259 ya está medida y jugada con el rastro. Falta que el usuario diga si la aprueba y qué entra en la b260. Pruebas que siguen: «Pruebas anotadas» en PROBLEMAS.md.
+5. La b259 está medida y jugada con el rastro, sin aprobar. La b260 se pidió el 26/12 con permiso del usuario, sólo para ver si compilaba: compiló. Instalada el mismo día a su pedido. **Copiar mods a la SD necesita su OK.**
+   Después: la página «Mods», el toque de ZR y ESM Fixes con y sin (PROBLEMAS.md, «Mods revisados»). La prueba del refugio con `NVSW_COMPRESION=0` está en pausa: no retomarla sin que la pida.
 6. **PGO sólo después de que una build pase todas las pruebas.** Mostrar antes el cambio del CI y esperar respuesta.
 
 Mientras la consola mide, se puede leer código y escribir para la build siguiente. No para agregarle cosas grandes: cuanto más junte, más cuesta saber qué rompió algo.
 
-## Para la b260 (escrito, sin compilar entero ni probar en la consola; la build no está pedida)
+## Qué trae la b260 y cómo comprobarlo (compiló el 26/12; sin probar en la consola)
 
 | Cambio | Interruptor | Qué mirar |
 |---|---|---|
 | Un toque de ZR que cae mientras el arma vuelve a reposo se guarda hasta 400 ms y se presenta una vez más. Sólo armas de fuego no automáticas, fuera de VATS y sin recargar | `NVSW_TOQUE_GUARDADO=0` lo apaga | Con `NVSW_RASTRO_TIRO=1`: ningún `SIN BALA` con capas `[2, 2, 2]`; nunca dos balas por un toque |
+| Página «Mods» en el menú principal: activar, desactivar y ordenar mods y plugins | `NV_MODS_MENU=0` la apaga | Gris del apagado, posición de los botones, resaltado al mover, sonidos |
+| Carpeta `mods` al lado de `Data` (uso en `../README.md`); vale al reiniciar | `NVSW_MODS=0` la apaga | Líneas `[mods]` de `log.txt`; sin mods activos, el juego igual que antes |
+| Un mod que trae un maestro del juego (`FalloutNV.esm`, un DLC) no lo cambia de orden | — | Que las partidas carguen con ESM Fixes activo |
+| Ajustes del usuario del 25/12 en `switch/config/` | — | Su serie de comparación quedó sin terminar (PROBLEMAS.md) |
 
 ## Qué trae la b259 y cómo comprobarlo
 

@@ -103,6 +103,6 @@ up and down, A (right) goes back. Lower in the list wins. The choice is saved in
 `mods/orden.txt` and takes effect the next time the game starts.
 
 - A new mod starts off. `FalloutNV.esm` always stays on and first.
-- Mods that need a `.dll` (NVSE plugins) do not work.
+- xNVSE, JIP LN NVSE and UI Organizer are built in: mods that need only those can work (not tested on the Switch yet); do not install their `.dll`s. Any other `.dll` (NVSE plugins) does not load.
 - Turning off a mod a save was made with can break that save: keep a copy.
 - In `entorno.txt`, `NVSW_MODS=0` starts without any of this and `NV_MODS_MENU=0` hides only the page.

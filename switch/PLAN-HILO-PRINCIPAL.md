@@ -25,8 +25,8 @@ y ~24 quieto. Meta: 30 estables.
 
 **Medido y apagado:** reparto entre núcleos de la b242 (esqueletos sin ganancia; visibilidad, 2 a 3 FPS).
 
-**Builds:** la b257 es la recomendada para jugar. La b258 y la b259 ya se compilaron y probaron; la b259 está medida pero el usuario todavía no la aprobó. El arreglo de ZR está escrito para la b260, sin
-compilar entero ni probar. Qué trae cada una: [relevo](relevo/README.md).
+**Builds:** la b257 es la recomendada para jugar. La b258 y la b259 ya se compilaron y probaron; la b259 está medida pero el usuario todavía no la aprobó. La b260 (la b259 más el
+arreglo de ZR, el menú «Mods» y la carpeta `mods`) compiló y se instaló el 26/12; falta probarla. Qué trae cada una: [relevo](relevo/README.md).
 
 **Pendiente, en orden**
 
