@@ -14,6 +14,7 @@
 
 - **Sospecha, sin probar:** la compresión del color (`NVSW_COMPRESION`). Está encendida por defecto desde la b258; el registro de la b257 dice «no» y el de la b259, «sí». El daño son bloques y sólo en la escena.
 - **En contra o sin saber:** las dos pasadas anteriores, también con compresión, terminaron la ruta, pero sin fotos: no se sabe si se vieron bien. Tampoco se sabe si falla con los ajustes actuales del usuario.
+- **Idea del usuario, posible y sin probar: compresión y HDR juntos.** `textura_nativa` (`crates/wgpu-dk/src/objetos.rs`) comprime todos los destinos de color 2D que no son de cómputo, sin mirar el formato; entra también `Rgba16Float`. En los registros de la serie, ese formato aparece en la pasada con los cinco efectos y no en la de ajustes actuales. Los halos alrededor de los bloques hacen pensar que el brillo del HDR agranda el daño, aunque no sea su origen. Si `NVSW_COMPRESION=0` lo arregla, el paso siguiente sería excluir sólo ese formato (build nueva) para conservar el resto de la mejora.
 - **Prueba empezada y cancelada:** sin y con compresión, con fotos. Se detuvo en el arranque de la primera pasada, por pedido del usuario. No hay ninguna foto: **no aporta nada a favor ni en contra**.
 
 ### Para retomar (sólo si el usuario lo pide)
