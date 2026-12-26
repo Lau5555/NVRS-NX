@@ -62,7 +62,7 @@ granadas 2 y 3 8,9 → 11,1 y 9,8 → 11,5. Giro chico 17,2 → 19,0. Granada 1 
 puede ser ruido: mejora chica como mucho en el tiroteo. Sigue apagada.
 
 **Medido en la b259, `NV_SAVE_PICTURE_LATER=1`, sin / con / con / sin:** guardar traba ~395 → ~278 ms (el primero, 1023 y 1050 → 919 y 986). Las dos partidas pasan la revisión
-del archivo y la foto es casi igual. Falta cargar en el juego una partida guardada así antes de encenderla.
+del archivo y la foto es casi igual. La orden de cargarla en la misma sesión corrió y el juego siguió normal. Falta cargarla después de cerrar y abrir el juego.
 
 `NVSW_FISICA_PASOS=2` (b252): giro en la pelea grande 5,1 → 7,1 FPS, granadas 4,3–4,8 → 5,6–6,9, tiroteo 4,3 → 4,7. **Costo:** por debajo de 30 FPS cuerpos y objetos avanzan hasta
 un tercio menos por cuadro. Apagado; lo decide el usuario.
