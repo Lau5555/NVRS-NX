@@ -154,6 +154,33 @@ fn plugins_txt_sin_asterisco_y_con_copia() {
 }
 
 #[test]
+fn cambiar_un_maestro_no_le_cambia_el_lugar() {
+    let j = Juego::nuevo();
+    j.plugin("Data/HonestHearts.esm", true, &["FalloutNV.esm"]);
+    j.poner("Data/HonestHearts.nam", b"");
+    for n in ["HonestHearts.esm", "FalloutNV.esm"] {
+        j.plugin(&format!("mods/Arreglos/{n}"), true, if n == "FalloutNV.esm" { &[] } else { &["FalloutNV.esm"] });
+    }
+    // Con otro mod activo está el orden de antes, sin los cambios.
+    j.plugin("mods/Zeta/z.esp", false, &["FalloutNV.esm"]);
+    j.activar(&["Zeta"]);
+    j.capa();
+    let antes = j.plugins();
+    assert!(antes.contains("HonestHearts"), "{antes}");
+    j.activar(&["Arreglos"]);
+    let (c, _) = j.capa();
+    assert_eq!(j.plugins(), antes);
+    let f = |r: &str| c.fecha(&j.0.join(r)).unwrap();
+    assert!(j.plugins().starts_with("FalloutNV.esm\r\n"), "{}", j.plugins());
+    assert!(f("mods/Arreglos/FalloutNV.esm") < f("Data/DeadMoney.esm"));
+    assert_eq!(c.real(&j.ruta("falloutnv.esm")), Some(j.0.join("mods/Arreglos/FalloutNV.esm")));
+    // Apagado en la lista, sigue apagado aunque el mod lo traiga.
+    j.activar(&["HonestHearts.esm"]);
+    j.capa();
+    assert!(!j.plugins().contains("HonestHearts"), "{}", j.plugins());
+}
+
+#[test]
 fn apagar_un_dlc_oculta_su_nam() {
     let j = Juego::nuevo();
     j.activar(&["DeadMoney.esm"]);

@@ -366,6 +366,15 @@ impl Capa {
         // Nombre, ruta y maestros de cada plugin activo, en orden.
         let mut activos: Vec<(String, PathBuf)> = Vec::new();
         let mut apagados: Vec<String> = Vec::new();
+        // Un mod que trae un plugin de `Data` cambia el archivo, no su lugar ni si está activo: con
+        // los maestros del juego en otro orden, las partidas no encuentran sus cosas.
+        let de_data: HashSet<String> = lista
+            .entradas
+            .iter()
+            .filter(|e| e.clase == Clase::Plugin)
+            .map(|e| e.nombre.to_ascii_lowercase())
+            .collect();
+        let mut cambiados: HashMap<String, PathBuf> = HashMap::new();
         for (lugar, e) in lista.entradas.iter().enumerate() {
             let lugar = lugar as u64;
             if e.clase == Clase::Plugin {
@@ -409,11 +418,21 @@ impl Capa {
                 .collect();
             suyos.sort();
             for (i, (_, _, nombre)) in suyos.into_iter().enumerate() {
+                let minusculas = nombre.to_ascii_lowercase();
+                if de_data.contains(&minusculas) {
+                    cambiados.insert(minusculas, raiz.join(&nombre));
+                    continue;
+                }
                 let k = clave(&nombre).unwrap_or_default();
                 let fecha = FECHA_PLUGINS + lugar * 3_600 + 1 + (i as u64).min(1_700) * 2;
                 capa.plugins.insert(k, fecha);
                 activos.retain(|(n, _)| !n.eq_ignore_ascii_case(&nombre));
                 activos.push((nombre.clone(), raiz.join(&nombre)));
+            }
+        }
+        for (nombre, ruta) in &mut activos {
+            if let Some(nueva) = cambiados.remove(&nombre.to_ascii_lowercase()) {
+                *ruta = nueva;
             }
         }
         capa.sacar_los_que_no_cargan(&mut activos, &apagados, &mut dicho);
