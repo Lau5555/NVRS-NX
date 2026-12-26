@@ -1,7 +1,7 @@
 # NVRS-NX — Plan general hacia un motor nativo y 30 FPS
 
 **Versión del plan:** 21/12/2026; estado al 25/12/2026<br>
-**Base experimental:** b256, en pruebas (b257 sin medir, b258 sin compilar)<br>
+**Base experimental:** b259, medida y sin aprobar; publicada para testers: b257<br>
 **Referencia estable:** b176<br>
 **Objetivo principal:** Fallout: New Vegas jugable a 30 FPS estables en Nintendo Switch, a frecuencias de fábrica, conservando la calidad gráfica y la compatibilidad del juego original.
 
@@ -17,7 +17,7 @@ Consolidar los planes anteriores de CPU, renderizado deko3d, hilo principal y tr
 | Renderizado deko3d | Funcional, optimización pendiente |
 | Dibujo nativo | Plantillas en uso (b210 a b247) |
 | Audio y recuperación de hilos | Mejorados en b176 |
-| Havok y físicas | Nativos; mandan en las peleas grandes. Reparto en dos hilos escrito para la b258, sin medir |
+| Havok y físicas | Nativos; mandan en las peleas grandes. Reparto en dos hilos medido en la b259: mejora chica o ruido, apagado |
 | Sincronización con Phase | `mojave-ci` revisado hasta `5848a1e17` |
 | Menú rápido e INI | Funcionan en la consola; falta comprobar que un cambio se guarde |
 | SaltyNX y overlays | Funcionamiento confirmado por el usuario |

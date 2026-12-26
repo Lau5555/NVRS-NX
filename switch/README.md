@@ -21,8 +21,8 @@ shows the main menu, loads saves and plays: Goodsprings, the Pip-Boy, V.A.T.S. â
 | Small fight, shooting | 8.0 | 9.6 | 13.7 |
 | Fight with 16 enemies, shooting / turning | 4.4 / 4.8 | 5.3 / 6.8 | 8.6 / 9.5 |
 
-b257 is the fastest so far, thanks to one contiguous block for the game's memory. b258 is written but not built for the console. The [public preview](https://github.com/Lau5555/NewVegas-nx/releases/tag/switch-b170)
-is still b170. Large fights are limited by physics, the outdoors by the main thread.
+b257 is the fastest so far, thanks to one contiguous block for the game's memory. It is the current [public test build](https://github.com/Lau5555/NewVegas-nx/releases/tag/switch-b257). b259 has been measured but is not approved yet.
+Large fights are limited by physics; outdoors, by the main thread and very likely the GPU too.
 
 ### Historical status (b176, 2026-12-19)
 

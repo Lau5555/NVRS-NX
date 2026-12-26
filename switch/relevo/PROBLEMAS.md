@@ -4,7 +4,7 @@ Para un agente que llega de cero. Port de nv-rs (Fallout: New Vegas en Rust) a u
 relojes de fábrica y calidad de PC** (perfil `medium.ini`). No se ganan cuadros bajando gráficos. Reglas y mapa del proyecto: [README.md](README.md).
 
 **Builds:** la **b256** está terminada. La **b257** (memoria contigua, `NV_PAR_RENDER`, lectura adelantada) es la más rápida medida y no tuvo cierres; le falta una sesión larga.
-La **b258** se jugó 22 minutos sin cierres, pero no está aprobada (ZR y sonido). La **b259** está medida (última sección); falta jugarla. La b254 y la b255 no se usan (error del compilador, ya resuelto).
+La **b258** se jugó 22 minutos sin cierres, pero no está aprobada (ZR y sonido). La **b259** está medida (última sección) y jugada con el rastro de ZR; falta que el usuario la apruebe. La b254 y la b255 no se usan (error del compilador, ya resuelto).
 Todos los ms son por cuadro y los porcentajes salen de perfiles, con el perfilador puesto. Los renglones inclusivos se solapan: no se suman.
 
 ## Dónde estamos
@@ -46,7 +46,7 @@ Mientras el 32 trabaja, el principal dibuja, actualiza el sonido y **espera el 3
 - Havok: choques 33 (23 son cuerpos contra terreno y edificios: buscar los triángulos 9, probarlos 13), articulaciones e integración 20. Son muchas funciones chicas; ninguna sobresale.
 - Por debajo de 20 FPS el juego da siempre 3 pasos de física por cuadro y va en cámara lenta.
 
-**Escrito para la b258, sin medir:**
+**Escrito para la b258** (la física en dos hilos se midió en la b259, más abajo; el resto, sin medir por separado):
 
 | Cambio | Interruptor | Qué se espera |
 |---|---|---|
@@ -78,7 +78,7 @@ un tercio menos por cuadro. Apagado; lo decide el usuario.
 
 La revisión de phase-1ne (25/12) señaló el árbol MOPP, los triángulos y los contactos. Calcula 5 a 15 % menos de física sumando todo lo seguro, sin medir en la Switch.
 
-## 2. Fuera de las peleas: el hilo principal está ocupado todo el cuadro
+## 2. Fuera de las peleas: frenan el hilo principal y la GPU
 
 Quieto al aire libre (perfil de la b253, 56 ms por cuadro) espera cerca del 2 %. **Ahí cada ahorro llega a los FPS**, pero está muy repartido: la mayor función propia pesa 2 %.
 
@@ -121,9 +121,9 @@ Quieto al aire libre (perfil de la b253, 56 ms por cuadro) espera cerca del 2 %.
 |---|---|---|
 | 2,0 s, una vez | Casi ningún hilo trabajó en ese cuadro | **Sin causa conocida** |
 | 1,0 y 2,0 s con el hilo de dibujo ocupado | En uno, un comando `Packets` de 1,56 s; en otro, 0,79 s creando pipelines | Abierto |
-| 0,5 a 3,6 s al guardar | Dos partes. **Una espera:** `00850ba0` (`StartSaveGame`) gira hasta que terminan las búsquedas de camino (encaja con el caso de 2,0 s). **El guardado en sí:** ~415 ms de más, medido en la b256: 55 % recorrer los objetos, 29 % esperar la foto de la partida, 7 % las rutas | La espera y la foto, atacadas en la b258, sin compilar. Falta abaratar el recorrido (`save_game` de los personajes, `write_at`) |
+| 0,5 a 3,6 s al guardar | Dos partes. **Una espera:** `00850ba0` (`StartSaveGame`) gira hasta que terminan las búsquedas de camino (encaja con el caso de 2,0 s). **El guardado en sí:** ~415 ms de más, medido en la b256: 55 % recorrer los objetos, 29 % esperar la foto de la partida, 7 % las rutas | La espera y la foto, atacadas en la b258. La foto al final (`NV_SAVE_PICTURE_LATER=1`, apagada) baja la trabada de ~395 a ~278 ms, medido en la b259. Falta abaratar el recorrido (`save_game` de los personajes, `write_at`) |
 | 0,2 a 2,2 s al compilar un sombreador | Casi todo el tiempo es `uam`. Una vez cada uno: después queda en la SD. Le pasa mucho más a quien empieza con la SD limpia | Abierto |
-| Dos cuadros de ~117 ms al guardar o sacar el arma | `reload_targets` reapunta todas las animaciones del jugador | La b256 bajó poco (eran ~135). Otro recorte en la b258, sin compilar (mejor caso calculado: ~80) |
+| Dos cuadros de ~117 ms al guardar o sacar el arma | `reload_targets` reapunta todas las animaciones del jugador | La b256 bajó poco (eran ~135). Otro recorte en la b258, sin medir (mejor caso calculado: ~80) |
 | ~100 ms por aviso propio | `eprintln!` a la SD desde el principal | Arreglado para la b258 |
 | 50 a 60 ms cada 600 cuadros | Dos tareas nuestras de registro | Arreglado para la b258 |
 | 100 a 300 ms al cruzar celdas | La puesta de la rejilla llega a 296; quedan unos 55 de mediana sin nombre | Abierto; la b258 perfila aparte los cuadros largos |
@@ -170,7 +170,7 @@ antes del paso (ya está repartido) · bajar gráficos o animar menos seguido a 
 2. Contar en una PC los pares que no mueven nada y los cadáveres despiertos: el código del juego es el mismo. Sirven las cantidades, no los tiempos.
 3. Diseñar, sin escribir código todavía, un cuadro solapado: qué datos comparten el principal y el dibujo (punto 2).
 4. La lista de quién escribe en Havok fuera del paso de física (punto 1, pregunta 4).
-5. Repasar la b258 en busca de errores de compilación: `engine-typed` no se compila en la PC.
+5. Repasar el arreglo de ZR para la b260: `engine-typed` no se compila en la PC.
 
 **Antes de proponer algo:** buscarlo en `../PLAN-HILO-PRINCIPAL.md`, donde está lo descartado y por qué. **Al entregar:** separar lo medido de lo supuesto, trabajar en
 una rama propia, y no compilar otra build mientras la anterior no esté probada entera. La consola la presta el usuario: pedirla siempre.
@@ -273,7 +273,7 @@ Falta saber si `fn_00948310` rechaza la pulsación y dispara después por el bot
 - **ZR: 60 de 60.** Service Rifle, quieto, sin pelea, un toque cada 1,5 s: cadera 60 ms 20/20, apuntando 60 ms 20/20, cadera 30 ms 10/10, cadera 200 ms 10/10. Lo dicen el rastro y las balas en pantalla. Del toque a la bala: 76 ms de mediana, 109 el peor.
 - **Las medidas anteriores estaban mal.** `press` y `release` iban en dos mensajes por Wi-Fi y la consola los recibía de a tandas; si caían juntos, el toque desaparecía antes del juego. Con entregas cada ~307 ms la cuenta da 3,9, 13 y 20 de 20 para 60, 200 y 500 ms; se midió 3, 11 y 20.
   En esa misma prueba con la b259 el juego registró 29 toques y los 29 dispararon. **Para toques cortos usar `clickSeq +ZR,W60,-ZR`**, que cronometra la consola.
-- **Sigue abierto:** el usuario notó toques perdidos desde la cadera con el mando real, jugando. Esta prueba no cubre pelea, movimiento ni otras armas. Falta que juegue con `NVSW_RASTRO_TIRO=1`.
+- **Sigue abierto:** el usuario notó toques perdidos desde la cadera con el mando real, jugando. Esta prueba no cubre pelea, movimiento ni otras armas. Después jugó con el rastro y se encontró la causa: ver «ZR que no dispara».
 - **Sonido:** la cola de 6 bloques (128 ms) no se vació en pelea chica, pelea grande y cargas: la mezcla más lenta tardó 61 ms y la espera más larga fue de 38. No se escuchó ni se midieron los disparos que faltan (`choose_record`).
 - **Guardado:** en una carpeta aparte, tres guardados con el mismo nombre y una carga en la misma sesión; quedó un solo `.fos`, sin restos. En otra corrida se guardó encima de ese archivo: el contenido cambió y tampoco quedaron restos. Un `.nvsw-old` puesto a mano volvió a su nombre al arrancar y otro, con la copia nueva ya puesta, se borró.
   **Sin probar:** cargar la copia de la SD después de reiniciar, y un corte de luz real. `NV_SAVE_OUT` sólo acepta carpetas dentro de `own/`: las rutas viejas, con `ruta-prueba`, no copiaban nada.
